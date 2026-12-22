@@ -1,30 +1,28 @@
 # React dashboard contract
 
-The planned UI is a separate React + TypeScript project. Use Vite for the
+The UI is a separate React + TypeScript project. Use Vite for the
 browser build and keep its package manifest, lockfile and component tests
-inside this directory. The dashboard is still planned. The API is runnable now.
+inside this directory. Run `npm ci && npm run dev` here with the API running on port 8000 and the Compose UI stopped.
 
 ## Request flow
 
-1. Fetch `GET /invoices`, `GET /balances` and `GET /jobs` on page load.
+1. Fetch `GET /invoices` and the consistent `GET /snapshot` view on page load.
    The invoice selector uses a fixture key such as `demo-01`. The printed
    invoice number belongs to the document being extracted.
 2. Generate a request ID with `crypto.randomUUID()` per submission. Send
    `POST /jobs` using the [example body](../README.md). Disable the submit
    button while pending. Reuse the ID and body if the connection drops.
 3. Render the returned job. Use its server-generated ID for
-   `GET /jobs/{id}`. Show field errors for HTTP 422. For HTTP 409, fetch
-   history before starting a new submission.
-4. Once the worker and event stream ship, subscribe to
+   `GET /jobs/{id}`. A failed request preserves its retry ID until the inputs change.
+4. Subscribe to
    `GET /jobs/{id}/events` with EventSource. Refresh job and balance snapshots
    after changes and on reconnect. Close subscriptions when switching jobs.
    Never calculate settlement or move credits in the browser.
 
 ## Independent deployment
 
-Keep HTTP calls in one typed client. Validate types against FastAPI's
-`/openapi.json` in CI when the frontend is added. Use a relative `/api` prefix.
-The development proxy should strip that prefix and forward requests to
+Keep HTTP calls in the shared API helper. Use a relative `/api` prefix.
+The development proxy strips that prefix and forwards requests to
 `http://127.0.0.1:8000`. Production routing must do the same.
 
 A possible AWS layout uses Route 53 to resolve the app hostname to CloudFront.
