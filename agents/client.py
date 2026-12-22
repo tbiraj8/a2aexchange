@@ -66,6 +66,7 @@ def answer(prompt):
 
 
 def serve(client):
+    backoff = 0.5
     while True:
         try:
             for prompt in client.get(f"/agents/{AGENT}/messages").raise_for_status().json():
@@ -77,8 +78,17 @@ def serve(client):
                     response.raise_for_status()
                 if reply["type"] == "delivery":
                     print(client.get("/jobs/" + prompt["job_id"] + "/receipt").json())
-        except httpx.TransportError:
-            time.sleep(1)
+            backoff = 0.5
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code < 500:
+                raise
+            print(AGENT, "gateway error", exc.response.status_code, "retrying in", backoff)
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 5.0)
+        except httpx.TransportError as exc:
+            print(AGENT, "transport error", exc, "retrying in", backoff)
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 5.0)
         time.sleep(0.25)
 
 

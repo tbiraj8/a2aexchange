@@ -511,9 +511,10 @@ function App() {
               : data.ledger.map((t) => (
                   <button
                     key={t.id}
-                    onClick={() =>
-                      open(data.jobs.find((j) => j.id === t.job_id)!)
-                    }
+                    onClick={() => {
+                      const target = data.jobs.find((j) => j.id === t.job_id);
+                      if (target) open(target);
+                    }}
                   >
                     <time>{new Date(t.at).toLocaleString()}</time>
                     <span>#{t.job_id.slice(0, 8)}</span>
