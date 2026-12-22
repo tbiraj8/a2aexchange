@@ -7,6 +7,7 @@ Read [PLAN.md](PLAN.md) for the matching rules, settlement contract, and release
 - `backend/` — FastAPI routes, worker, shared Python policies, verification, and settlement.
 - `backend/migrations/` — PostgreSQL schema changes and constraints.
 - `frontend/` — React with TypeScript and Vite dashboard, components, and static assets in `public/`.
+- `infra/` — Provision hosting resources only through CloudFormation. Keep credentials out of templates and browser builds.
 - `tests/` — Pytest unit and integration suites. Keep synthetic invoices, recorded responses, and separate answer keys in `tests/fixtures/`. Never pass answer keys to sellers.
 
 ## Local Development

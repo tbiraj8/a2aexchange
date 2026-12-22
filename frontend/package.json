@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
-    "format": "prettier --write src demo.mjs vite.config.ts index.html"
+    "format": "prettier --write src demo.mjs vite.config.ts index.html",
+    "build:hosted": "tsc --noEmit && vite build --mode hosted --outDir dist-hosted"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.2.5",

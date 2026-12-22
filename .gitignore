@@ -5,3 +5,11 @@ __pycache__/
 .DS_Store
 node_modules/
 dist/
+dist-hosted/
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+infra/*.local.*

@@ -1,0 +1,174 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Serve the A2A Exchange browser demo over HTTPS from a private static origin. Reuse the existing hosted zone and publish the apex only after the site is ready.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+    Description: Existing authoritative public hosted zone for a2aexchange.net
+  Publish:
+    Type: String
+    AllowedValues: ['no', 'yes']
+    Default: 'no'
+    Description: Manage the apex A and AAAA aliases after verifying the distribution
+Conditions:
+  PublishSite: !Equals [!Ref Publish, 'yes']
+Resources:
+  Site:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Store the static browser release and short rollback history.
+        must: [Keep direct access private, Retain data across stack replacement]
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Terminate viewer TLS at CloudFront.
+        must: [Validate through the existing public zone]
+    Properties:
+      DomainName: a2aexchange.net
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: a2aexchange.net
+          HostedZoneId: !Ref HostedZoneId
+  OriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Authorize CloudFront without a stored access key.
+        must: [Sign every origin request]
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-origin'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  Headers:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Limit browser requests to bundled assets.
+        must: [Disallow framing and external scripts]
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-headers'
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; font-src 'self' data:; img-src 'self' data:"
+            Override: true
+          ContentTypeOptions: {Override: true}
+          FrameOptions: {FrameOption: DENY, Override: true}
+          ReferrerPolicy: {ReferrerPolicy: no-referrer, Override: true}
+          StrictTransportSecurity: {AccessControlMaxAgeSec: 31536000, Override: true}
+  Edge:
+    Type: AWS::CloudFront::Distribution
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Serve the browser demo at the apex without compute or a public API.
+        must: [Use the regional S3 REST endpoint, Serve read-only HTTPS traffic]
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Aliases: [a2aexchange.net]
+        DefaultRootObject: index.html
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        HttpVersion: http2and3
+        Origins:
+          - Id: site
+            DomainName: !GetAtt Site.RegionalDomainName
+            OriginAccessControlId: !GetAtt OriginAccess.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          # AWS managed CachingOptimized policy
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref Headers
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+  SitePolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Restrict origin reads to this distribution and deny insecure transport.
+        must: [Never grant anonymous read access]
+    Properties:
+      Bucket: !Ref Site
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Site.Arn, !Sub '${Site.Arn}/*']
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+          - Sid: AllowSignedDistributionReads
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${Site.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Edge}'
+  Apex:
+    Type: AWS::Route53::RecordSetGroup
+    Condition: PublishSite
+    DependsOn: SitePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Point IPv4 and IPv6 visitors at the tested distribution.
+        must: [Preserve unrelated records and zone delegation]
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: a2aexchange.net.
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt Edge.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+            EvaluateTargetHealth: false
+        - Name: a2aexchange.net.
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt Edge.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+            EvaluateTargetHealth: false
+Outputs:
+  Bucket:
+    Value: !Ref Site
+  DistributionDomain:
+    Value: !GetAtt Edge.DomainName

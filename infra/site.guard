@@ -1,0 +1,14 @@
+rule private_site {
+  Resources.Site.Properties.PublicAccessBlockConfiguration {
+    BlockPublicAcls == true
+    BlockPublicPolicy == true
+    IgnorePublicAcls == true
+    RestrictPublicBuckets == true
+  }
+  Resources.Site.Properties.VersioningConfiguration.Status == 'Enabled'
+  Resources.Site.Properties.BucketEncryption.ServerSideEncryptionConfiguration[0].ServerSideEncryptionByDefault.SSEAlgorithm == 'AES256'
+  Resources.OriginAccess.Properties.OriginAccessControlConfig.SigningBehavior == 'always'
+  Resources.Edge.Properties.DistributionConfig.DefaultCacheBehavior.ViewerProtocolPolicy == 'redirect-to-https'
+  Resources.Edge.Properties.DistributionConfig.ViewerCertificate.MinimumProtocolVersion == 'TLSv1.2_2021'
+  Resources.Apex.Condition == 'PublishSite'
+}

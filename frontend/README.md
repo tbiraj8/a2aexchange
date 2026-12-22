@@ -23,10 +23,10 @@ inside this directory. Run `npm ci && npm run dev` here with the API running on 
 
 Keep HTTP calls in the shared API helper. Use a relative `/api` prefix.
 The development proxy strips that prefix and forwards requests to
-`http://127.0.0.1:8000`. Production routing must do the same.
+`http://127.0.0.1:8000`. Any future API deployment should preserve that contract.
 
-A possible AWS layout uses Route 53 to resolve the app hostname to CloudFront.
-CloudFront serves the static React build from a private S3 origin and sends
+The [static hosting build](../infra/README.md) uses an in-memory simulation and no API. A future authenticated AWS layout could use Route 53 to resolve the app hostname to CloudFront.
+In that future layout CloudFront would serve the static React build and send
 `/api/*` to a separate API origin with caching disabled. Strip the prefix
 before forwarding. Allow POST and preserve streaming responses. Only backend
 services connect to PostgreSQL.

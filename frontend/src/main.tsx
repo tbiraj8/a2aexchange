@@ -1,3 +1,4 @@
+import { browserDemo, simulate } from "./browser-demo";
 import { useState, useEffect, useRef, FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -20,7 +21,7 @@ import {
 import "@fontsource-variable/inter";
 import "./style.css";
 
-type Bid = {
+export type Bid = {
   id: string;
   name: string;
   quote: number;
@@ -34,7 +35,7 @@ type Check = {
   expected: string | number;
   actual: string | number;
 };
-type Job = {
+export type Job = {
   id: string;
   state: string;
   scenario: string;
@@ -51,7 +52,7 @@ type Job = {
   next_action: string;
 };
 type Entry = { id: number; job_id: string; at: string };
-type Snapshot = {
+export type Snapshot = {
   accounts: { id: string; credits: number }[];
   sellers: Bid[];
   jobs: Job[];
@@ -75,6 +76,7 @@ const scenarios: Record<string, string> = {
 };
 const pages = ["Marketplace", "Job history", "Ledger"];
 async function api(path: string, body?: object) {
+  if (browserDemo) return simulate(path, body);
   const res = await fetch(
     "/api/" + path,
     body
@@ -168,9 +170,12 @@ function App() {
   }
   useEffect(() => {
     refresh();
-    const timer = setInterval(() => {
-      refresh();
-    }, 3000);
+    const timer = setInterval(
+      () => {
+        refresh();
+      },
+      browserDemo ? 500 : 3000,
+    );
     const ticker = setInterval(() => setNow(Date.now()), 500);
     return () => {
       clearInterval(timer);
@@ -184,7 +189,7 @@ function App() {
         .catch(() => setOnline(false));
   }, [online]);
   useEffect(() => {
-    if (!active) return;
+    if (!active || browserDemo) return;
     const stream = new EventSource("/api/jobs/" + job.id + "/events");
     stream.onmessage = () => refresh();
     stream.addEventListener("closed", () => {
@@ -258,7 +263,11 @@ function App() {
           </nav>
           <div className={"live " + (online ? "" : "off")}>
             <b />
-            {online ? "Connected" : "Reconnecting"}
+            {browserDemo
+              ? "Browser demo"
+              : online
+                ? "Connected"
+                : "Reconnecting"}
           </div>
         </div>
       </header>
@@ -363,7 +372,9 @@ function App() {
               </button>
               {error && <p role="alert">{error}</p>}
               <small className="note">
-                Recorded responses · Simulated credits
+                {browserDemo
+                  ? "Simulated credits · Refresh to reset"
+                  : "Recorded responses · Simulated credits"}
               </small>
             </form>
             <div className="stack">

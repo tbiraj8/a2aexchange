@@ -1,6 +1,6 @@
 # A2A Exchange
 
-Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · Local demo only
+Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · [Hosting infrastructure](infra/README.md)
 
 This independent project simulates agent-to-agent commerce. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
 
@@ -42,6 +42,10 @@ The buyer discovers an Agent Card, sends a structured task and polls for the ver
 | Settle | A transaction pays or refunds once. Buyers can inspect job history and the ledger. | Each workspace has its own simulated wallet, spending grants and audit trail. |
 
 The demo tests matching and settlement. It cannot tell whether a real extractor read an unfamiliar document correctly, whether the winning price is fair, or whether a market beats one provider. The [pilot evaluation](PLAN.md#product-validation) describes how to test those questions.
+
+## Browser-only hosting
+
+The [hosting stack](infra/README.md) targets `a2aexchange.net`. The hosted build keeps each visitor's simulated bids, balances and history in memory until refresh. Use the local services below to exercise actual database transactions and the protocol lab.
 
 ## Run locally
 

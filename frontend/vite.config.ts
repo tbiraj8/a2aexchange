@@ -1,5 +1,17 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  envDir: false,
+  publicDir: false,
+  define: {
+    __DEMO_DOCS__:
+      mode === "hosted"
+        ? readFileSync(
+            new URL("../tests/fixtures/invoices.json", import.meta.url),
+            "utf8",
+          )
+        : "null",
+  },
   server: {
     proxy: {
       "/api": {
@@ -8,4 +20,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
