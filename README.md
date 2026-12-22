@@ -26,6 +26,24 @@ The invoice has a face value of **$17.34**. The agent is buying an extraction se
 
 The buyer starts with 100 credits. Once Standard accepts, 93 remain available and 7 are reserved. A matching result releases the 7 to Standard. If the seller returns 1,735 cents instead of 1,734 or misses the deadline, all 7 go back to the buyer.
 
+## Compare providers offline
+
+Open **Benchmarks** in the local or hosted demo. Set a per-invoice credit cap and deadline, then choose **Run comparison**. Inspect missed jobs by strategy or export the full JSON report. Try 11 credits and 30 seconds, then reduce the deadline to 15 seconds to see how often only one provider qualifies.
+
+The same ten synthetic invoices run through three direct strategies and cheapest-eligible routing. [Scripted profiles](tests/fixtures/provider_profiles.json) vary availability, estimates, errors and response times. Cost per success includes every attempted call, even when simulated credits are refunded. Latencies use nearest-rank percentiles over matched jobs, capped at the deadline. No real calls, retries, review fees or money are involved. The replay never changes jobs, balances or the ledger.
+
+[View the dashboard](evidence/benchmarks.png) · [Real provider evaluation criteria](PLAN.md#product-validation)
+
+To refresh the browser replay after changing the fixtures, run the following from the repository root with Python 3.10+ and Node 22.18+.
+
+```sh
+python3 -m backend.provider_replay > frontend/src/replay.json
+(cd frontend && npm run format)
+node --test frontend/tests/compare.test.mjs
+```
+
+The offline extractor receives only the document and fixture ID. Python verifies recorded outputs and exports offer details, timings and failed field names. CI checks the browser replay against the fixtures. Keep this experiment separate from the 100-job PostgreSQL settlement benchmark and from real provider results.
+
 ## Run independent agents
 
 Run `make agents` for a disposable trade between a buyer and three separately running sellers. Run `WRONG_TOTAL=1 EXPECT=REFUNDED make agents` to test a refund. Docker Compose and OpenSSL are required. The lab uses a separate database from the browser demo.

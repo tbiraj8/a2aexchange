@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
+      - run: node --test frontend/tests/compare.test.mjs
+      - run: python -c 'import json; from backend.provider_replay import build_replay; assert build_replay() == json.load(open("frontend/src/replay.json"))'
       - run: python -m pip install -r infra/requirements.txt
       - run: sh infra/release.sh check
       - run: cfn-lint -r us-east-1 -t infra/backend.yaml infra/delivery.yaml
