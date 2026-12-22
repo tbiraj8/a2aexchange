@@ -63,6 +63,25 @@ class CanonicalMatchingTests(unittest.TestCase):
             canonicalize_invoice_id("INV-1"),
         )
 
+    def test_unicode_vendor_preserved_and_conflicting_suffixes_fail(self):
+        self.assertEqual(canonicalize_vendor("Café Müller, GmbH"), "café müller gmbh")
+        self.assertTrue(
+            all(
+                c["ok"]
+                for c in verify_canonical(
+                    dict(vendor="Société Générale", invoice_id="INV-1", total_cents=100),
+                    dict(vendor="société   générale", invoice_id="INV-1", total_cents=100),
+                )
+            )
+        )
+        checks = verify_canonical(
+            dict(vendor="Acme LLC", invoice_id="INV-1", total_cents=100),
+            dict(vendor="Acme Inc.", invoice_id="INV-1", total_cents=100),
+        )
+        vendor_check = next(c for c in checks if c["field"] == "vendor")
+        self.assertFalse(vendor_check["ok"])
+        self.assertIn("conflicting legal suffix", vendor_check["reason"])
+
 
 class InvariantVerifierTests(unittest.TestCase):
     def test_valid_invariant_payload_passes(self):
@@ -121,6 +140,19 @@ class InvariantVerifierTests(unittest.TestCase):
             run_verifier("answer_key", expected, expected=None)
         with self.assertRaises(ValueError):
             run_verifier("unknown_mode", expected)
+
+    def test_tax_cents_without_line_items_is_checked_against_total(self):
+        ok_payload = {
+            "vendor": "Maple Wire",
+            "invoice_id": "INV-1001",
+            "tax_cents": 234,
+            "total_cents": 1734,
+        }
+        self.assertTrue(all(c["ok"] for c in verify_invariant(ok_payload)))
+        bad_payload = dict(ok_payload, tax_cents=1735)
+        self.assertFalse(all(c["ok"] for c in verify_invariant(bad_payload)))
+        neg_payload = dict(ok_payload, tax_cents=-1)
+        self.assertFalse(all(c["ok"] for c in verify_invariant(neg_payload)))
 
 
 class ContractVectorTests(unittest.TestCase):

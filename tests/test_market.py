@@ -175,3 +175,44 @@ def test_paginated_reads_honor_limits_and_cursors():
 
         assert client.get("/jobs", params={"limit": 0}).status_code == 422
         assert client.get("/ledger", params={"limit": 201}).status_code == 422
+
+
+def test_ledger_cursor_direction_history_404_and_bigint_event_id():
+    from fastapi.testclient import TestClient
+    from uuid import uuid4
+    from backend.main import MAX_BIGINT, app
+
+    job = create("correct")
+    step(job, 0)
+    step(job, 1)
+    step(job, 21)
+    with TestClient(app) as client:
+        rows = client.get("/ledger", params={"job_id": str(job["id"])}).json()
+        assert len(rows) == 2
+        first_id, second_id = rows[0]["id"], rows[1]["id"]
+        assert first_id < second_id
+
+        after = client.get(
+            "/ledger", params={"job_id": str(job["id"]), "after_id": first_id}
+        ).json()
+        assert [r["id"] for r in after] == [second_id]
+
+        before = client.get(
+            "/ledger", params={"job_id": str(job["id"]), "before_id": second_id}
+        ).json()
+        assert [r["id"] for r in before] == [first_id]
+
+        assert (
+            client.get(
+                "/ledger", params={"before_id": second_id, "after_id": first_id}
+            ).status_code
+            == 400
+        )
+        assert client.get("/jobs", params={"before_id": str(uuid4())}).status_code == 404
+        assert (
+            client.get(
+                f"/jobs/{job['id']}/events",
+                headers={"Last-Event-ID": str(MAX_BIGINT + 1)},
+            ).status_code
+            == 400
+        )

@@ -65,11 +65,29 @@ def answer(prompt):
                             total_cents=cents))
 
 
-def serve(client):
-    backoff = 0.5
+def poll_messages(client, page_size=50):
+    after = 0
     while True:
+        batch = client.get(
+            f"/agents/{AGENT}/messages", params={"after": after}
+        ).raise_for_status().json()
+        for prompt in batch:
+            yield prompt
+        if len(batch) < page_size:
+            return
+        next_after = batch[-1]["id"]
+        if next_after <= after:
+            return
+        after = next_after
+
+
+def serve(client, max_iterations=None):
+    backoff = 0.5
+    iterations = 0
+    while max_iterations is None or iterations < max_iterations:
+        iterations += 1
         try:
-            for prompt in client.get(f"/agents/{AGENT}/messages").raise_for_status().json():
+            for prompt in poll_messages(client):
                 reply = answer(prompt)
                 print(AGENT, prompt["kind"], "→", reply["type"], prompt["job_id"])
                 response = client.post("/jobs/" + prompt["job_id"] + "/messages",

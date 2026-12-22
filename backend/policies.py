@@ -48,13 +48,19 @@ def negotiate(bids, budget, remaining, floors=FLOORS):
     return None
 
 
-def canonicalize_vendor(value):
+def _split_vendor(value):
     text = value.lower().strip().replace("&", " and ")
-    text = re.sub(r"[^a-z0-9\s]", " ", text)
+    text = re.sub(r"[^\w\s]|_", " ", text)
     tokens = text.split()
+    suffixes = []
     while len(tokens) > 1 and tokens[-1] in LEGAL_SUFFIXES:
-        tokens.pop()
-    return " ".join(tokens)
+        suffixes.insert(0, tokens.pop())
+    return " ".join(tokens), suffixes
+
+
+def canonicalize_vendor(value):
+    base, _ = _split_vendor(value)
+    return base
 
 
 def canonicalize_invoice_id(value):
@@ -125,17 +131,40 @@ def verify_canonical(expected, actual):
                     }
                 )
             else:
-                canon_exp, canon_act = norm(exp), norm(raw)
-                ok = canon_exp == canon_act
-                reason = (
-                    "exact match"
-                    if raw == exp
-                    else (
-                        f"canonical match ({CANONICALIZATION_VERSION})"
-                        if ok
-                        else f"canonical mismatch ({CANONICALIZATION_VERSION})"
+                if key == "vendor":
+                    canon_exp, exp_suffixes = _split_vendor(exp)
+                    canon_act, act_suffixes = _split_vendor(raw)
+                    suffix_conflict = bool(
+                        exp_suffixes and act_suffixes and exp_suffixes[-1] != act_suffixes[-1]
                     )
-                )
+                    ok = canon_exp == canon_act and not suffix_conflict
+                    if suffix_conflict:
+                        reason = (
+                            f"conflicting legal suffix "
+                            f"({exp_suffixes[-1]} vs {act_suffixes[-1]})"
+                        )
+                    else:
+                        reason = (
+                            "exact match"
+                            if raw == exp
+                            else (
+                                f"canonical match ({CANONICALIZATION_VERSION})"
+                                if ok
+                                else f"canonical mismatch ({CANONICALIZATION_VERSION})"
+                            )
+                        )
+                else:
+                    canon_exp, canon_act = norm(exp), norm(raw)
+                    ok = canon_exp == canon_act
+                    reason = (
+                        "exact match"
+                        if raw == exp
+                        else (
+                            f"canonical match ({CANONICALIZATION_VERSION})"
+                            if ok
+                            else f"canonical mismatch ({CANONICALIZATION_VERSION})"
+                        )
+                    )
                 checks.append(
                     {
                         "field": key,
@@ -238,7 +267,7 @@ def verify_invariant(actual):
             ),
         }
     )
-    if "line_items" in actual or "tax_cents" in actual:
+    if "line_items" in actual:
         items = actual.get("line_items")
         tax = actual.get("tax_cents", 0)
         tax_ok = _is_non_negative_int(tax)
@@ -265,6 +294,21 @@ def verify_invariant(actual):
                     "sum(line_items) + tax_cents == total_cents"
                     if sum_ok
                     else "invalid line_items/tax_cents or arithmetic mismatch"
+                ),
+            }
+        )
+    elif "tax_cents" in actual:
+        tax = actual.get("tax_cents")
+        tax_ok = _is_non_negative_int(tax) and (total_ok and tax <= total)
+        checks.append(
+            {
+                "field": "tax_cents",
+                "actual": tax,
+                "ok": tax_ok,
+                "reason": (
+                    "valid tax within total"
+                    if tax_ok
+                    else "tax_cents must be a non-negative integer <= total_cents"
                 ),
             }
         )

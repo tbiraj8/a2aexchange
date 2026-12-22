@@ -16,7 +16,7 @@ opens a pull request linked to the issue.
 
 ## Guardrails
 
-- Use `/opt/homebrew/bin/gh` for every GitHub call.
+- Use `gh` for every GitHub call.
 - Never push directly to `main` or the default base branch, never merge or
   approve PRs, and never bypass checks or TLS verification.
 - Never start work on a `[Design]` decision issue automatically without user
@@ -33,16 +33,16 @@ opens a pull request linked to the issue.
 ### 1. List open issues and check existing PRs
 
 ```bash
-/opt/homebrew/bin/gh issue list -R tbiraj8/a2aexchange --state open --limit 50 \
+gh issue list -R tbiraj8/a2aexchange --state open --limit 50 \
   --json number,title,labels,body,url,updatedAt
-/opt/homebrew/bin/gh pr list -R tbiraj8/a2aexchange --state open --limit 30 \
+gh pr list -R tbiraj8/a2aexchange --state open --limit 30 \
   --json number,title,body,headRefName,baseRefName,url
 ```
 
 - If the user passed a specific issue number or URL, inspect it with:
 
   ```bash
-  /opt/homebrew/bin/gh issue view <number> -R tbiraj8/a2aexchange \
+  gh issue view <number> -R tbiraj8/a2aexchange \
     --json number,title,body,comments,labels,state,url
   ```
 
@@ -55,7 +55,7 @@ opens a pull request linked to the issue.
 ### 2. Check repo permissions and determine the base branch
 
 ```bash
-/opt/homebrew/bin/gh repo view tbiraj8/a2aexchange \
+gh repo view tbiraj8/a2aexchange \
   --json defaultBranchRef,viewerPermission,url
 ```
 
@@ -65,7 +65,7 @@ opens a pull request linked to the issue.
 - If `viewerPermission` is `READ` (no push access), fork first before pushing:
 
   ```bash
-  /opt/homebrew/bin/gh repo fork tbiraj8/a2aexchange --clone=false
+  gh repo fork tbiraj8/a2aexchange --clone=false
   ```
 
 ### 3. Clone (or update) and read repository rules
@@ -74,7 +74,7 @@ opens a pull request linked to the issue.
   checkout if the user is already inside one):
 
   ```bash
-  /opt/homebrew/bin/gh repo clone tbiraj8/a2aexchange <workdir>
+  gh repo clone tbiraj8/a2aexchange <workdir>
   ```
 
 - Read `AGENTS.md` and `PLAN.md` (plus any relevant files referenced in the
@@ -127,7 +127,7 @@ change, tests run, and any reconciliation results (for settlement changes) or
 screenshots (for dashboard changes):
 
 ```bash
-/opt/homebrew/bin/gh pr create -R tbiraj8/a2aexchange \
+gh pr create -R tbiraj8/a2aexchange \
   --base <base-branch> \
   --head <head-ref> \
   --title "<imperative title>" \

@@ -21,17 +21,26 @@ def clock(db, simulated):
     return simulated or db.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
 
 
-def advance(db, jid=None, simulated=None):
+def advance(db, jid=None, simulated=None, *, exclude_ids=(), claimed=None):
     # Claim one action per transaction. Tests may supply a controlled clock.
     if jid:
         job = db.execute("SELECT * FROM jobs WHERE id=%s FOR UPDATE", (jid,)).fetchone()
         if not job or not job["next_action"]:
             raise ValueError("Job missing or already closed")
+    elif exclude_ids:
+        job = db.execute("""SELECT * FROM jobs WHERE next_action <= clock_timestamp()
+                            AND NOT (id = ANY(%s))
+                            ORDER BY next_action LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                         (list(exclude_ids),)).fetchone()
+        if not job:
+            return False
     else:
         job = db.execute("""SELECT * FROM jobs WHERE next_action <= clock_timestamp()
                             ORDER BY next_action LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
         if not job:
             return False
+    if claimed is not None:
+        claimed.append(job["id"])
     now = clock(db, simulated)
     if now < job["next_action"] and now < job["deadline_at"]:
         return False

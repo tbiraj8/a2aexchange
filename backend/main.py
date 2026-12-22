@@ -17,6 +17,7 @@ DEFAULT_PAGE_LIMIT = 50
 MAX_PAGE_LIMIT = 200
 DEFAULT_EVENT_LIMIT = 200
 MAX_EVENT_LIMIT = 500
+MAX_BIGINT = 9223372036854775807
 
 
 def connect():
@@ -104,13 +105,17 @@ def history(
 ):
     with connect() as db:
         if before_id:
+            cursor = db.execute(
+                "SELECT created_at, id FROM jobs WHERE id = %s",
+                (before_id,),
+            ).fetchone()
+            if not cursor:
+                raise HTTPException(404, "Unknown cursor job")
             return db.execute(
                 """SELECT * FROM jobs
-                   WHERE (created_at, id) < (
-                       SELECT created_at, id FROM jobs WHERE id = %s
-                   )
+                   WHERE (created_at, id) < (%s, %s)
                    ORDER BY created_at DESC, id DESC LIMIT %s""",
-                (before_id, limit),
+                (cursor["created_at"], cursor["id"], limit),
             ).fetchall()
         return db.execute(
             "SELECT * FROM jobs ORDER BY created_at DESC, id DESC LIMIT %s",
@@ -135,13 +140,21 @@ def ledger(
     job_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     before_id: Annotated[int | None, Query(ge=1)] = None,
+    after_id: Annotated[int | None, Query(ge=1)] = None,
 ):
+    if before_id is not None and after_id is not None:
+        raise HTTPException(400, "Specify at most one of before_id or after_id")
     with connect() as db:
         if job_id:
             if before_id is not None:
                 return db.execute(
-                    "SELECT * FROM transfers WHERE job_id=%s AND id>%s ORDER BY id LIMIT %s",
+                    "SELECT * FROM transfers WHERE job_id=%s AND id<%s ORDER BY id DESC LIMIT %s",
                     (job_id, before_id, limit),
+                ).fetchall()
+            if after_id is not None:
+                return db.execute(
+                    "SELECT * FROM transfers WHERE job_id=%s AND id>%s ORDER BY id LIMIT %s",
+                    (job_id, after_id, limit),
                 ).fetchall()
             return db.execute(
                 "SELECT * FROM transfers WHERE job_id=%s ORDER BY id LIMIT %s",
@@ -151,6 +164,11 @@ def ledger(
             return db.execute(
                 "SELECT * FROM transfers WHERE id<%s ORDER BY id DESC LIMIT %s",
                 (before_id, limit),
+            ).fetchall()
+        if after_id is not None:
+            return db.execute(
+                "SELECT * FROM transfers WHERE id>%s ORDER BY id LIMIT %s",
+                (after_id, limit),
             ).fetchall()
         return db.execute(
             "SELECT * FROM transfers ORDER BY id DESC LIMIT %s",
@@ -189,7 +207,10 @@ def parse_last_event_id(raw: str | None) -> int:
         return 0
     if not (value.isascii() and value.isdigit()):
         raise HTTPException(400, "Invalid Last-Event-ID header")
-    return int(value)
+    parsed = int(value)
+    if parsed > MAX_BIGINT:
+        raise HTTPException(400, "Invalid Last-Event-ID header")
+    return parsed
 
 
 @app.get("/jobs/{job_id}/events")

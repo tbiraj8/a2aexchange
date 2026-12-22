@@ -16,9 +16,7 @@ concerns while avoiding duplicates.
 
 ## Guardrails
 
-- Read [SKILL.md](/Users/alt/.gemini/config/plugins/github/skills/github/SKILL.md)
-  first for GitHub CLI conventions if you have not already read it in this session.
-- Use `/opt/homebrew/bin/gh` for every GitHub call.
+- Use `gh` for every GitHub call.
 - Post **comment-only** reviews (`--comment`). Never approve, request changes,
   merge, close, or edit a PR.
 - If `gh` fails with a TLS/certificate or authentication error, stop and report
@@ -32,7 +30,7 @@ concerns while avoiding duplicates.
 - Otherwise, list open PRs:
 
   ```bash
-  /opt/homebrew/bin/gh pr list \
+  gh pr list \
     -R tbiraj8/a2aexchange --state open --limit 20 \
     --json number,title,author,isDraft,headRefOid,url,updatedAt
   ```
@@ -45,7 +43,7 @@ concerns while avoiding duplicates.
 For each target PR `<number>`:
 
 ```bash
-/opt/homebrew/bin/gh pr view <number> \
+gh pr view <number> \
   -R tbiraj8/a2aexchange \
   --json title,body,author,baseRefName,headRefName,headRefOid,files,reviews,comments,statusCheckRollup,url
 ```
@@ -62,9 +60,9 @@ explicitly asks for a fresh re-review.
 ### 3. Inspect changes and CI checks
 
 ```bash
-/opt/homebrew/bin/gh pr diff <number> -R tbiraj8/a2aexchange --name-only
-/opt/homebrew/bin/gh pr diff <number> -R tbiraj8/a2aexchange
-/opt/homebrew/bin/gh pr checks <number> -R tbiraj8/a2aexchange
+gh pr diff <number> -R tbiraj8/a2aexchange --name-only
+gh pr diff <number> -R tbiraj8/a2aexchange
+gh pr checks <number> -R tbiraj8/a2aexchange
 ```
 
 For large PRs, inspect diffs file-by-file or read targeted slices via `gh api`
@@ -90,14 +88,14 @@ End the review body with this exact marker on its own line:
 Post it as a comment-only review:
 
 ```bash
-/opt/homebrew/bin/gh pr review <number> \
+gh pr review <number> \
   -R tbiraj8/a2aexchange --comment --body "<review>"
 ```
 
 If GraphQL returns `HTTP 403`, fall back to the REST API:
 
 ```bash
-/opt/homebrew/bin/gh api \
+gh api \
   -X POST repos/tbiraj8/a2aexchange/issues/<number>/comments \
   -f body="<review>"
 ```
@@ -111,7 +109,7 @@ correctness/logic errors, broken error handling, or missing critical tests. Do
 1. List open issues first to prevent duplicates:
 
    ```bash
-   /opt/homebrew/bin/gh issue list \
+   gh issue list \
      -R tbiraj8/a2aexchange --state open --limit 50 \
      --json number,title,body,url
    ```
@@ -127,7 +125,7 @@ correctness/logic errors, broken error handling, or missing critical tests. Do
    a fix:
 
    ```bash
-   /opt/homebrew/bin/gh issue create \
+   gh issue create \
      -R tbiraj8/a2aexchange \
      --title "[PR #<number>] <concise concern title>" \
      --body "<details + PR URL + marker>"
@@ -136,7 +134,7 @@ correctness/logic errors, broken error handling, or missing critical tests. Do
    If GraphQL returns `HTTP 403`, fall back to the REST API:
 
    ```bash
-   /opt/homebrew/bin/gh api \
+   gh api \
      -X POST repos/tbiraj8/a2aexchange/issues \
      -f title="[PR #<number>] <concise concern title>" \
      -f body="<details + PR URL + marker>"
