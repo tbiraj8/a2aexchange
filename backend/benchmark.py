@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from uuid import uuid4
 
-from backend.main import JobRequest, Response, connect, initialize, snapshot, submit
+from backend.main import JobRequest, MAX_PAGE_LIMIT, Response, connect, initialize, snapshot, submit
 from backend.market import advance
 
 
@@ -48,7 +48,7 @@ def run():
     random.Random(42).shuffle(manifest)
     with ThreadPoolExecutor(10) as pool:
         times = dict(pool.map(process, manifest))
-    data = snapshot()
+    data = snapshot(limit=MAX_PAGE_LIMIT)
     accounts = {a["id"]: a["credits"] for a in data["accounts"]}
     replay = dict(buyer=1000, S01=0, S02=0, S03=0)
     for row in reversed(data["ledger"]):

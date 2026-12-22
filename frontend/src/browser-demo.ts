@@ -144,12 +144,12 @@ export function simulate(path: string, body?: object) {
   const order = body as Request;
   const earlier = requests.get(order.request_id);
   if (earlier) {
-    const keys: (keyof Request)[] = [
+    const keys = [
       "invoice_id",
       "budget",
       "deadline_seconds",
       "scenario",
-    ];
+    ] as const;
     if (keys.some((k) => earlier[k] !== order[k]))
       throw new Error("Request ID already used with different inputs");
     return earlier;
