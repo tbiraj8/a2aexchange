@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-AgentExchange currently supports job intake. Read [PLAN.md](PLAN.md) for the matching rules, settlement contract, and release criteria. Use this layout as implementation begins.
+Read [PLAN.md](PLAN.md) for the matching rules, settlement contract, and release criteria.
 
 - `backend/` — FastAPI routes, worker, shared Python policies, verification, and settlement.
 - `backend/migrations/` — PostgreSQL schema changes and constraints.
@@ -15,16 +15,16 @@ Run from the repository root with Docker Compose.
 
 | Command | Purpose |
 | --- | --- |
-| `docker compose up --build` | Build and start the API and PostgreSQL. |
+| `docker compose up --build` | Start React, FastAPI, the worker and PostgreSQL. |
 | `make test` | Run the automated test suite. |
 | `make reset` | Clear and reseed only the local demo database. |
-| `make benchmark` | Planned. Run 100 jobs with ten concurrent workers against a disposable database. |
+| `make benchmark` | Run 100 jobs with ten concurrent workers against a disposable database. |
 
 Use recorded responses by default so local runs require no paid API keys.
 
 ## Coding Style and Naming
 
-Use four spaces and `snake_case` for Python functions and modules. Use two spaces in TypeScript, `camelCase` for variables, and `PascalCase` for React components. No formatter or linter is configured yet.
+Use four spaces and `snake_case` for Python functions and modules. Use two spaces in TypeScript, `camelCase` for variables, and `PascalCase` for React components. Run `npm run format` in `frontend/` for Prettier.
 
 Represent credits and invoice cents as separate integers. Lock the job before account rows and commit each balance change with its ledger transfer and job event.
 

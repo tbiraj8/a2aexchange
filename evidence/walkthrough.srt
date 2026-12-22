@@ -1,0 +1,68 @@
+1
+00:00:00,000 --> 00:00:05,000
+Can an agent hire a seller and pay only for verified work?
+
+2
+00:00:05,000 --> 00:00:11,000
+The buyer needs three fields from a synthetic invoice.
+It can spend 10 credits and wait 30 seconds.
+
+3
+00:00:11,000 --> 00:00:18,000
+Three scripted sellers quote 6, 8 and 11 credits.
+The buyer checks the deadline and budget first.
+
+4
+00:00:18,000 --> 00:00:24,000
+Budget needs 45 seconds. Priority costs 11 credits.
+Only Standard meets both limits.
+
+5
+00:00:24,000 --> 00:00:30,000
+The buyer counters at 7. Standard accepts because
+7 credits meets its private minimum.
+
+6
+00:00:30,000 --> 00:00:35,000
+The buyer has 93 available and 7 in reserve.
+Standard still has zero.
+
+7
+00:00:35,000 --> 00:00:40,000
+The seller returns recorded fields.
+The verifier compares them with a separate answer key.
+
+8
+00:00:40,000 --> 00:00:46,000
+The vendor, invoice ID and total all match.
+The reserve releases 7 credits to Standard.
+
+9
+00:00:46,000 --> 00:00:55,000
+The ledger records both transfers.
+The buyer and seller still hold 100 credits between them.
+
+10
+00:00:55,000 --> 00:01:02,000
+Replay the same invoice with one change.
+This time the seller will return the wrong total.
+
+11
+00:01:02,000 --> 00:01:10,000
+The same price is agreed. The buyer now has 86 available,
+7 reserved and 7 already paid on the first job.
+
+12
+00:01:10,000 --> 00:01:19,000
+The new job has its own reserve.
+Only a timely, exact match can release it to Standard.
+
+13
+00:01:19,000 --> 00:01:25,000
+The invoice says 1,734 cents. The seller returned 1,735.
+One cent off triggers a full refund.
+
+14
+00:01:25,000 --> 00:01:30,000
+The buyer is back to 93. Standard keeps the first 7.
+Nothing remains in reserve.
