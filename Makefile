@@ -18,3 +18,8 @@ benchmark:
 .PHONY: agents
 agents:
 	@sh agents/run.sh
+
+.PHONY: compare
+compare:
+	@docker build -q -t a2aexchange-offline . >&2
+	@docker run --rm --network none a2aexchange-offline python -m backend.compare_providers --limit 10
