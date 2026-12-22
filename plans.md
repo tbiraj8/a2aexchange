@@ -41,11 +41,11 @@ Discovery, bidding, acknowledgement and verification are steps within these stat
 
 ## Next work in dependency order
 
-Follow the [release timeline](PLAN.md#release-order). The full workspace and SDK requirements apply to R1b.
+Follow the release timeline in the product plan above. The full workspace and SDK requirements apply to R1b.
 
 | Order | Deliverable | Acceptance test |
 | --- | --- | --- |
-| 0 | Hardening and offline validation | Exercise recovery and compare routing against each extractor on held-out invoices. Pass the [value test](PLAN.md#product-validation) before R1a. |
+| 0 | Hardening and offline validation | Exercise recovery and compare routing against each extractor on held-out invoices. Pass the offline value test before R1a. |
 | 1a | Closed synthetic trial | Verify tenant isolation, spend limits, pause and refund controls and independent clients before access. Require two returning buyers before R1b. |
 | 1b | Owner accounts and workspace isolation, R1-01–07 | Two workspaces can reuse a request ID without seeing each other's jobs, events or funds. A revoked owner loses access. Concurrent awards cannot exceed the spending grant. |
 | 2 | Dynamic onboarding and discovery, R1-08–09 | Register a fourth seller without editing Python or Compose. Prove control, pass a sample job and obtain operator approval. Only compatible, active sellers with spare capacity receive new work. Pause or revoke the seller and confirm invitations stop. |
