@@ -2,12 +2,17 @@
 
 import io
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from backend.preview import handler, record
 from infra.deploy import COMPONENTS, backend, plan, review
+
+VECTORS = json.loads(
+    (Path(__file__).resolve().parents[2] / "tests/fixtures/contract_vectors.json").read_text()
+)
 
 
 class DeploymentTests(unittest.TestCase):
@@ -77,25 +82,26 @@ class DeploymentTests(unittest.TestCase):
 class PreviewTests(unittest.TestCase):
     @patch.dict("os.environ", {"RECEIPTS": ""})
     def test_matching_and_delivery(self):
-        for budget, deadline, scenario, state, seller in [
-            (10, 30, "correct", "PAID", "S02"),
-            (10, 60, "correct", "PAID", "S01"),
-            (11, 15, "correct", "PAID", "S03"),
-            (10, 30, "expired", "REFUNDED", "S02"),
-            (10, 30, "wrong_total", "REFUNDED", "S02"),
-            (7, 30, "correct", "UNMATCHED", None),
-        ]:
+        for vector in VECTORS["matching_and_settlement"]:
             result = handler(
                 dict(
                     request_id=str(uuid4()),
-                    invoice_id="demo-01",
-                    budget=budget,
-                    deadline_seconds=deadline,
-                    scenario=scenario,
+                    invoice_id=vector["invoice_id"],
+                    budget=vector["budget"],
+                    deadline_seconds=vector["deadline_seconds"],
+                    scenario=vector["scenario"],
                 ),
                 None,
             )
-            self.assertEqual((result["state"], result.get("seller")), (state, seller))
+            self.assertEqual(
+                (result["state"], result.get("seller"), result["credits"]),
+                (
+                    vector["expected_state"],
+                    vector["expected_seller"],
+                    vector["expected_credits"],
+                ),
+                vector["name"],
+            )
             self.assertTrue(result["simulated"])
 
     @patch.dict("os.environ", {"RECEIPTS": "test"})

@@ -137,7 +137,7 @@ def poll_messages(client):
             return
 
 
-def serve(client):
+def serve(client, max_iterations=None):
     delay = 0.5
     heartbeat_at = 0
     if os.getenv("EXTRACTOR", "recorded") != "recorded":
@@ -148,7 +148,9 @@ def serve(client):
                 "Live sellers require openai or gemini and a persistent SELLER_JOURNAL"
             )
         configure(os.environ["EXTRACTOR"])
-    while True:
+    iterations = 0
+    while max_iterations is None or iterations < max_iterations:
+        iterations += 1
         try:
             if ":" in AGENT and time.monotonic() >= heartbeat_at:
                 client.post(
@@ -183,6 +185,7 @@ def serve(client):
                 and exc.response.status_code != 429
             ):
                 raise
+            print(AGENT, "gateway request failed", exc, "retrying in", delay)
             time.sleep(delay)
             delay = min(5, delay * 2)
 

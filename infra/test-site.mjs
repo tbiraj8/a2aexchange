@@ -59,6 +59,36 @@ try {
   await page.locator(".UNMATCHED").waitFor({ timeout: 3000 });
   await page.getByRole("button", { name: "Ledger" }).click();
   assert.equal(await page.locator(".list button").count(), 6);
+  await page.getByRole("button", { name: "Benchmarks" }).click();
+  await page.getByText("Results · 11 cr / 30s").waitFor({ timeout: 3000 });
+  assert.equal(await page.locator("tbody").last().locator("tr").count(), 4);
+  if (process.env.BENCH_SCREENSHOT) {
+    await page.setViewportSize({ width: 1280, height: 920 });
+    await page.screenshot({ path: "evidence/benchmarks.png", fullPage: true });
+  }
+  await page.getByLabel("Only failures and unmatched").uncheck();
+  assert.equal(await page.locator("tbody").last().locator("tr").count(), 10);
+  await page.getByLabel("Inspect strategy").selectOption({ label: "Standard" });
+  await page.getByLabel("Budget per job").fill("5");
+  await page.getByRole("button", { name: "Run comparison" }).click();
+  await page.getByText(/No correct, on-time/).waitFor({ timeout: 3000 });
+  const downloadPromise = page.waitForEvent("download", { timeout: 3000 });
+  await page.getByRole("link", { name: "Export JSON" }).click();
+  const download = await downloadPromise;
+  const report = JSON.parse(readFileSync(await download.path(), "utf8"));
+  assert.equal(report.budget, 5);
+  assert.equal(report.rows[0].matched, 0);
+  for (const width of [390, 820, 1024]) {
+    await page.setViewportSize({ width, height: 850 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  }
+  await page.getByRole("button", { name: "Ledger" }).click();
+  assert.equal(await page.locator(".list button").count(), 6);
+  assert.equal(await page.locator(".cash strong").innerText(), "93 cr");
   await page.reload();
   await page.getByText("100 cr").first().waitFor({ timeout: 3000 });
   await page.getByRole("button", { name: "Workspaces" }).click();

@@ -15,6 +15,7 @@ import {
   Timer,
   Coins,
   BookOpen,
+  ChartColumn,
   CheckCircle2,
   XCircle,
   LockKeyhole,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
+import Benchmarks from "./Benchmarks";
 
 export type Bid = {
   id: string;
@@ -76,7 +78,13 @@ const scenarios: Record<string, string> = {
   wrong_total: "Wrong total",
   expired: "Expired delivery",
 };
-const pages = ["Marketplace", "Job history", "Ledger", "Workspaces"];
+const pages = [
+  "Marketplace",
+  "Job history",
+  "Ledger",
+  "Benchmarks",
+  "Workspaces",
+];
 async function api(path: string, body?: object) {
   if (browserDemo) return simulate(path, body);
   const res = await fetch(
@@ -142,7 +150,7 @@ function App() {
   });
   const [docs, setDocs] = useState<Invoice[]>([]);
   const [page, setPage] = useState(
-      browserDemo && location.hash === "#workspaces" ? 3 : 0,
+      browserDemo && location.hash === "#workspaces" ? 4 : 0,
     ),
     [selected, select] = useState(""),
     [invoice, setInvoice] = useState("demo-01");
@@ -160,7 +168,7 @@ function App() {
       history.replaceState(
         null,
         "",
-        index === 3 ? "#workspaces" : location.pathname,
+        index === 4 ? "#workspaces" : location.pathname,
       );
     setPage(index);
   }
@@ -263,18 +271,22 @@ function App() {
             A2A Exchange
           </div>
           <nav>
-            {[Layers, History, BookOpen, ...(browserDemo ? [Users] : [])].map(
-              (Icon, i) => (
-                <button
-                  key={i}
-                  className={page === i ? "on" : ""}
-                  onClick={() => navigate(i)}
-                >
-                  <Icon />
-                  {pages[i]}
-                </button>
-              ),
-            )}
+            {[
+              Layers,
+              History,
+              BookOpen,
+              ChartColumn,
+              ...(browserDemo ? [Users] : []),
+            ].map((Icon, i) => (
+              <button
+                key={i}
+                className={page === i ? "on" : ""}
+                onClick={() => navigate(i)}
+              >
+                <Icon />
+                {pages[i]}
+              </button>
+            ))}
           </nav>
           <div className={"live " + (online ? "" : "off")}>
             <b />
@@ -287,8 +299,21 @@ function App() {
         </div>
       </header>
       <main className="wrap">
-        {page === 3 ? (
+        {page === 4 ? (
           <WorkspacePreview snapshot={data} onExit={() => navigate(0)} />
+        ) : page === 3 ? (
+          <>
+            <div className="title">
+              <div>
+                <h1>Benchmarks</h1>
+                <p>
+                  Compare routing with each provider on the same synthetic
+                  invoices.
+                </p>
+              </div>
+            </div>
+            <Benchmarks />
+          </>
         ) : (
           <>
             <div className="title">
@@ -543,9 +568,12 @@ function App() {
                   : data.ledger.map((t) => (
                       <button
                         key={t.id}
-                        onClick={() =>
-                          open(data.jobs.find((j) => j.id === t.job_id)!)
-                        }
+                        onClick={() => {
+                          const target = data.jobs.find(
+                            (j) => j.id === t.job_id,
+                          );
+                          if (target) open(target);
+                        }}
                       >
                         <time>{new Date(t.at).toLocaleString()}</time>
                         <span>#{t.job_id.slice(0, 8)}</span>

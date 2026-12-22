@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 from secrets import compare_digest, token_urlsafe
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response, Query
@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
@@ -21,6 +21,29 @@ from backend.main import JobRequest, PositiveInt32, connect, create_job, lifespa
 
 app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
 MEDIA = "application/a2a+json"
+MAX_RESULT_BYTES = 4096
+MAX_RESULT_KEYS = 16
+MAX_RESULT_DEPTH = 2
+
+
+def validate_result_bounds(value: Any, depth: int = 1, key_count: list[int] | None = None):
+    if key_count is None:
+        if not isinstance(value, dict):
+            raise ValueError("Delivery result must be a JSON object")
+        key_count = [0]
+    if depth > MAX_RESULT_DEPTH:
+        raise ValueError(f"Delivery result exceeds max depth of {MAX_RESULT_DEPTH}")
+    if isinstance(value, dict):
+        key_count[0] += len(value)
+        if key_count[0] > MAX_RESULT_KEYS:
+            raise ValueError(f"Delivery result exceeds max key count of {MAX_RESULT_KEYS}")
+        for item in value.values():
+            if isinstance(item, (dict, list)):
+                validate_result_bounds(item, depth + 1, key_count)
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, (dict, list)):
+                validate_result_bounds(item, depth + 1, key_count)
 
 
 def identity(
@@ -239,7 +262,16 @@ class Ack(Reply):
 class Delivery(Reply):
     type: Literal["delivery"]
     assignment_id: UUID
-    result: dict = Field(max_length=16)
+    result: dict[str, Any]
+
+    @field_validator("result")
+    @classmethod
+    def check_result_bounds(cls, value: dict[str, Any]) -> dict[str, Any]:
+        validate_result_bounds(value)
+        encoded = json.dumps(value, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        if len(encoded) > MAX_RESULT_BYTES:
+            raise ValueError(f"Delivery result exceeds {MAX_RESULT_BYTES} bytes")
+        return value
 
 
 @app.post("/jobs/{job_id}/messages")

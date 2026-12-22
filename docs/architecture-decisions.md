@@ -1,0 +1,166 @@
+# Architecture decisions (`#8`–`#12`)
+
+This document records the concrete decisions and specifications addressing open design issues `#8`, `#9`, `#10`, `#11`, and `#12`. Each section notes what is **implemented in this branch** versus what is **deferred to R1** so the local demo and protocol lab remain isolated and backward-compatible.
+
+---
+
+## 1. Pluggable verification without a static answer key (`#8`)
+
+**Status:** Verifier interface and `invariant` mode implemented in [backend/policies.py](../backend/policies.py) with offline tests in [tests/test_policies.py](../tests/test_policies.py). Existing local jobs continue defaulting to `answer_key` mode.
+
+### Contract
+
+Every job records (in R1 schema) `verifier_mode` and `verifier_version` (current version: `v1`). Supported modes:
+
+| Mode | Use case | Inputs | Pass rule |
+| --- | --- | --- | --- |
+| `answer_key` (default) | Local demo, benchmarks, conformance runs | `expected` (held strictly separate from seller inputs) and `actual` | All required fields match (`verify()` for exact R0, `verify_canonical()` for `canon.v1`). |
+| `invariant` | Unseen production invoices without ground truth | `actual` only | Non-empty `vendor` and `invoice_id`, optional 3-letter uppercase `currency`, optional ISO `YYYY-MM-DD` `issue_date`, strict integer `total_cents >= 0`, and if `line_items` is present, strict integer non-negative amounts with `sum(line_items.amount_cents) + tax_cents == total_cents`. |
+| `consensus` / human review (R2) | High-value or ambiguous unseen invoices | Independent second submission or reviewer decision | Reserve remains held (`REVIEW_REQUIRED`) until explicit acceptance before review cutoff; rejection or timeout refunds once. |
+
+**Isolation rule:** In `answer_key` mode, expected values are loaded only inside verification after seller delivery. They are never included in `prompts.payload` or seller responses.
+
+**Settlement rule:** All modes return the same list of field check dicts (`{"field", "ok", "reason", ...}`). Any missing check, `ok == False`, or invalid mode fails verification and triggers a single full refund to the buyer.
+
+---
+
+## 2. Negotiation rule and incentive analysis (`#9`)
+
+**Status:** Decision documented below. Local R0 keeps `counter = quote - 1` so saved benchmark results and walkthroughs stay reproducible; R1+ replaces it per the rule below.
+
+### Why `quote - 1` is gameable
+
+Under deterministic `counter = quote - 1`, a rational seller who knows the rule pads its initial quote to `floor + 1` rather than bidding its true reservation price. The single-credit counter produces no genuine price discovery.
+
+### Comparison and R1 decision
+
+| Option | Strategic behavior | Decision |
+| --- | --- | --- |
+| `quote - 1` counter (R0) | Sellers pad quotes by +1 credit. Simple to narrate in the 90s demo. | Keep for **R0 local demo only**. |
+| Sealed-bid first-price | Sellers shade bids upward toward expected runner-up, still competitive with multiple sellers. | Simple fallback when capacity varies. |
+| Second-price (Vickrey) with buyer cap | Truthful bidding is weakly dominant when offers are independent, capped at buyer `budget`. | **Preferred R1 auction rule** for multi-seller spot jobs, paired with public reliability metadata (`verified_count`, `on_time_rate`, sample size, date window) derived from settled ledger history. |
+| Fixed rate-card + SLA tier | Eliminates bidding latency and matches real document extraction pricing (per page / complexity). | **Preferred R1 default** when fewer than two eligible sellers exist (single-source routing). |
+
+### Reporting & audit rules
+
+- Never market `budget - price` as "negotiated savings" without an independent single-provider baseline.
+- Label jobs with fewer than two eligible offers as **single-source routing**.
+- Record every offer, eligibility filter, rejection reason, price rule version, and final award decision as immutable job events.
+
+---
+
+## 3. Canonical field matching (`#10`, version `canon.v1`)
+
+**Status:** Implemented in [backend/policies.py](../backend/policies.py) (`CANONICALIZATION_VERSION = "canon.v1"`, `canonicalize_vendor`, `canonicalize_invoice_id`, `verify_canonical`) with offline tests in [tests/test_policies.py](../tests/test_policies.py).
+
+### Rules (`canon.v1`)
+
+1. **`vendor`** (`canonicalize_vendor`):
+   - Lowercase and trim whitespace.
+   - Replace `&` with ` and `, strip punctuation (keep ASCII alphanumeric and spaces), and collapse repeated whitespace.
+   - Iteratively strip trailing legal suffixes: `llc`, `inc`, `ltd`, `corp`, `corporation`, `company`, `co`, `plc`, `lp`, `llp`.
+   - Compare canonical strings for equality.
+2. **`invoice_id`** (`canonicalize_invoice_id`):
+   - Trim whitespace, uppercase, and strip a leading `#`.
+   - Normalize internal whitespace, underscores, and repeated hyphens to a single `-`.
+   - **Preserve leading zeros and explicit prefixes** so distinct identifiers (e.g., `INV-001` vs. `INV-1`) never silently collide.
+3. **`total_cents`**:
+   - **Strict integer equality only** (`type(actual) is int and actual == expected`). Booleans, floats, strings, and 1-cent differences always fail and refund.
+
+### Explainable verification record
+
+Each field check in `verify_canonical()` includes:
+- `field`, `ok`, `reason` (`exact match`, `canonical match (canon.v1)`, `canonical mismatch (canon.v1)`, `exact integer match`, `integer mismatch`, or `invalid type (expected int)`)
+- `raw_expected` / `raw_actual`
+- `canonical_expected` / `canonical_actual` (for string fields)
+- `rule_version` (`canon.v1` or `strict_int`)
+
+---
+
+## 4. Canonical runtime architecture & consolidation (`#11`)
+
+**Status:** Architecture documented below; shared contract vectors added in [tests/fixtures/contract_vectors.json](../tests/fixtures/contract_vectors.json) and exercised across `backend/policies.py`, `backend/preview.py`, and `frontend/src/browser-demo.ts`.
+
+| Runtime path | Role | Status / plan |
+| --- | --- | --- |
+| `backend/gateway.py` + `backend/exchange.py` | **Canonical backend execution & settlement path** (PostgreSQL jobs, prompts, reserves, transfers, receipts). | Source of truth for R1+. Simulated sellers run as normal HTTP clients against this gateway. |
+| `backend/market.py` | Local synchronous/worker simulator sharing `backend/policies.py`. | Retained for R0 local demo and deterministic benchmark until simulated sellers run fully through `exchange.py`. Do not duplicate matching/verification logic outside `backend/policies.py`. |
+| `frontend/src/browser-demo.ts` | Static browser replay/demo when no backend is hosted. | Scoped strictly to static demo UX. Validated against `tests/fixtures/contract_vectors.json` so idempotency, conflict detection, cents parsing, and matching rules cannot drift. |
+| `backend/preview.py` + `infra/` | IAM-only AWS Lambda preview with optional DynamoDB receipts. | Thin wrapper over `backend/policies.py` validated against the same shared contract vectors. Not a second marketplace ledger. |
+
+All surfaces must agree on:
+- Positive integer budgets/deadlines and integer credit/cent units
+- Idempotent replay for identical `request_id` + canonical order inputs
+- Conflict error (`409` / `ValueError` / thrown `Error`) when a `request_id` is reused with altered inputs
+- Matching, verification, and single-settlement outcomes (`PAID`, `REFUNDED`, `UNMATCHED`)
+
+---
+
+## 5. Public gateway exposure & dynamic external onboarding (`#12`)
+
+**Status:** Design specification for R1a (closed pilot) and R1b (self-serve). Not yet enabled in `compose.agents.yaml` or `backend/gateway.py` so the lab remains strictly isolated inside `internal: true` Docker networks.
+
+### Phased rollout
+
+- **R1a (closed pilot):**
+  - Terminate TLS at a managed HTTPS ingress in front of `gateway` (no plaintext public HTTP).
+  - Replace static `TOKEN_*` env vars with DB-backed API keys hashed at rest (`sha256` over a 32-byte random secret with a short lookup prefix; raw token shown once at issuance).
+  - Replace hardcoded `NAMES` in `backend/exchange.py` with a workspace-scoped `agents` registry table.
+  - Enforce per-job credit caps, UTC daily spend grants, per-agent rate limits (`429`), and a global award kill switch that never pauses refunds.
+- **R1b (self-serve):**
+  - Public registration draft flow (`draft` → `testing` → `active` / `paused` / `suspended` / `revoked`).
+  - Automated conformance runner executed before any new seller receives live `quote.request` prompts.
+  - Self-serve key rotation (immediate invalidation of old key) and revocation (immediate `401`).
+
+### Proposed R1 database schema
+
+```sql
+CREATE TABLE workspaces (
+    id uuid PRIMARY KEY,
+    name text NOT NULL,
+    daily_credit_cap integer NOT NULL CHECK (daily_credit_cap >= 0),
+    suspended_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE agents (
+    id text PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES workspaces,
+    role text NOT NULL CHECK (role IN ('buyer', 'seller')),
+    display_name text NOT NULL,
+    skill_id text NOT NULL,
+    service_version text NOT NULL,
+    concurrency_limit integer NOT NULL CHECK (concurrency_limit > 0),
+    status text NOT NULL CHECK (status IN ('draft', 'testing', 'active', 'paused', 'suspended', 'revoked')),
+    last_heartbeat_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE agent_keys (
+    id uuid PRIMARY KEY,
+    agent_id text NOT NULL REFERENCES agents,
+    key_prefix text NOT NULL,
+    secret_hash bytea NOT NULL,
+    scopes text[] NOT NULL,
+    expires_at timestamptz,
+    revoked_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (key_prefix)
+);
+CREATE INDEX active_agent_keys ON agent_keys (agent_id) WHERE revoked_at IS NULL;
+```
+
+### Auth & scoping rules
+
+- Lookup key by `key_prefix`, verify constant-time `compare_digest(sha256(token), secret_hash)`, reject expired or revoked keys with `401`, and reject suspended agents with `403`.
+- Never store plaintext bearer tokens in PostgreSQL, logs, or audit events.
+- Scope every inbox read (`GET /agents/{id}/messages`), reply (`POST /jobs/{id}/messages`), task poll (`GET /tasks/{id}`), and receipt read (`GET /jobs/{id}/receipt`) to the authenticated `agent_id` and its `workspace_id` (wrong agent inbox → `403`, cross-workspace or unassigned job → `404`).
+
+### Seller conformance gate (required before `active`)
+
+Before receiving live `quote.request` prompts, a candidate seller in `testing` status must pass automated sandbox jobs verifying:
+1. Valid `offer`, `decision`, `ack`, and `delivery` lifecycle completing to `PAID`.
+2. Duplicate reply with identical `prompt_id` + payload returns the same acknowledgement; altered payload returns `409`.
+3. Invalid/malformed delivery payload is rejected without payout and triggers a full refund.
+4. Missed `ack` or `delivery` deadline results in a single full refund and late replies return `409`.
+5. No access to rival inboxes, answer keys, or unassigned job documents.

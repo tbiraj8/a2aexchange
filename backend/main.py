@@ -6,13 +6,18 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Response, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from backend.market import event, SELLERS
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_PAGE_LIMIT = 50
+MAX_PAGE_LIMIT = 200
+DEFAULT_EVENT_LIMIT = 200
+MAX_EVENT_LIMIT = 500
+MAX_BIGINT = 9223372036854775807
 
 
 def connect():
@@ -94,9 +99,28 @@ def get_job(job_id: UUID):
 
 
 @app.get("/jobs")
-def history():
+def history(
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
+    before_id: UUID | None = None,
+):
     with connect() as db:
-        return db.execute("SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC, id DESC").fetchall()
+        if before_id:
+            cursor = db.execute(
+                "SELECT created_at, id FROM jobs WHERE id = %s AND buyer_account='buyer'",
+                (before_id,),
+            ).fetchone()
+            if not cursor:
+                raise HTTPException(404, "Unknown cursor job")
+            return db.execute(
+                """SELECT * FROM jobs
+                   WHERE buyer_account='buyer' AND (created_at, id) < (%s, %s)
+                   ORDER BY created_at DESC, id DESC LIMIT %s""",
+                (cursor["created_at"], cursor["id"], limit),
+            ).fetchall()
+        return db.execute(
+            "SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC, id DESC LIMIT %s",
+            (limit,),
+        ).fetchall()
 
 
 @app.get("/balances")
@@ -112,25 +136,77 @@ def invoices():
 
 
 @app.get("/ledger")
-def ledger(job_id: UUID | None = None):
+def ledger(
+    job_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
+    before_id: Annotated[int | None, Query(ge=1, le=MAX_BIGINT)] = None,
+    after_id: Annotated[int | None, Query(ge=1, le=MAX_BIGINT)] = None,
+):
+    if before_id is not None and after_id is not None:
+        raise HTTPException(400, "Specify at most one of before_id or after_id")
+    query = """
+        SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id
+        WHERE j.buyer_account='buyer'
+    """
+    params = []
+    if job_id is not None:
+        query += " AND t.job_id=%s"
+        params.append(job_id)
+    if before_id is not None:
+        query += " AND t.id<%s"
+        params.append(before_id)
+    if after_id is not None:
+        query += " AND t.id>%s"
+        params.append(after_id)
+    query += " ORDER BY t.id"
+    if before_id is not None or (after_id is None and job_id is None):
+        query += " DESC"
+    query += " LIMIT %s"
+    params.append(limit)
     with connect() as db:
-        if job_id:
-            return db.execute("SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE t.job_id=%s AND j.buyer_account='buyer' ORDER BY t.id",
-                              (job_id,)).fetchall()
-        return db.execute("SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE j.buyer_account='buyer' ORDER BY t.id DESC").fetchall()
+        return db.execute(query, params).fetchall()
 
 
 @app.get("/snapshot")
-def snapshot():
+def snapshot(
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
+    event_limit: Annotated[int, Query(ge=1, le=MAX_EVENT_LIMIT)] = DEFAULT_EVENT_LIMIT,
+):
     with connect() as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         return {
-            "sellers": [dict(id=s, name=n, quote=q, eta=t) for s,n,q,t in SELLERS],
-            "jobs": db.execute("SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC").fetchall(),
+            "sellers": [dict(id=s, name=n, quote=q, eta=t) for s, n, q, t in SELLERS],
+            "jobs": db.execute(
+                "SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC, id DESC LIMIT %s",
+                (limit,),
+            ).fetchall(),
             "accounts": db.execute("SELECT * FROM accounts WHERE id IN ('buyer','S01','S02','S03') ORDER BY id").fetchall(),
-            "ledger": db.execute("SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE j.buyer_account='buyer' ORDER BY t.id DESC").fetchall(),
-            "events": db.execute("SELECT e.* FROM events e JOIN jobs j ON j.id=e.job_id WHERE j.buyer_account='buyer' ORDER BY e.id DESC").fetchall(),
+            "ledger": db.execute(
+                """SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id
+                   WHERE j.buyer_account='buyer' ORDER BY t.id DESC LIMIT %s""",
+                (limit,),
+            ).fetchall(),
+            "events": db.execute(
+                """SELECT e.* FROM events e JOIN jobs j ON j.id=e.job_id
+                   WHERE j.buyer_account='buyer' ORDER BY e.id DESC LIMIT %s""",
+                (event_limit,),
+            ).fetchall(),
         }
+
+
+def parse_last_event_id(raw: str | None) -> int:
+    value = (raw or "").strip()
+    if not value:
+        return 0
+    if not (value.isascii() and value.isdigit()):
+        raise HTTPException(400, "Invalid Last-Event-ID header")
+    significant = value.lstrip("0") or "0"
+    if len(significant) > 19:
+        raise HTTPException(400, "Invalid Last-Event-ID header")
+    parsed = int(significant)
+    if parsed > MAX_BIGINT:
+        raise HTTPException(400, "Invalid Last-Event-ID header")
+    return parsed
 
 
 @app.get("/jobs/{job_id}/events")
@@ -138,25 +214,33 @@ async def stream(job_id: UUID, request: Request):
     import asyncio
     from fastapi.encoders import jsonable_encoder
 
+    start_cursor = parse_last_event_id(request.headers.get("last-event-id"))
+
     async def updates():
-        cursor = int(request.headers.get("last-event-id", "0"))
-        while True:
-            async with await psycopg.AsyncConnection.connect(
-                    os.environ["DATABASE_URL"], row_factory=dict_row) as db:
-                status = await db.execute("SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'", (job_id,))
+        cursor = start_cursor
+        async with await psycopg.AsyncConnection.connect(
+                os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as db:
+            while True:
+                if await request.is_disconnected():
+                    return
+                status = await db.execute(
+                    "SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'",
+                    (job_id,),
+                )
                 job = await status.fetchone()
                 if not job:
                     return
                 changes = await db.execute(
-                    "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id", (job_id, cursor))
+                    "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id",
+                    (job_id, cursor))
                 rows = await changes.fetchall()
-            for row in rows:
-                cursor = row["id"]
-                yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
-            if not job or not job["next_action"]:
-                yield "event: closed\ndata: {}\n\n"
-                return
-            await asyncio.sleep(0.5)
+                for row in rows:
+                    cursor = row["id"]
+                    yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
+                if not job["next_action"]:
+                    yield "event: closed\ndata: {}\n\n"
+                    return
+                await asyncio.sleep(0.5)
 
     return StreamingResponse(updates(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -1,0 +1,183 @@
+{
+  "version": "synthetic-v1",
+  "invoices": [
+    "demo-01",
+    "demo-02",
+    "demo-03",
+    "demo-04",
+    "demo-05",
+    "demo-06",
+    "demo-07",
+    "demo-08",
+    "demo-09",
+    "demo-10"
+  ],
+  "providers": [
+    {
+      "id": "S01",
+      "name": "Budget",
+      "quote": 6,
+      "costCents": 4,
+      "cases": {
+        "demo-01": {
+          "eta": 24,
+          "elapsed": 24,
+          "failures": []
+        },
+        "demo-02": {
+          "eta": 45,
+          "elapsed": 45,
+          "failures": []
+        },
+        "demo-03": {
+          "eta": 22,
+          "elapsed": 22,
+          "failures": ["total_cents"]
+        },
+        "demo-04": {
+          "eta": 45,
+          "elapsed": null,
+          "failures": []
+        },
+        "demo-05": {
+          "eta": 26,
+          "elapsed": 26,
+          "failures": []
+        },
+        "demo-06": null,
+        "demo-07": {
+          "eta": 45,
+          "elapsed": 45,
+          "failures": []
+        },
+        "demo-08": {
+          "eta": 28,
+          "elapsed": 28,
+          "failures": []
+        },
+        "demo-09": {
+          "eta": 25,
+          "elapsed": 35,
+          "failures": []
+        },
+        "demo-10": {
+          "eta": 45,
+          "elapsed": 45,
+          "failures": []
+        }
+      }
+    },
+    {
+      "id": "S02",
+      "name": "Standard",
+      "quote": 8,
+      "costCents": 7,
+      "cases": {
+        "demo-01": {
+          "eta": 20,
+          "elapsed": 20,
+          "failures": []
+        },
+        "demo-02": {
+          "eta": 20,
+          "elapsed": 24,
+          "failures": []
+        },
+        "demo-03": {
+          "eta": 20,
+          "elapsed": 20,
+          "failures": []
+        },
+        "demo-04": {
+          "eta": 20,
+          "elapsed": 20,
+          "failures": ["total_cents"]
+        },
+        "demo-05": {
+          "eta": 20,
+          "elapsed": 20,
+          "failures": []
+        },
+        "demo-06": null,
+        "demo-07": {
+          "eta": 20,
+          "elapsed": null,
+          "failures": []
+        },
+        "demo-08": {
+          "eta": 20,
+          "elapsed": 20,
+          "failures": []
+        },
+        "demo-09": {
+          "eta": 20,
+          "elapsed": 18,
+          "failures": []
+        },
+        "demo-10": {
+          "eta": 20,
+          "elapsed": 20,
+          "failures": []
+        }
+      }
+    },
+    {
+      "id": "S03",
+      "name": "Priority",
+      "quote": 11,
+      "costCents": 12,
+      "cases": {
+        "demo-01": {
+          "eta": 8,
+          "elapsed": 8,
+          "failures": []
+        },
+        "demo-02": {
+          "eta": 8,
+          "elapsed": 10,
+          "failures": []
+        },
+        "demo-03": {
+          "eta": 8,
+          "elapsed": 8,
+          "failures": []
+        },
+        "demo-04": {
+          "eta": 8,
+          "elapsed": 8,
+          "failures": []
+        },
+        "demo-05": {
+          "eta": 8,
+          "elapsed": 8,
+          "failures": ["total_cents"]
+        },
+        "demo-06": {
+          "eta": 8,
+          "elapsed": 8,
+          "failures": []
+        },
+        "demo-07": {
+          "eta": 8,
+          "elapsed": 8,
+          "failures": []
+        },
+        "demo-08": {
+          "eta": 8,
+          "elapsed": 12,
+          "failures": []
+        },
+        "demo-09": {
+          "eta": 8,
+          "elapsed": 8,
+          "failures": []
+        },
+        "demo-10": {
+          "eta": 8,
+          "elapsed": 7,
+          "failures": []
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import replay from "../src/replay.json" with { type: "json" };
+import { compare } from "../src/compare.ts";
+
+test("same inputs and limits for all four strategies, including failed costs", () => {
+  const report = compare(replay, 11, 30);
+  assert.deepEqual(report, compare(replay, 11, 30));
+  for (const row of report.rows) {
+    assert.deepEqual(
+      row.attempts.map((a) => a.invoice),
+      replay.invoices,
+    );
+    assert.equal(row.matched, row.onTime + row.timeouts);
+  }
+  const [r] = report.rows;
+  assert.deepEqual(
+    [
+      r.correct,
+      r.p50,
+      r.p95,
+      r.timeouts,
+      r.costCents,
+      r.costPerSuccessCents,
+      r.paid,
+      r.refunded,
+    ],
+    [6, 24, 30, 2, 60, 10, 39, 24],
+  );
+  assert.equal(report.baseline, "Budget");
+  assert.equal(report.savingsPercent, -50);
+  assert.equal(r.competitive, 9);
+  assert.equal(r.attempts[0].quoteSpread, 5);
+  assert.equal(r.attempts[5].eligibleOffers, 1);
+  assert.equal(r.attempts[5].provider, "Priority");
+  assert.equal(r.attempts[6].outcome, "No response");
+  assert.deepEqual(r.attempts[2].fields, ["total_cents"]);
+});
+
+test("quote cap precedes counter, equality at deadline refunds", () => {
+  const blocked = compare(replay, 5, 60);
+  assert.equal(blocked.baseline, null);
+  for (const r of blocked.rows) {
+    assert.deepEqual(
+      [r.matched, r.p50, r.costCents, r.costPerSuccessCents, r.refunded],
+      [0, null, 0, null, 0],
+    );
+  }
+  const [r] = compare(replay, 6, 24).rows;
+  assert.equal(r.attempts[0].outcome, "Late");
+  assert.equal(r.attempts[0].refunded, 5);
+  assert.equal(r.attempts[4].outcome, "No match");
+  assert.equal(r.costPerSuccessCents, null);
+  assert.throws(() => compare(replay, 0, 30));
+  assert.throws(() => compare(replay, 10, 1.5));
+});
+
+test("ties use seller ID even when later seller would succeed", () => {
+  const data = structuredClone(replay);
+  data.providers.reverse();
+  for (const p of data.providers) p.quote = 8;
+  const [r] = compare(data, 8, 60).rows;
+  assert.equal(r.attempts[2].provider, "Budget");
+  assert.equal(r.attempts[2].outcome, "Mismatch");
+});

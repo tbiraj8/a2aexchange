@@ -1,0 +1,33 @@
+{
+  "S01": {
+    "cost_cents": 4,
+    "overrides": {
+      "demo-01": {"eta": 24},
+      "demo-03": {"eta": 22, "wrong_total": true},
+      "demo-04": {"missing": true},
+      "demo-05": {"eta": 26},
+      "demo-06": {"unavailable": true},
+      "demo-08": {"eta": 28},
+      "demo-09": {"eta": 25, "elapsed": 35}
+    }
+  },
+  "S02": {
+    "cost_cents": 7,
+    "overrides": {
+      "demo-02": {"elapsed": 24},
+      "demo-04": {"wrong_total": true},
+      "demo-06": {"unavailable": true},
+      "demo-07": {"missing": true},
+      "demo-09": {"elapsed": 18}
+    }
+  },
+  "S03": {
+    "cost_cents": 12,
+    "overrides": {
+      "demo-02": {"elapsed": 10},
+      "demo-05": {"wrong_total": true},
+      "demo-08": {"elapsed": 12},
+      "demo-10": {"elapsed": 7}
+    }
+  }
+}

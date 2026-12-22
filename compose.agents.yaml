@@ -39,12 +39,14 @@ services:
       retries: 20
   worker:
     <<: *server
+    restart: on-failure
     networks: [storage]
     command: python -m backend.worker
     environment:
       DATABASE_URL: postgresql://postgres:local-demo@db/exchange
   budget:
     <<: *client
+    restart: on-failure
     environment:
       AGENT_ID: S01
       TOKEN: ${TOKEN_S01}
@@ -54,6 +56,7 @@ services:
       WRONG_TOTAL: ${WRONG_TOTAL:-0}
   standard:
     <<: *client
+    restart: on-failure
     environment:
       AGENT_ID: S02
       TOKEN: ${TOKEN_S02}
@@ -63,6 +66,7 @@ services:
       WRONG_TOTAL: ${WRONG_TOTAL:-0}
   priority:
     <<: *client
+    restart: on-failure
     environment:
       AGENT_ID: S03
       TOKEN: ${TOKEN_S03}

@@ -5,10 +5,11 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from backend import worker
 from backend.gateway import app
+from backend.main import app as demo_app
 from backend.main import connect
 from backend.registry import provision
-from backend.worker import tick
 
 
 def ledger(jid):
@@ -116,6 +117,16 @@ def test_only_one_award_and_refund_restores_allowance(api, capacity, daily, lose
     assert {j["state"] for j in snapshot["jobs"]} == {"RESERVED", loser}
     jid = next(j["id"] for j in snapshot["jobs"] if j["state"] == "RESERVED")
     assert sum(len(ledger(i)) for i in jobs) == 1
+    with TestClient(demo_app) as demo:
+        assert demo.get("/jobs", params={"before_id": jid}).status_code == 404
+        assert demo.get("/ledger", params={"job_id": jid, "after_id": 1}).json() == []
+        demo_snapshot = demo.get("/snapshot", params={"limit": 1, "event_limit": 1}).json()
+        assert (demo_snapshot["jobs"], demo_snapshot["ledger"], demo_snapshot["events"]) == (
+            [],
+            [],
+            [],
+        )
+        assert demo.get(f"/jobs/{jid}/events").text == ""
     assert api.post("/registry/a:buyer/pause", headers=owner).is_success
     with connect() as db:
         db.execute(
@@ -123,8 +134,7 @@ def test_only_one_award_and_refund_restores_allowance(api, capacity, daily, lose
             deadline_at=now()-interval '1 second',next_action=now() WHERE id=%s""",
             (jid,),
         )
-    with connect() as db:
-        assert tick(db, {})
+    worker.run_worker(max_iterations=1)
     snapshot = api.get("/workspace", headers=buyer).json()
     assert (snapshot["credits"], snapshot["held"], snapshot["spent"]) == (100, 0, 0)
     assert ledger(jid)[-1]["destination"] == "a:buyer"
@@ -192,7 +202,7 @@ def test_allowlist_hides_seller_and_blocks_inflight_award(api):
 
 
 def test_poison_job_cannot_block_an_overdue_refund(api, monkeypatch):
-    from backend import worker
+    from backend import exchange
 
     _, buyer, seller = setup(api, daily=100)
     jobs = []
@@ -208,23 +218,18 @@ def test_poison_job_cannot_block_an_overdue_refund(api, monkeypatch):
                 WHERE id=%s""",
                 (2 - index, jid),
             )
-    original = worker.advance
+    original = exchange.timeout
 
-    def advance(db, jid):
-        if str(jid) == jobs[0]:
+    def timeout(db, job):
+        if str(job["id"]) == jobs[0]:
             raise RuntimeError("stuck job")
-        return original(db, jid)
+        return original(db, job)
 
-    monkeypatch.setattr(worker, "advance", advance)
-    with connect() as db:
-        db.autocommit = True
-        blocked = {}
-        assert tick(db, blocked) and blocked
-        assert tick(db, blocked)
+    monkeypatch.setattr(exchange, "timeout", timeout)
+    worker.run_worker(poll_interval=5, max_iterations=2)
     assert api.get("/workspace", headers=buyer).json()["held"] == 7
-    monkeypatch.setattr(worker, "advance", original)
-    with connect() as db:
-        assert tick(db, {})
+    monkeypatch.setattr(exchange, "timeout", original)
+    worker.run_worker(max_iterations=1)
     snapshot = api.get("/workspace", headers=buyer).json()
     assert (snapshot["credits"], snapshot["held"], snapshot["spent"]) == (100, 0, 0)
 
