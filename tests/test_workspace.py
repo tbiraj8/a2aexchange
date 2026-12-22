@@ -227,3 +227,76 @@ def test_poison_job_cannot_block_an_overdue_refund(api, monkeypatch):
         assert tick(db, {})
     snapshot = api.get("/workspace", headers=buyer).json()
     assert (snapshot["credits"], snapshot["held"], snapshot["spent"]) == (100, 0, 0)
+
+
+def test_cancel_is_idempotent_and_removes_invitations(api):
+    _, buyer, seller = setup(api)
+    _, other, _ = setup(api, "b")
+    mid = str(uuid4())
+    jid = send(api, buyer, mid)
+    path = f"/tasks/{jid}/cancel"
+    assert api.post(path, headers=other).status_code == 404
+    assert api.post(path, headers=seller).status_code == 403
+    for _ in range(2):
+        assert api.post(path, headers=buyer).json()["status"]["state"] == "TASK_STATE_CANCELED"
+    assert send(api, buyer, mid) == jid
+    assert not api.get("/agents/a:fourth/messages", headers=seller).json()
+    assert not ledger(jid)
+    assert send(api, buyer) != jid
+    with connect() as db:
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM events WHERE job_id=%s AND message LIKE 'Canceled%%'",
+                (jid,),
+            ).fetchone()["n"]
+            == 1
+        )
+
+
+def test_cancel_races_seller_acceptance(api):
+    _, buyer, seller = setup(api)
+    jid = bid(api, buyer, seller)
+    (prompt,) = api.get("/agents/a:fourth/messages", headers=seller).json()
+    with ThreadPoolExecutor(2) as pool:
+        cancel = pool.submit(api.post, f"/tasks/{jid}/cancel", headers=buyer)
+        award = pool.submit(
+            api.post,
+            f"/jobs/{jid}/messages",
+            headers=seller,
+            json=dict(type="decision", accept=True, prompt_id=prompt["id"]),
+        )
+    assert sorted([cancel.result().status_code, award.result().status_code]) == [200, 409]
+    snapshot = api.get("/workspace", headers=buyer).json()
+    if cancel.result().is_success:
+        assert snapshot["jobs"][0]["state"] == "CANCELED"
+        assert snapshot["credits"] == 100 and not ledger(jid)
+    else:
+        assert snapshot["jobs"][0]["state"] == "RESERVED"
+        assert snapshot["credits"] == 93 and len(ledger(jid)) == 1
+
+
+def test_seller_workspace_explains_rejection_without_disclosing_answer(api):
+    _, buyer, seller = setup(api)
+    jid = bid(api, buyer, seller)
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    summary = api.get("/seller/workspace", headers=seller).json()
+    assert summary["prompts"][0]["kind"] == "award"
+    assert summary["jobs"][0]["state"] == "RESERVED"
+    receipt = api.get(f"/jobs/{jid}/receipt", headers=seller).json()
+    assignment = receipt["assignment_id"]
+    assert respond(api, seller, jid, "ack", assignment_id=assignment).is_success
+    assert respond(
+        api,
+        seller,
+        jid,
+        "delivery",
+        assignment_id=assignment,
+        result=dict(invoice_id="INV-1001", vendor="Maple Wire", total_cents=1735),
+    ).is_success
+    response = api.get("/seller/workspace", headers=seller)
+    job = response.json()["jobs"][0]
+    assert job["failed_fields"] == ["total_cents"]
+    assert job["state"] == "REFUNDED" and len(job["transfers"]) == 2
+    assert response.json()["credits"] == 0
+    assert all(x not in response.text for x in ("Maple Wire", "INV-1001", "expected", "actual"))
+    assert api.get("/seller/workspace", headers=buyer).status_code == 403

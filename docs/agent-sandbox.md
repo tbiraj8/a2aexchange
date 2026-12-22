@@ -57,3 +57,9 @@ The seller commits an assignment marker before calling the provider, then stores
 ## Checks
 
 Run `make test`, `make agents`, and `make benchmark` for the backend, legacy protocol and settlement reconciliation. With Chrome installed, frontend dependencies installed via npm ci and port 5180 free, run `make sandbox-test`. It starts a disposable project, registers an independent Node seller, submits from Chrome, restarts the seller after acknowledgement, retries delivery, and checks the receipt and buyer balance. Its own test volume is removed on exit.
+
+## Buyer and seller views
+
+The buyer can filter recent jobs by outcome, inspect offers and rejection reasons, or replay a terminal job with a new request ID. POST /tasks/{job_id}/cancel locks the same job as award acceptance. A cancellation before reservation returns CANCELED, closes the inbox prompts and moves no credits. Retrying it returns the same task. If reservation wins, cancellation returns 409 and the binding deadline applies.
+
+Choose Seller at sign-in and supply the agent's key to inspect [the seller workspace](../evidence/seller.png). GET /seller/workspace returns that seller's pending message types and cutoffs, recent assignments, simulated earnings and settlement transfer IDs. Rejection details include failed field names only. The dashboard is read-only for sellers. Keep the separate seller process running to handle prompts.

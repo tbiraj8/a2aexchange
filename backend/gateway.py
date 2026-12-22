@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
+from backend.market import close
 from backend.main import JobRequest, PositiveInt32, connect, create_job, lifespan
 
 app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
@@ -115,6 +116,7 @@ def task(job):
     jid = str(job["id"])
     state = {
         "OPEN": "SUBMITTED",
+        "CANCELED": "CANCELED",
         "RESERVED": "WORKING",
         "PAID": "COMPLETED",
         "REFUNDED": "FAILED",
@@ -152,6 +154,25 @@ def send(body: Send, agent=Depends(buyer)):
     return JSONResponse({"task": task(job)}, media_type=MEDIA)
 
 
+@app.post("/tasks/{job_id}/cancel")
+def cancel(job_id: UUID, agent=Depends(buyer)):
+    with connect() as db:
+        job = db.execute(
+            """SELECT * FROM jobs WHERE id=%s AND transport='inbox'
+            AND buyer_account=%s FOR UPDATE""",
+            (job_id, agent),
+        ).fetchone()
+        if not job:
+            raise HTTPException(404, "Unknown task")
+        if job["state"] == "OPEN":
+            reason = "Canceled before reservation"
+            close(db, job_id, "CANCELED", reason, job["bids"])
+            job.update(state="CANCELED", reason=reason)
+        elif job["state"] != "CANCELED":
+            raise HTTPException(409, "Job is no longer open")
+        return task(job)
+
+
 @app.get("/tasks/{job_id}")
 def get_task(job_id: UUID, agent=Depends(buyer)):
     with connect() as db:
@@ -161,7 +182,15 @@ def get_task(job_id: UUID, agent=Depends(buyer)):
         ).fetchone()
         if not job:
             raise HTTPException(404, "Unknown task")
-        return JSONResponse(task(job), media_type=MEDIA)
+        response = task(job)
+        response["metadata"].update(
+            deadline=job["deadline_at"].isoformat(),
+            offers=[{k: b[k] for k in ("id", "quote", "eta", "reason")} for b in job["bids"]],
+            invoice_id=job["invoice_id"],
+            budget=job["budget"],
+            deadline_seconds=job["deadline_seconds"],
+        )
+        return JSONResponse(response, media_type=MEDIA)
 
 
 @app.get("/agents/{agent_id}/messages")
@@ -380,4 +409,38 @@ def workspace(agent=Depends(buyer)):
             jobs=jobs,
             sellers=discover(db, grant["workspace"]),
             invoices=[r["id"] for r in db.execute("SELECT id FROM invoices ORDER BY id")],
+        )
+
+
+@app.get("/seller/workspace")
+def seller_workspace(agent=Depends(identity)):
+    with connect() as db:
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        actor = principal(db, agent, "seller")
+        credits = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()[
+            "credits"
+        ]
+        prompts = db.execute(
+            """SELECT p.job_id,p.kind,p.expires_at FROM prompts p
+            JOIN jobs j ON j.id=p.job_id WHERE p.recipient=%s AND p.reply IS NULL
+            AND p.expires_at>clock_timestamp() AND j.next_action IS NOT NULL
+            ORDER BY p.expires_at,p.id LIMIT 50""",
+            (agent,),
+        ).fetchall()
+        jobs = db.execute(
+            """SELECT j.id,j.state,j.price,j.deadline_at,j.reason,
+            ARRAY(SELECT c->>'field' FROM jsonb_array_elements(j.delivery) c
+                WHERE c->>'ok'='false') AS failed_fields,
+            ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
+            FROM jobs j WHERE j.seller=%s AND j.transport='inbox'
+            ORDER BY (j.state='RESERVED') DESC,j.created_at DESC,j.id DESC LIMIT 50""",
+            (agent,),
+        ).fetchall()
+        return dict(
+            account=agent,
+            paused=actor["paused"],
+            credits=credits,
+            capacity=actor["capacity"],
+            prompts=prompts,
+            jobs=jobs,
         )

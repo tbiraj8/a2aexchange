@@ -11,6 +11,7 @@ import {
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./gateway.css";
+import Seller, { Remaining } from "./Seller";
 
 type Job = {
   id: string;
@@ -34,7 +35,9 @@ type Workspace = {
   jobs: Job[];
   sellers: { id: string; quote: number; eta: number; capacity: number }[];
 };
-type Details = {
+type Details = Order & {
+  deadline: string;
+  offers: { id: string; quote: number; eta: number; reason: string }[];
   id: string;
   transfers: number[];
   assignment_id: string | null;
@@ -47,6 +50,7 @@ type Details = {
 type Order = { invoice_id: string; budget: number; deadline_seconds: number };
 type Pending = { id: string; data: Order };
 function Gateway() {
+  const [role, setRole] = useState("Buyer");
   const [token, connect] = useState("");
   return (
     <main className="wrap gateway">
@@ -64,7 +68,11 @@ function Gateway() {
         )}
       </div>
       {token ? (
-        <Buyer token={token} logout={() => connect("")} />
+        role === "Seller" ? (
+          <Seller token={token} />
+        ) : (
+          <Buyer token={token} logout={() => connect("")} />
+        )
       ) : (
         <form
           className="card access"
@@ -73,13 +81,20 @@ function Gateway() {
             connect(String(new FormData(e.currentTarget).get("token")).trim());
           }}
         >
-          <h1>Buyer workspace</h1>
+          <h1>{role} workspace</h1>
+          <label>
+            Workspace role
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
+              <option>Buyer</option>
+              <option>Seller</option>
+            </select>
+          </label>
           <p>
             Connect to the local agent gateway. Your key stays in this tab until
             you disconnect or refresh.
           </p>
           <label>
-            Buyer key
+            {role} key
             <input
               className="num"
               name="token"
@@ -102,6 +117,7 @@ function Buyer({ token, logout }: { token: string; logout: () => void }) {
   const [status, setStatus] = useState("Connecting…");
   const [error, setError] = useState("");
   const [pending, setPending] = useState<Pending>();
+  const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   async function api(path: string, body?: object) {
     const response = await fetch("/api/" + path, {
@@ -135,11 +151,11 @@ function Buyer({ token, logout }: { token: string; logout: () => void }) {
         const id = selected || snapshot.jobs[0]?.id;
         if (id) {
           const receipt = await api("jobs/" + id + "/receipt");
-          const task =
-            receipt.state === "PAID" ? await api("tasks/" + id) : undefined;
+          const task = await api("tasks/" + id);
           if (active)
             setDetail({
               ...receipt,
+              ...task.metadata,
               fields: task?.artifacts?.[0].parts[0].data,
             });
         }
@@ -166,6 +182,29 @@ function Buyer({ token, logout }: { token: string; logout: () => void }) {
         deadline_seconds: Number(form.get("deadline")),
       },
     };
+    await postOrder(order);
+  }
+  async function cancelJob(id: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await api("tasks/" + id + "/cancel", {});
+      setDetail((d) =>
+        d?.id === id
+          ? { ...d, state: "CANCELED", reason: "Canceled before reservation" }
+          : d,
+      );
+    } catch (err) {
+      setError(
+        (err as Error).message.includes("409")
+          ? "The job is already awarded or closed."
+          : (err as Error).message,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function postOrder(order: Pending) {
     setPending(order);
     setBusy(true);
     setError("");
@@ -297,11 +336,44 @@ function Buyer({ token, logout }: { token: string; logout: () => void }) {
                 <div className="item">
                   <strong>{detail.state}</strong>
                   <span>
-                    {detail.seller ?? "Awaiting award"}{" "}
+                    {detail.seller ??
+                      (detail.state === "OPEN"
+                        ? "Awaiting award"
+                        : "No award")}{" "}
                     {detail.price && "· " + detail.price + " cr"}
                   </span>
                 </div>
                 <p>{detail.reason ?? "Waiting for the next agent response."}</p>
+                {["OPEN", "RESERVED"].includes(detail.state) && (
+                  <p>
+                    <Remaining deadline={detail.deadline} />
+                  </p>
+                )}
+                {detail.state === "OPEN" && (
+                  <button
+                    className="trade-action"
+                    disabled={busy}
+                    onClick={() => cancelJob(detail.id)}
+                  >
+                    Cancel job
+                  </button>
+                )}
+                {detail.state === "RESERVED" && (
+                  <p>
+                    Binding deadline{" "}
+                    {new Date(detail.deadline).toLocaleString()}
+                  </p>
+                )}
+                {detail.offers.length > 0 && (
+                  <details className="offers">
+                    <summary>Offers ({detail.offers.length})</summary>
+                    {detail.offers.map((b) => (
+                      <p key={b.id}>
+                        {b.id} · {b.quote} cr · {b.eta}s · {b.reason}
+                      </p>
+                    ))}
+                  </details>
+                )}
                 {detail.fields && (
                   <div className="verified">
                     <ShieldCheck /> {detail.fields.vendor} ·{" "}
@@ -311,6 +383,26 @@ function Buyer({ token, logout }: { token: string; logout: () => void }) {
                 )}
                 <p>Job {detail.id}</p>
                 <p>Transfer IDs {detail.transfers.join(", ") || "—"}</p>
+                {!["OPEN", "RESERVED"].includes(detail.state) && (
+                  <button
+                    className="trade-action"
+                    disabled={
+                      busy || !!pending || data.paused || !data.sellers.length
+                    }
+                    onClick={() =>
+                      postOrder({
+                        id: crypto.randomUUID(),
+                        data: {
+                          invoice_id: detail.invoice_id,
+                          budget: detail.budget,
+                          deadline_seconds: detail.deadline_seconds,
+                        },
+                      })
+                    }
+                  >
+                    Replay as new job · {detail.budget} cr cap
+                  </button>
+                )}
               </>
             ) : (
               <p>Select a job to see its settlement and verified result.</p>
@@ -322,25 +414,45 @@ function Buyer({ token, logout }: { token: string; logout: () => void }) {
               Recent jobs
             </h2>
             {!data.jobs.length && <p>New jobs will appear here.</p>}
-            {data.jobs.map((j) => (
-              <button
-                key={j.id}
-                className={"item " + (j.id === detail?.id ? "picked" : "")}
-                onClick={() => {
-                  if (selected !== j.id) {
-                    setDetail(undefined);
-                    select(j.id);
-                  }
-                }}
+            {!!data.jobs.length && (
+              <select
+                aria-label="Filter by outcome"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
               >
-                <strong>{j.invoice_id}</strong>
-                <span>{j.id.slice(0, 8)}</span>
-                <span>
-                  {j.budget} cr · {j.deadline_seconds}s
-                </span>
-                {j.state}
-              </button>
-            ))}
+                <option value="">All outcomes</option>
+                {[
+                  ...new Set(
+                    data.jobs
+                      .map((j) => j.state)
+                      .concat(filter ? [filter] : []),
+                  ),
+                ].map((state) => (
+                  <option key={state}>{state}</option>
+                ))}
+              </select>
+            )}
+            {data.jobs
+              .filter((j) => !filter || j.state === filter)
+              .map((j) => (
+                <button
+                  key={j.id}
+                  className={"item " + (j.id === detail?.id ? "picked" : "")}
+                  onClick={() => {
+                    if (selected !== j.id) {
+                      setDetail(undefined);
+                      select(j.id);
+                    }
+                  }}
+                >
+                  <strong>{j.invoice_id}</strong>
+                  <span>{j.id.slice(0, 8)}</span>
+                  <span>
+                    {j.budget} cr · {j.deadline_seconds}s
+                  </span>
+                  {j.state}
+                </button>
+              ))}
           </section>
         </div>
       </div>

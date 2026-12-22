@@ -61,3 +61,20 @@
   color: #a62b33;
   margin-bottom: 12px;
 }
+.gateway .trade-action,
+.gateway .offers summary {
+  margin-top: 12px;
+  color: #5134be;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gateway .trade-action {
+  padding: 10px 14px;
+  background: #f3f1ff;
+  border-radius: 8px;
+}
+.gateway .trade-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -74,6 +74,15 @@ try {
   assert.match(await page.locator(".cash").innerText(), /93 cr.*0 cr/s);
   if (process.env.GATEWAY_SCREENSHOT)
     await page.screenshot({ path: "evidence/gateway.png", fullPage: true });
+  const stopped = once(child, "exit");
+  child.kill();
+  await stopped;
+  await page.getByRole("button", { name: /Replay as new job/ }).click();
+  await page.getByRole("button", { name: "Cancel job" }).click();
+  await page.getByText("CANCELED", { exact: true }).first().waitFor();
+  await page.getByLabel("Filter by outcome").selectOption("CANCELED");
+  assert.equal(await page.locator("button.item").count(), 1);
+  assert.match(await page.locator(".cash").innerText(), /93 cr.*0 cr/s);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(
     await page.evaluate(
@@ -82,6 +91,17 @@ try {
   );
   await page.getByRole("button", { name: "Disconnect" }).click();
   await page.getByLabel("Buyer key").waitFor();
+  await page.getByLabel("Workspace role").selectOption("Seller");
+  await page.getByLabel("Seller key").fill(seller.token);
+  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByText("All fields verified").waitFor();
+  assert.equal(await page.locator(".cash strong").innerText(), "7 cr");
+  assert.equal(await page.getByText(/Maple Wire/).count(), 0);
+  assert.equal(await page.locator(".receipt-row").count(), 1);
+  if (process.env.GATEWAY_SCREENSHOT) {
+    await page.setViewportSize({ width: 1120, height: 650 });
+    await page.screenshot({ path: "evidence/seller.png", fullPage: true });
+  }
   console.log(
     "Buyer posted from React. Independent seller restarted after ACK, delivered twice, settled once. Buyer 93, reserve 0.",
   );
