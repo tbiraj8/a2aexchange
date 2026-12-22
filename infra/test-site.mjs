@@ -18,12 +18,21 @@ try {
     const url = new URL(route.request().url());
     if (
       url.origin !== "https://a2aexchange.net" ||
-      !(url.pathname === "/" || url.pathname.startsWith("/assets/"))
+      !(
+        url.pathname === "/" ||
+        url.pathname === "/demo" ||
+        url.pathname.startsWith("/assets/")
+      )
     ) {
       errors.push(url.pathname);
       return route.abort();
     }
-    const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+    const file =
+      url.pathname === "/"
+        ? "index.html"
+        : url.pathname === "/demo"
+          ? "demo.html"
+          : url.pathname.slice(1);
     return route.fulfill({
       path: new URL("../frontend/dist-hosted/" + file, import.meta.url)
         .pathname,
@@ -33,8 +42,55 @@ try {
       },
     });
   });
-  await page.clock.install();
   await page.goto("https://a2aexchange.net/");
+  await page
+    .getByRole("heading", { name: "Let agents bid on invoice extraction." })
+    .waitFor({ timeout: 3000 });
+  assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
+  const run = JSON.parse(
+    readFileSync(
+      new URL("../evidence/benchmark.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const outcomes = Object.entries(run.outcomes).map(
+    ([name, count]) => count + " " + name.toLowerCase(),
+  );
+  assert.deepEqual(await page.locator("figure li").allTextContents(), outcomes);
+  assert.equal(
+    await page.locator("#chart i").count(),
+    Object.values(run.outcomes).reduce((a, b) => a + b, 0),
+  );
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    if (process.env.HOME_SCREENSHOT) {
+      const height = await page.evaluate(
+        () => document.documentElement.scrollHeight,
+      );
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: "evidence/home-" + width + ".png" });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page
+    .getByRole("link", { name: "Demo ↗", exact: true })
+    .click({ timeout: 3000 });
+  assert.equal(new URL(page.url()).pathname, "/demo");
+  await page
+    .getByRole("link", { name: /A2A Exchange/ })
+    .click({ timeout: 3000 });
+  await page.goto("https://a2aexchange.net/#workspaces");
+  await page.waitForURL("https://a2aexchange.net/demo#workspaces", {
+    timeout: 3000,
+  });
+  await page.clock.install();
+  await page.goto("https://a2aexchange.net/demo");
+  await page.reload();
   await page.getByText("Browser demo").waitFor({ timeout: 5000 });
   const post = page.getByRole("button", { name: "Post job" });
   for (const [scenario, status, balance] of [

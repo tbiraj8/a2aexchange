@@ -264,12 +264,12 @@ function App() {
     <>
       <header>
         <div className="bar wrap">
-          <div className="brand">
+          <a className="brand" href="/">
             <i>
               <ArrowLeftRight size={22} />
             </i>
             A2A Exchange
-          </div>
+          </a>
           <nav>
             {[
               Layers,

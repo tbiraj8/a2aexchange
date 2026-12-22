@@ -163,7 +163,7 @@ def upload(s3, cf, cdn, distribution, folder):
     assets = sorted((folder / "assets").iterdir())
     if not assets:
         raise ValueError("Empty build")
-    for path in assets + [folder / "index.html"]:
+    for path in assets + [folder / "demo.html", folder / "index.html"]:
         if path.is_symlink() or not path.is_file():
             raise ValueError("Invalid site asset")
         cache = (
@@ -173,7 +173,7 @@ def upload(s3, cf, cdn, distribution, folder):
         )
         s3.put_object(
             Bucket=bucket,
-            Key=path.relative_to(folder).as_posix(),
+            Key="demo" if path == folder / "demo.html" else path.relative_to(folder).as_posix(),
             Body=path.read_bytes(),
             ContentType=mime[path.suffix],
             CacheControl=cache,
@@ -182,7 +182,7 @@ def upload(s3, cf, cdn, distribution, folder):
         DistributionId=distribution,
         InvalidationBatch={
             "CallerReference": uuid.uuid4().hex,
-            "Paths": {"Quantity": 2, "Items": ["/", "/index.html"]},
+            "Paths": {"Quantity": 3, "Items": ["/", "/index.html", "/demo"]},
         },
     )
     cdn.get_waiter("invalidation_completed").wait(
@@ -190,9 +190,10 @@ def upload(s3, cf, cdn, distribution, folder):
         Id=change["Invalidation"]["Id"],
         WaiterConfig={"Delay": 10, "MaxAttempts": 60},
     )
-    with urllib.request.urlopen("https://a2aexchange.net/", timeout=20) as res:
-        if res.read() != (folder / "index.html").read_bytes():
-            raise RuntimeError("Live HTML verification failed")
+    for route, file in [("/", "index.html"), ("/demo", "demo.html")]:
+        with urllib.request.urlopen("https://a2aexchange.net" + route, timeout=20) as res:
+            if res.read() != (folder / file).read_bytes():
+                raise RuntimeError(f"Live HTML verification failed for {route}")
 
 
 def backend(cf, s3, functions, outputs, target, selected):
