@@ -1,0 +1,102 @@
+"""Transactional seller inbox. Callers hold the job row lock, never a network socket."""
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+
+from backend.market import SELLERS, clock, close, event, ranked, reserve, settle
+
+NAMES = {sid: name for sid, name, *_ in SELLERS}
+
+
+def ask(db, job, recipient, kind, end, **payload):
+    db.execute("""INSERT INTO prompts(job_id,recipient,kind,payload,expires_at)
+                  VALUES (%s,%s,%s,%s,%s)""",
+               (job["id"], recipient, kind, Jsonb(payload), end))
+    job["next_action"] = end
+    db.execute("UPDATE jobs SET next_action=%s,bids=%s WHERE id=%s",
+               (end, Jsonb(job["bids"]), job["id"]))
+    event(db, job["id"], f"Exchange → {recipient} · {kind}")
+
+
+def invite(db, job):
+    end = min(job["deadline_at"], job["created_at"] + timedelta(seconds=5))
+    for seller in NAMES:
+        ask(db, job, seller, "quote.request", end, skill="invoice.extract.v1",
+            deadline=job["deadline_at"].isoformat())
+
+
+def counter(db, job):
+    now = clock(db, None)
+    remaining = (job["deadline_at"] - now).total_seconds()
+    available = [bid for bid in job["bids"] if "counter" not in bid]
+    for bid in available:
+        bid["expired"] = bid["expires"] <= now.timestamp()
+    eligible = ranked(available, job["budget"], remaining)
+    if not eligible:
+        close(db, job["id"], "UNMATCHED", "No acceptable offer", job["bids"])
+        return
+    bid = eligible[0]
+    bid["counter"] = bid["quote"] - 1
+    bid["reason"] = "Awaiting response"
+    end = min(job["deadline_at"], now + timedelta(seconds=3),
+              datetime.fromtimestamp(bid["expires"], timezone.utc))
+    ask(db, job, bid["id"], "counter", end, credits=bid["counter"])
+
+
+def timeout(db, job):
+    if job["state"] == "RESERVED":
+        # No recorded fixture may stand in for an absent external delivery.
+        settle(db, job, None)
+        return
+    for bid in job["bids"]:
+        if bid["reason"] == "Awaiting response":
+            bid["reason"] = "Counter expired"
+    counter(db, job)
+
+
+def handle(db, job, prompt, reply):
+    sid, kind = prompt["recipient"], prompt["kind"]
+    now = clock(db, None)
+    if not job["next_action"] or now >= min(job["next_action"], prompt["expires_at"]):
+        raise HTTPException(409, "Prompt closed")
+    if reply["type"] != {"quote.request": "offer", "counter": "decision",
+                         "award": "ack", "input": "delivery"}[kind]:
+        raise HTTPException(409, "Unexpected reply")
+    if kind in ("award", "input") and (
+        job["state"] != "RESERVED" or sid != job["seller"]
+        or reply["assignment_id"] != str(job["assignment_id"])
+    ):
+        raise HTTPException(409, "Invalid assignment")
+    event(db, job["id"], f'{sid} → Exchange · {reply["type"]}')
+    if kind == "quote.request":
+        job["bids"].append(dict(id=sid, name=NAMES[sid], quote=reply["credits"],
+                                eta=reply["eta"], expires=now.timestamp() + 10,
+                                reason="Reviewing"))
+        if len(job["bids"]) == len(NAMES):
+            counter(db, job)
+        else:
+            db.execute("UPDATE jobs SET bids=%s WHERE id=%s", (Jsonb(job["bids"]), job["id"]))
+    elif kind == "counter":
+        bid = next(b for b in job["bids"] if b["id"] == sid)
+        db.execute("SELECT id FROM accounts WHERE id='buyer' FOR NO KEY UPDATE")
+        now = clock(db, None)
+        if not reply["accept"] or now >= prompt["expires_at"] or (
+                job["deadline_at"] - now).total_seconds() < bid["eta"]:
+            bid["reason"] = "Declined" if not reply["accept"] else "No longer feasible"
+            counter(db, job)
+            return
+        bid["reason"] = "Accepted"
+        if reserve(db, job, bid, now):
+            assignment = uuid4()
+            db.execute("UPDATE jobs SET assignment_id=%s WHERE id=%s", (assignment, job["id"]))
+            ask(db, job, sid, "award", job["deadline_at"], assignment_id=str(assignment),
+                credits=job["price"], skill="invoice.extract.v1")
+    elif kind == "award":
+        document = db.execute("SELECT document FROM invoices WHERE id=%s",
+                              (job["invoice_id"],)).fetchone()["document"]
+        ask(db, job, sid, "input", job["deadline_at"],
+            assignment_id=reply["assignment_id"], document=document)
+    else:
+        settle(db, job, None, reply["result"])

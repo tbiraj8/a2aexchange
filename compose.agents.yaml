@@ -1,0 +1,86 @@
+# Isolated protocol lab. Only the gateway connects both networks.
+x-server: &server
+  build: .
+  depends_on:
+    db:
+      condition: service_healthy
+x-client: &client
+  build: ./agents
+  networks: [agents]
+  depends_on:
+    gateway:
+      condition: service_healthy
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: exchange
+      POSTGRES_PASSWORD: local-demo
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d exchange -h localhost"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  gateway:
+    <<: *server
+    networks: [storage, agents]
+    command: uvicorn backend.gateway:app --host 0.0.0.0 --port 8100
+    environment:
+      DATABASE_URL: postgresql://postgres:local-demo@db/exchange
+      TOKEN_BUYER: ${TOKEN_BUYER:?use make agents}
+      TOKEN_S01: ${TOKEN_S01:?use make agents}
+      TOKEN_S02: ${TOKEN_S02:?use make agents}
+      TOKEN_S03: ${TOKEN_S03:?use make agents}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/.well-known/agent-card.json')"]
+      interval: 1s
+      timeout: 3s
+      retries: 20
+  worker:
+    <<: *server
+    networks: [storage]
+    command: python -m backend.worker
+    environment:
+      DATABASE_URL: postgresql://postgres:local-demo@db/exchange
+  budget:
+    <<: *client
+    environment:
+      AGENT_ID: S01
+      TOKEN: ${TOKEN_S01}
+      QUOTE: 6
+      ETA: 45
+      FLOOR: 5
+      WRONG_TOTAL: ${WRONG_TOTAL:-0}
+  standard:
+    <<: *client
+    environment:
+      AGENT_ID: S02
+      TOKEN: ${TOKEN_S02}
+      QUOTE: 8
+      ETA: 20
+      FLOOR: 7
+      WRONG_TOTAL: ${WRONG_TOTAL:-0}
+  priority:
+    <<: *client
+    environment:
+      AGENT_ID: S03
+      TOKEN: ${TOKEN_S03}
+      QUOTE: 11
+      ETA: 8
+      FLOOR: 10
+      WRONG_TOTAL: ${WRONG_TOTAL:-0}
+  buyer:
+    <<: *client
+    environment:
+      AGENT_ID: buyer
+      TOKEN: ${TOKEN_BUYER}
+      EXPECT: ${EXPECT:-PAID}
+      INVOICE: ${INVOICE:-demo-01}
+      BUDGET: ${BUDGET:-10}
+      DEADLINE: ${DEADLINE:-30}
+networks:
+  agents:
+    internal: true
+  storage:
+    internal: true

@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+.DS_Store
+node_modules/
+dist/
+dist-hosted/
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+infra/*.local.*

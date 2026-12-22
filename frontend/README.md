@@ -1,0 +1,47 @@
+# React dashboard contract
+
+The UI is a separate React + TypeScript project. Use Vite for the
+browser build and keep its package manifest, lockfile and component tests
+inside this directory. Run `npm ci && npm run dev` here with the API running on port 8000 and the Compose UI stopped.
+
+## Request flow
+
+1. Fetch `GET /invoices` and the consistent `GET /snapshot` view on page load.
+   The invoice selector uses a fixture key such as `demo-01`. The printed
+   invoice number belongs to the document being extracted.
+2. Generate a request ID with `crypto.randomUUID()` per submission. Send
+   `POST /jobs` using the [example body](../README.md). Disable the submit
+   button while pending. Reuse the ID and body if the connection drops.
+3. Render the returned job. Use its server-generated ID for
+   `GET /jobs/{id}`. A failed request preserves its retry ID until the inputs change.
+4. Subscribe to
+   `GET /jobs/{id}/events` with EventSource. Refresh job and balance snapshots
+   after changes and on reconnect. Close subscriptions when switching jobs.
+   Never calculate settlement or move credits in the browser.
+
+## Independent deployment
+
+Keep HTTP calls in the shared API helper. Use a relative `/api` prefix.
+The development proxy strips that prefix and forwards requests to
+`http://127.0.0.1:8000`. Any future API deployment should preserve that contract.
+
+The [static hosting build](../infra/README.md) uses an in-memory simulation and no API. A future authenticated AWS layout could use Route 53 to resolve the app hostname to CloudFront.
+In that future layout CloudFront would serve the static React build and send
+`/api/*` to a separate API origin with caching disabled. Strip the prefix
+before forwarding. Allow POST and preserve streaming responses. Only backend
+services connect to PostgreSQL.
+
+## Future project boundaries
+
+| Project | Owns |
+| --- | --- |
+| UI | React, browser tests, static build |
+| Backend | FastAPI, worker, policies, settlement, OpenAPI contract |
+| Database | Versioned migrations, seed tooling and migration tests |
+| Infrastructure | Network, database provisioning, service hosting, CDN and DNS |
+
+Split repositories when each project has a repeatable build and independent
+release process. Move migration execution out of API startup before splitting
+the database project. Apply backward-compatible schema changes before deploying
+dependent services. Keep Route 53 in infrastructure unless DNS needs a separate
+owner or deployment lifecycle.

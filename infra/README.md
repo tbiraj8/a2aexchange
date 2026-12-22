@@ -1,0 +1,82 @@
+# a2aexchange.net hosting
+
+The [CloudFormation template](site.yaml) owns every new AWS hosting resource.
+The existing domain registration and authoritative Route 53 public zone are
+external prerequisites. Do not create another zone, change nameservers or
+create resources in the console. The script reads the zone ID at runtime.
+
+```text
+a2aexchange.net  →  CloudFront (HTTPS)  →  private S3 bucket
+                          │
+                   ACM certificate
+```
+
+The seven CloudFormation resources are a bucket, its policy, an origin
+access control, a distribution, a response headers policy, a certificate
+and a conditional Route 53 record group for A and AAAA. Only the apex is
+included. The template uses the [ACM region CloudFront requires](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)
+and [signed S3 origin requests](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html).
+
+The hosted build runs the synthetic marketplace in tab memory. Reloading
+resets it. It never connects to the shared FastAPI demo, PostgreSQL or the
+protocol lab. Keep those local until authenticated isolation is implemented.
+No always-on compute, database, load balancer, NAT gateway, custom KMS key
+or deployment pipeline is provisioned. Storage, requests and traffic can
+still incur charges. Old hashed assets remain for cached clients. Review
+storage periodically. Noncurrent object versions expire after seven days.
+
+## Validate locally
+
+Use Node 22, Chrome, Python 3, and optionally CloudFormation Guard. Run
+from the repository root. The check command does not require AWS credentials.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r infra/requirements.txt
+npm ci --prefix frontend
+sh infra/release.sh check
+```
+
+The checks build only public frontend assets, run cfn-lint, enforce a resource
+allowlist, scan for common credential patterns, and exercise payment, refund,
+expiry and reset under the template's browser security policy. Guard runs
+[site.guard](site.guard) when installed. Pattern scans cannot prove that every
+secret is absent. Review changes to bundled fixtures and build inputs.
+Use only synthetic data in `tests/fixtures/invoices.json`.
+
+## Release with CloudFormation
+
+Use AWS CLI v2 with a temporary SSO or assumed role session in the zone's
+account, plus `dig` and `curl`. Verify the target identity and audit logging
+before deployment. Keep credentials outside the repository. Never put secrets
+in frontend environment variables, templates, parameters or stack outputs.
+The script uses stack `a2aexchange-site` in `us-east-1`.
+
+1. Run `sh infra/release.sh prepare`. It checks public delegation and existing
+   apex records, then prepares a **non-executed** change set. Review its
+   resource changes. Execute the reviewed change set and wait for stack
+   completion before continuing. ACM may create a DNS validation record.
+   The apex stays untouched at this stage.
+2. Run `sh infra/release.sh upload`. This publishes only checked build files
+   to the stack bucket, with hashed assets first and HTML last. Files are
+   release content. Only CloudFormation provisions infrastructure.
+3. Run `sh infra/release.sh publish`. The script compares the CloudFront
+   index against the local build before preparing a second change set.
+   Review and execute it to enable apex routing. Verify HTTPS, HTTP redirect,
+   and a complete browser trade at `https://a2aexchange.net`.
+4. For later template revisions use `sh infra/release.sh update` to preserve
+   the current routing setting. For content-only releases repeat upload.
+   To roll back content, rebuild and upload the previously reviewed revision.
+
+For each change set, use its returned ARN in the same AWS session.
+
+```sh
+aws cloudformation describe-change-set --region us-east-1 --change-set-name "$CHANGE_SET_ARN"
+aws cloudformation execute-change-set --region us-east-1 --change-set-name "$CHANGE_SET_ARN"
+aws cloudformation wait stack-create-complete --region us-east-1 --stack-name a2aexchange-site
+```
+
+Use `stack-update-complete` for subsequent updates. The bucket is retained
+on replacement or stack deletion. Review the DNS impact before changing
+`Publish` or removing the stack. For automated releases, follow the [merge deployment guide](DELIVERY.md).

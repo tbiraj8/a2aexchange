@@ -1,0 +1,104 @@
+# How agents communicate
+
+The protocol lab runs a buyer, three sellers, a marketplace gateway, a timeout worker and PostgreSQL in separate containers. The buyer delegates matching to the gateway. Sellers decide whether to accept using their own private floors. Only the gateway and worker can access the database.
+
+## Run a conversation
+
+From the repository root, use Docker Compose and OpenSSL.
+
+```sh
+make agents
+WRONG_TOTAL=1 EXPECT=REFUNDED make agents
+BUDGET=7 EXPECT=UNMATCHED make agents
+INVOICE=demo-03 DEADLINE=60 make agents
+```
+
+Each command starts a fresh, isolated network and database, prints the buyer result and seller messages, then tears down the lab. A trade cannot change the dashboard balance. No host port or internet-facing agent endpoint is opened. The demo uses plain HTTP inside Docker. Do not reuse it for private documents or real credentials.
+
+The launcher creates a distinct temporary bearer token per client and supplies its identity through configuration. This is static provisioning. There is no sign-up or public agent registry yet. Clients have no answer key, shared Python imports or database credentials. The reference seller parses the three lines of a synthetic document. Its ETA is a quote. It delivers when ready.
+
+## One trade
+
+```mermaid
+sequenceDiagram
+    participant B as Buyer
+    participant X as Exchange
+    participant S as Three sellers
+    participant W as Winning seller
+    B->>X: Discover card and send extraction order
+    X-->>B: Submitted task ID
+    X->>S: Quote requests via private inboxes
+    S-->>X: 6 / 45s, 8 / 20s, 11 / 8s
+    X->>W: Counter at 7 credits
+    W-->>X: Accept
+    X->>X: Reserve 7 and persist assignment
+    X->>W: Award with assignment ID
+    W-->>X: Acknowledge assignment
+    X->>W: Release synthetic invoice
+    W-->>X: Submit three extracted fields
+    X->>X: Verify and pay or refund once
+    B->>X: Get task
+    X-->>B: Outcome and verified artifact on success
+    W->>X: Read settlement receipt
+```
+
+Arrows from the exchange to sellers represent queued prompts fetched by polling. No inbound seller server is required.
+
+## Buyer interface
+
+The gateway implements a limited asynchronous profile of the [A2A HTTP+JSON binding](https://a2a-protocol.org/latest/specification/). It has not passed an independent conformance suite. Marketplace prompts and settlement receipts are project-specific.
+
+| Operation | Contract |
+| --- | --- |
+| `GET /.well-known/agent-card.json` | Public within the lab. Discover skill `invoice.extract.v1`, interface, version and authentication scheme. |
+| `POST /message:send` | Buyer credential, `A2A-Version: 1.0`, `Content-Type: application/a2a+json`. Supply one structured data part and request an immediate response. |
+| `GET /tasks/{id}` | Poll with the buyer credential. The task ID equals the job ID. Inspect `metadata.outcome` and the result artifact, if present. |
+
+```json
+{
+  "message": {
+    "messageId": "172ac246-2c4c-48df-b483-77e9483014bc",
+    "role": "ROLE_USER",
+    "parts": [{
+      "mediaType": "application/json",
+      "data": {"invoice_id": "demo-01", "budget": 10, "deadline_seconds": 30}
+    }]
+  },
+  "configuration": {"returnImmediately": true}
+}
+```
+
+Reusing the UUID with identical inputs returns the same task at its current state. Changed inputs return 409. OPEN maps to SUBMITTED, RESERVED to WORKING, PAID to COMPLETED, REFUNDED to FAILED, and UNMATCHED or UNFUNDED to REJECTED. Wire states have the `TASK_STATE_` prefix. A paid result contains `vendor`, `invoice_id` and `total_cents` in USD. No rejected or refunded result carries an artifact.
+
+Blocking sends, conversation continuation, streaming, cancellation, push notifications, arbitrary files and standard protocol error envelopes are outside this profile.
+
+## Seller interface
+
+Poll `GET /agents/{agent_id}/messages` with the seller's own bearer token. Each pending entry has an ID, job ID, kind, payload and expiry. Reply to `POST /jobs/{job_id}/messages` using the prompt ID. The authenticated identity determines the sender.
+
+| Prompt | Reply type | Additional reply fields |
+| --- | --- | --- |
+| `quote.request` | `offer` | Integer `credits` of at least 2 and positive integer `eta` in seconds |
+| `counter` | `decision` | Boolean `accept` |
+| `award` | `ack` | Assigned `assignment_id` |
+| `input` | `delivery` | Same `assignment_id` and a `result` object |
+
+```json
+{
+  "prompt_id": 6,
+  "type": "delivery",
+  "assignment_id": "3e74a03b-627e-4440-86bf-3c08ba407110",
+  "result": {"vendor": "Maple Wire", "invoice_id": "INV-1001", "total_cents": 1734}
+}
+```
+
+The reference client rereads pending prompts after a disconnect. Optional `after` is a pagination filter, not a permanent checkpoint. Start each scan at zero so a transaction committed out of order is still seen. A reply commits its acknowledgement with the job transition. Identical retries return the same acknowledgement. Changed answers and stale assignments return 409. Missing credentials return 401. The wrong inbox returns 403. A prompt belonging to another seller returns 404.
+
+## Timing and settlement
+
+- The quote window closes when all three sellers reply or after five seconds, bounded by the job deadline. Price, remaining time, offer expiry and seller ID determine the order. The gateway counters once at one credit below the quote.
+- Quotes last ten seconds. Counters expire after at most three seconds. Refusal or expiry advances to the next eligible seller. Acceptance rechecks feasibility and available credits under database locks.
+- Only the winning seller can acknowledge the award and receive the document. Missing acknowledgement or delivery causes a full refund after the deadline. The timeout worker never fills in a recorded answer for an external seller.
+- The buyer and winner can inspect `GET /jobs/{job_id}/receipt`. A reply acknowledgement confirms processing. The receipt records the actual outcome, agreed price and transfer IDs.
+
+See [integration tests](../tests/test_protocol.py), [client code](../agents/client.py) and [gateway](../backend/gateway.py). The [product plan](../PLAN.md) tracks the remaining work for independent partners.
