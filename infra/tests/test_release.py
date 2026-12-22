@@ -118,3 +118,42 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(record(table, "one", order, {"state": "REFUNDED"}), result)
         with self.assertRaises(ValueError):
             record(table, "one", {"budget": 9}, result)
+
+    @patch.dict("os.environ", {"RECEIPTS": "test"})
+    def test_omitted_and_explicit_default_scenario_share_receipt(self):
+        class Conflict(Exception):
+            pass
+
+        items = {}
+        table = Mock()
+        table.exceptions.ConditionalCheckFailedException = Conflict
+
+        def put_item(**kwargs):
+            item = kwargs["Item"]
+            key = item["request_id"]["S"]
+            if key in items:
+                conflict = Conflict()
+                conflict.response = {"Item": items[key]}
+                raise conflict
+            items[key] = item
+
+        table.put_item.side_effect = put_item
+        fake_boto3 = Mock()
+        fake_boto3.client.return_value = table
+        request_id = str(uuid4())
+        base = dict(
+            request_id=request_id,
+            invoice_id="demo-01",
+            budget=10,
+            deadline_seconds=30,
+        )
+
+        with patch.dict("sys.modules", {"boto3": fake_boto3}):
+            first = handler(base, None)
+            second = handler({**base, "scenario": "correct"}, None)
+            self.assertEqual(first, second)
+            self.assertEqual(
+                json.loads(items[request_id]["order"]["S"])["scenario"], "correct"
+            )
+            with self.assertRaises(ValueError):
+                handler({**base, "scenario": "wrong_total"}, None)
