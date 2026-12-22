@@ -4,6 +4,7 @@ from datetime import date
 import json
 from pathlib import Path
 import re
+import unicodedata
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures"
 ANSWERS = json.loads((FIXTURES / "answers.json").read_text())
@@ -19,6 +20,7 @@ CANONICALIZATION_VERSION = "canon.v1"
 LEGAL_SUFFIXES = frozenset(
     {"llc", "inc", "ltd", "corp", "corporation", "company", "co", "plc", "lp", "llp"}
 )
+CANONICAL_SUFFIX = {"corporation": "corp", "company": "co"}
 
 
 def ranked(bids, budget, remaining):
@@ -49,12 +51,13 @@ def negotiate(bids, budget, remaining, floors=FLOORS):
 
 
 def _split_vendor(value):
-    text = value.lower().strip().replace("&", " and ")
+    text = unicodedata.normalize("NFC", value).lower().strip().replace("&", " and ")
     text = re.sub(r"[^\w\s]|_", " ", text)
     tokens = text.split()
     suffixes = []
     while len(tokens) > 1 and tokens[-1] in LEGAL_SUFFIXES:
-        suffixes.insert(0, tokens.pop())
+        raw_suffix = tokens.pop()
+        suffixes.insert(0, CANONICAL_SUFFIX.get(raw_suffix, raw_suffix))
     return " ".join(tokens), suffixes
 
 
@@ -134,8 +137,9 @@ def verify_canonical(expected, actual):
                 if key == "vendor":
                     canon_exp, exp_suffixes = _split_vendor(exp)
                     canon_act, act_suffixes = _split_vendor(raw)
+                    exp_set, act_set = set(exp_suffixes), set(act_suffixes)
                     suffix_conflict = bool(
-                        exp_suffixes and act_suffixes and exp_suffixes[-1] != act_suffixes[-1]
+                        exp_set and act_set and not (exp_set <= act_set or act_set <= exp_set)
                     )
                     ok = canon_exp == canon_act and not suffix_conflict
                     if suffix_conflict:

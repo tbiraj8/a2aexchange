@@ -72,7 +72,8 @@ def poll_messages(client, page_size=50):
             f"/agents/{AGENT}/messages", params={"after": after}
         ).raise_for_status().json()
         for prompt in batch:
-            yield prompt
+            if prompt["id"] > after:
+                yield prompt
         if len(batch) < page_size:
             return
         next_after = batch[-1]["id"]
@@ -103,10 +104,12 @@ def serve(client, max_iterations=None):
             print(AGENT, "gateway error", exc.response.status_code, "retrying in", backoff)
             time.sleep(backoff)
             backoff = min(backoff * 2, 5.0)
+            continue
         except httpx.TransportError as exc:
             print(AGENT, "transport error", exc, "retrying in", backoff)
             time.sleep(backoff)
             backoff = min(backoff * 2, 5.0)
+            continue
         time.sleep(0.25)
 
 

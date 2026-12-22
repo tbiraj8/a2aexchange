@@ -216,3 +216,12 @@ def test_ledger_cursor_direction_history_404_and_bigint_event_id():
             ).status_code
             == 400
         )
+        assert (
+            client.get(
+                f"/jobs/{job['id']}/events",
+                headers={"Last-Event-ID": "9" * 5000},
+            ).status_code
+            == 400
+        )
+        assert client.get("/ledger", params={"before_id": MAX_BIGINT + 1}).status_code == 422
+        assert client.get("/ledger", params={"after_id": MAX_BIGINT + 1}).status_code == 422

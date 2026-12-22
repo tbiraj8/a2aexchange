@@ -28,6 +28,7 @@ def run_worker(
     backoff = poll_interval
     skip_until = {}
     job_backoff = {}
+    job_seen = {}
     iterations = 0
     while max_iterations is None or iterations < max_iterations:
         try:
@@ -38,6 +39,10 @@ def run_worker(
                     iterations += 1
                     now = time.monotonic()
                     skip_until = {jid: until for jid, until in skip_until.items() if until > now}
+                    stale_after = max_backoff * 10
+                    for jid in [j for j, seen in job_seen.items() if j not in skip_until and now - seen > stale_after]:
+                        job_seen.pop(jid, None)
+                        job_backoff.pop(jid, None)
                     claimed = []
                     try:
                         with db.transaction():
@@ -47,12 +52,14 @@ def run_worker(
                     except Exception:
                         if claimed:
                             failed_id = claimed[-1]
-                            delay = min(
-                                job_backoff.get(failed_id, poll_interval) * 2,
-                                max_backoff,
-                            )
+                            if failed_id in job_backoff:
+                                delay = min(job_backoff[failed_id] * 2, max_backoff)
+                            else:
+                                delay = poll_interval
                             job_backoff[failed_id] = delay
-                            skip_until[failed_id] = time.monotonic() + delay
+                            now_fail = time.monotonic()
+                            job_seen[failed_id] = now_fail
+                            skip_until[failed_id] = now_fail + delay
                             logger.exception(
                                 "Worker failed while advancing job %s; backing off %.2fs",
                                 failed_id,
@@ -62,9 +69,10 @@ def run_worker(
                             logger.exception("Worker failed while advancing job; continuing")
                             time.sleep(0.5)
                         continue
-                    if claimed:
+                    if worked and claimed:
                         succeeded_id = claimed[-1]
                         job_backoff.pop(succeeded_id, None)
+                        job_seen.pop(succeeded_id, None)
                         skip_until.pop(succeeded_id, None)
                     if not worked:
                         sleep_for = poll_interval

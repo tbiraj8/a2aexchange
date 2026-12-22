@@ -64,7 +64,12 @@ class CanonicalMatchingTests(unittest.TestCase):
         )
 
     def test_unicode_vendor_preserved_and_conflicting_suffixes_fail(self):
+        import unicodedata
+
         self.assertEqual(canonicalize_vendor("Café Müller, GmbH"), "café müller gmbh")
+        nfd = unicodedata.normalize("NFD", "Café Müller")
+        nfc = unicodedata.normalize("NFC", "Café Müller")
+        self.assertEqual(canonicalize_vendor(nfd), canonicalize_vendor(nfc))
         self.assertTrue(
             all(
                 c["ok"]
@@ -74,6 +79,20 @@ class CanonicalMatchingTests(unittest.TestCase):
                 )
             )
         )
+        for exp_vendor, act_vendor in [
+            ("Acme Corp", "Acme Corporation"),
+            ("Acme Corp LLC", "Acme Corp"),
+        ]:
+            self.assertTrue(
+                all(
+                    c["ok"]
+                    for c in verify_canonical(
+                        dict(vendor=exp_vendor, invoice_id="INV-1", total_cents=100),
+                        dict(vendor=act_vendor, invoice_id="INV-1", total_cents=100),
+                    )
+                ),
+                (exp_vendor, act_vendor),
+            )
         checks = verify_canonical(
             dict(vendor="Acme LLC", invoice_id="INV-1", total_cents=100),
             dict(vendor="Acme Inc.", invoice_id="INV-1", total_cents=100),

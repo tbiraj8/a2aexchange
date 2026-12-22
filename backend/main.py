@@ -139,8 +139,8 @@ def invoices():
 def ledger(
     job_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
-    before_id: Annotated[int | None, Query(ge=1)] = None,
-    after_id: Annotated[int | None, Query(ge=1)] = None,
+    before_id: Annotated[int | None, Query(ge=1, le=MAX_BIGINT)] = None,
+    after_id: Annotated[int | None, Query(ge=1, le=MAX_BIGINT)] = None,
 ):
     if before_id is not None and after_id is not None:
         raise HTTPException(400, "Specify at most one of before_id or after_id")
@@ -207,7 +207,10 @@ def parse_last_event_id(raw: str | None) -> int:
         return 0
     if not (value.isascii() and value.isdigit()):
         raise HTTPException(400, "Invalid Last-Event-ID header")
-    parsed = int(value)
+    significant = value.lstrip("0") or "0"
+    if len(significant) > 19:
+        raise HTTPException(400, "Invalid Last-Event-ID header")
+    parsed = int(significant)
     if parsed > MAX_BIGINT:
         raise HTTPException(400, "Invalid Last-Event-ID header")
     return parsed
