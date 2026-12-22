@@ -67,6 +67,7 @@ def handler(event, context):
     request_id = str(UUID(order.pop("request_id")))
     if set(order) - {"invoice_id", "budget", "deadline_seconds", "scenario"}:
         raise ValueError("Unexpected request fields")
+    order.setdefault("scenario", "correct")
     result = simulate(order)
     if os.getenv("RECEIPTS"):
         import boto3
