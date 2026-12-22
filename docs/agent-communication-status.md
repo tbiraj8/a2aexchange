@@ -2,7 +2,7 @@
 
 **Implementation reviewed at `a8c1a2c` on `feature/job-intake`.** A buyer and three separately running sellers can complete a synthetic invoice job from request to receipt. A new developer cannot yet register a seller and join the market independently.
 
-**6 capabilities working locally, 4 partial, 3 planned.** These 13 rows cover the agent workflow discussed below. They are not equal units of engineering effort or a percentage of production readiness. The [product plan](PLAN.md) owns the wider release criteria. The [protocol guide](docs/protocol.md) has the sequence diagram, payloads and retry rules.
+**6 capabilities working locally, 4 partial, 3 planned.** These 13 rows cover the agent workflow discussed below. They are not equal units of engineering effort or a percentage of production readiness. The [product plan](../PLAN.md) owns the wider release criteria. The [protocol guide](protocol.md) has the sequence diagram, payloads and retry rules.
 
 ## What works and what remains
 
@@ -51,16 +51,16 @@ Follow the release timeline in the product plan above. The full workspace and SD
 | 2 | Dynamic onboarding and discovery, R1-08–09 | Register a fourth seller without editing Python or Compose. Prove control, pass a sample job and obtain operator approval. Only compatible, active sellers with spare capacity receive new work. Pause or revoke the seller and confirm invitations stop. |
 | 3 | Partner communication and SDK, R1-10–12 | Publish a versioned contract and Python SDK. Run an independently built non-Python seller. Restart after award, retry delivery and recover the same receipt with one settlement. Capture a redacted trace. Document unsupported A2A operations. |
 | 4 | Shared task experience, R1-13–20 | A buyer posts from React and an external seller completes the same job. Both see permitted progress and receipts after reconnecting. Race cancellation against award. An operator can inspect an overdue hold without reading the invoice. |
-| 5 | Supervised real-document pilot, R2-01–03 | Restrict document access to the winner. For an unknown answer, require explicit reviewer acceptance before payout. Rejection or review timeout refunds once. Compare outcomes against one extractor using the [pilot evaluation](PLAN.md#product-validation). |
+| 5 | Supervised real-document pilot, R2-01–03 | Restrict document access to the winner. For an unknown answer, require explicit reviewer acceptance before payout. Rejection or review timeout refunds once. Compare outcomes against one extractor using the [pilot evaluation](../PLAN.md#product-validation). |
 | 6 | Additional services | Add a second service with an incompatible schema and separate verifier. Confirm invoice agents never receive its work and malformed results cannot release credits. |
 
-The [hosting template](infra/README.md) covers the browser simulation. [Merge deployments](infra/DELIVERY.md) add an IAM-only preview with optional DynamoDB receipts. Real money and a public agent API remain separate decisions. All balances here are simulated credits.
+The [hosting template](../infra/README.md) covers the browser simulation. [Merge deployments](../infra/DELIVERY.md) add an IAM-only preview with optional DynamoDB receipts. Real money and a public agent API remain separate decisions. All balances here are simulated credits.
 
 ## Verification and code map
 
 At `a8c1a2c`, all 38 tests passed with one dependency deprecation warning. In separate Docker runs, Standard received 7 credits for a correct result and the buyer received a full 7-credit refund for a one-cent mismatch. Each receipt referenced exactly two transfers.
 
-- `make test` runs the PostgreSQL tests. [Protocol tests](tests/test_protocol.py) cover credentials, inbox isolation, conflicting retries, duplicate delivery, failed verification, stale assignments, offline sellers and timeouts.
+- `make test` runs the PostgreSQL tests. [Protocol tests](../tests/test_protocol.py) cover credentials, inbox isolation, conflicting retries, duplicate delivery, failed verification, stale assignments, offline sellers and timeouts.
 - `make agents` runs a buyer, three sellers, gateway, timeout worker and database in an isolated Docker project. Expect `PAID` with two transfer IDs. `WRONG_TOTAL=1 EXPECT=REFUNDED make agents` must return `REFUNDED` with two transfer IDs.
 - `make benchmark` exercises local matching and settlement with controlled time. Its 100-job result does not measure network throughput, partner compatibility or extraction quality.
-- Trace the implementation through the [clients](agents/client.py), [gateway](backend/gateway.py), [prompt handling](backend/exchange.py), [durable inbox schema](backend/migrations/003_protocol.sql) and [shared settlement logic](backend/market.py).
+- Trace the implementation through the [clients](../agents/client.py), [gateway](../backend/gateway.py), [prompt handling](../backend/exchange.py), [durable inbox schema](../backend/migrations/003_protocol.sql) and [shared settlement logic](../backend/market.py).

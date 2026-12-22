@@ -65,10 +65,30 @@ def answer(prompt):
                             total_cents=cents))
 
 
-def serve(client):
+def poll_messages(client, page_size=50):
+    after = 0
     while True:
+        batch = client.get(
+            f"/agents/{AGENT}/messages", params={"after": after}
+        ).raise_for_status().json()
+        for prompt in batch:
+            if prompt["id"] > after:
+                yield prompt
+        if len(batch) < page_size:
+            return
+        next_after = batch[-1]["id"]
+        if next_after <= after:
+            return
+        after = next_after
+
+
+def serve(client, max_iterations=None):
+    backoff = 0.5
+    iterations = 0
+    while max_iterations is None or iterations < max_iterations:
+        iterations += 1
         try:
-            for prompt in client.get(f"/agents/{AGENT}/messages").raise_for_status().json():
+            for prompt in poll_messages(client):
                 reply = answer(prompt)
                 print(AGENT, prompt["kind"], "→", reply["type"], prompt["job_id"])
                 response = client.post("/jobs/" + prompt["job_id"] + "/messages",
@@ -77,8 +97,19 @@ def serve(client):
                     response.raise_for_status()
                 if reply["type"] == "delivery":
                     print(client.get("/jobs/" + prompt["job_id"] + "/receipt").json())
-        except httpx.TransportError:
-            time.sleep(1)
+            backoff = 0.5
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code < 500:
+                raise
+            print(AGENT, "gateway error", exc.response.status_code, "retrying in", backoff)
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 5.0)
+            continue
+        except httpx.TransportError as exc:
+            print(AGENT, "transport error", exc, "retrying in", backoff)
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 5.0)
+            continue
         time.sleep(0.25)
 
 

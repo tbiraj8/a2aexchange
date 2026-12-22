@@ -1,8 +1,18 @@
 import type { Bid, Job, Snapshot } from "./main";
 
 declare const __DEMO_DOCS__: Record<string, string> | null;
-export const browserDemo = __DEMO_DOCS__ !== null;
-const documents = __DEMO_DOCS__ ?? {};
+export const browserDemo =
+  typeof __DEMO_DOCS__ !== "undefined" && __DEMO_DOCS__ !== null;
+const documents: Record<string, string> =
+  typeof __DEMO_DOCS__ !== "undefined" && __DEMO_DOCS__ !== null
+    ? __DEMO_DOCS__
+    : {};
+
+export function parseUsdCents(amount: string): number {
+  const match = amount.trim().match(/^Total due USD (\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) throw new Error(`Invalid invoice total: ${amount}`);
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
 type Request = Pick<
   Job,
   "budget" | "invoice_id" | "scenario" | "deadline_seconds"
@@ -70,7 +80,7 @@ function match(job: Job, time: number) {
 }
 function settle(job: Job, time: number) {
   const [vendor, invoice, amount] = documents[job.invoice_id].split("\n");
-  const cents = Number(amount.replace(/\D/g, ""));
+  const cents = parseUsdCents(amount);
   const expired =
     job.scenario === "expired" ||
     time >= Date.parse(job.created_at) + job.deadline_seconds * 1000;
@@ -133,7 +143,17 @@ export function simulate(path: string, body?: object) {
   if (path !== "jobs" || !body) throw Error("Unsupported demo action");
   const order = body as Request;
   const earlier = requests.get(order.request_id);
-  if (earlier) return earlier;
+  if (earlier) {
+    const keys = [
+      "invoice_id",
+      "budget",
+      "deadline_seconds",
+      "scenario",
+    ] as const;
+    if (keys.some((k) => earlier[k] !== order[k]))
+      throw new Error("Request ID already used with different inputs");
+    return earlier;
+  }
   const job: Job = {
     ...order,
     id: crypto.randomUUID(),

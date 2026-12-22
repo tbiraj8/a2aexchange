@@ -152,3 +152,35 @@ def test_expired_counter_moves_on(api):
     assert reply(api, "S02", first, type="decision", accept=True).status_code == 409
     assert inbox(api, "S03")[0]["kind"] == "counter"
     assert not ledger(jid)
+
+
+def test_missing_or_unsupported_a2a_version_returns_400(api):
+    data = dict(invoice_id="demo-01", budget=10, deadline_seconds=30)
+    message = dict(role="ROLE_USER", messageId=str(uuid4()), parts=[dict(data=data)])
+    auth = {"Authorization": "Bearer demo-buyer"}
+    for extra in [{}, {"A2A-Version": "2.0"}]:
+        resp = api.post(
+            "/message:send",
+            headers={**auth, **extra, "Content-Type": "application/a2a+json"},
+            json=dict(message=message, configuration=dict(returnImmediately=True)),
+        )
+        assert resp.status_code == 400
+    jid = send(api).json()["task"]["id"]
+    for extra in [{}, {"A2A-Version": "2.0"}]:
+        assert api.get(f"/tasks/{jid}", headers={**auth, **extra}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "bad_result",
+    [
+        {"blob": "x" * 5000},
+        {f"k{i}": i for i in range(17)},
+        {"a": {"b": {"c": 1}}},
+    ],
+)
+def test_oversized_or_deep_delivery_result_rejected(api, bad_result):
+    jid, award = accept(api)
+    key = award["payload"]["assignment_id"]
+    assert reply(api, "S02", award, type="ack", assignment_id=key).is_success
+    work, = inbox(api, "S02")
+    assert reply(api, "S02", work, type="delivery", assignment_id=key, result=bad_result).status_code == 422

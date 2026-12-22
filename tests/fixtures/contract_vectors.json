@@ -1,0 +1,86 @@
+{
+  "matching_and_settlement": [
+    {
+      "name": "default_standard_wins",
+      "invoice_id": "demo-01",
+      "budget": 10,
+      "deadline_seconds": 30,
+      "scenario": "correct",
+      "expected_state": "PAID",
+      "expected_seller": "S02",
+      "expected_credits": 7
+    },
+    {
+      "name": "long_deadline_budget_wins",
+      "invoice_id": "demo-01",
+      "budget": 10,
+      "deadline_seconds": 60,
+      "scenario": "correct",
+      "expected_state": "PAID",
+      "expected_seller": "S01",
+      "expected_credits": 5
+    },
+    {
+      "name": "tight_deadline_priority_wins",
+      "invoice_id": "demo-01",
+      "budget": 11,
+      "deadline_seconds": 15,
+      "scenario": "correct",
+      "expected_state": "PAID",
+      "expected_seller": "S03",
+      "expected_credits": 10
+    },
+    {
+      "name": "cap_equals_quote_standard_wins",
+      "invoice_id": "demo-01",
+      "budget": 8,
+      "deadline_seconds": 30,
+      "scenario": "correct",
+      "expected_state": "PAID",
+      "expected_seller": "S02",
+      "expected_credits": 7
+    },
+    {
+      "name": "wrong_total_refunds",
+      "invoice_id": "demo-01",
+      "budget": 10,
+      "deadline_seconds": 30,
+      "scenario": "wrong_total",
+      "expected_state": "REFUNDED",
+      "expected_seller": "S02",
+      "expected_credits": 7
+    },
+    {
+      "name": "expired_delivery_refunds",
+      "invoice_id": "demo-01",
+      "budget": 10,
+      "deadline_seconds": 30,
+      "scenario": "expired",
+      "expected_state": "REFUNDED",
+      "expected_seller": "S02",
+      "expected_credits": 7
+    },
+    {
+      "name": "insufficient_budget_unmatched",
+      "invoice_id": "demo-01",
+      "budget": 7,
+      "deadline_seconds": 30,
+      "scenario": "correct",
+      "expected_state": "UNMATCHED",
+      "expected_seller": null,
+      "expected_credits": 0
+    }
+  ],
+  "idempotency": {
+    "base_order": {
+      "invoice_id": "demo-01",
+      "budget": 10,
+      "deadline_seconds": 30
+    },
+    "default_scenario": "correct",
+    "conflicting_overrides": [
+      { "budget": 9 },
+      { "scenario": "wrong_total" }
+    ]
+  }
+}

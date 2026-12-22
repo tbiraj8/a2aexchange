@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from uuid import uuid4
 
-from backend.main import JobRequest, Response, connect, initialize, snapshot, submit
+from backend.main import JobRequest, Response, connect, initialize, submit
 from backend.market import advance
 
 
@@ -48,7 +48,15 @@ def run():
     random.Random(42).shuffle(manifest)
     with ThreadPoolExecutor(10) as pool:
         times = dict(pool.map(process, manifest))
-    data = snapshot()
+    with connect() as db:
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        data = {
+            "jobs": db.execute(
+                "SELECT * FROM jobs ORDER BY created_at DESC, id DESC"
+            ).fetchall(),
+            "accounts": db.execute("SELECT * FROM accounts ORDER BY id").fetchall(),
+            "ledger": db.execute("SELECT * FROM transfers ORDER BY id DESC").fetchall(),
+        }
     accounts = {a["id"]: a["credits"] for a in data["accounts"]}
     replay = dict(buyer=1000, S01=0, S02=0, S03=0)
     for row in reversed(data["ledger"]):
