@@ -57,16 +57,16 @@ def submit(job: JobRequest, response: Response):
     return create_job(job, response, "local")
 
 
-def create_job(job, response, transport):
-    values = dict(job.model_dump(), transport=transport)
+def create_job(job, response, transport, buyer_account="buyer"):
+    values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account)
     with connect() as db:
         if not db.execute("SELECT 1 FROM invoices WHERE id = %s", (job.invoice_id,)).fetchone():
             raise HTTPException(404, "Unknown invoice")
         created = db.execute("""
-            INSERT INTO jobs (request_id, invoice_id, budget, deadline_seconds, scenario, transport, deadline_at)
-            VALUES (%(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
+            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, deadline_at)
+            VALUES (%(buyer_account)s, %(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
                     %(scenario)s, %(transport)s, statement_timestamp() + %(deadline_seconds)s * interval '1 second')
-            ON CONFLICT (request_id) DO NOTHING RETURNING *
+            ON CONFLICT (buyer_account, request_id) DO NOTHING RETURNING *
         """, values).fetchone()
         if created:
             event(db, created["id"], "Invoice extraction requested")
@@ -76,8 +76,8 @@ def create_job(job, response, transport):
             return created
 
         # A concurrent insert may only become visible in a new statement.
-        existing = db.execute("SELECT * FROM jobs WHERE request_id = %s",
-                              (job.request_id,)).fetchone()
+        existing = db.execute("SELECT * FROM jobs WHERE request_id = %s AND buyer_account=%s",
+                              (job.request_id,buyer_account)).fetchone()
         if any(existing[key] != value for key, value in values.items()):
             raise HTTPException(409, "Request ID already used with different inputs")
         response.status_code = 200
@@ -87,7 +87,7 @@ def create_job(job, response, transport):
 @app.get("/jobs/{job_id}")
 def get_job(job_id: UUID):
     with connect() as db:
-        job = db.execute("SELECT * FROM jobs WHERE id = %s", (job_id,)).fetchone()
+        job = db.execute("SELECT * FROM jobs WHERE id = %s AND buyer_account='buyer'", (job_id,)).fetchone()
         if not job:
             raise HTTPException(404, "Unknown job")
         return job
@@ -96,13 +96,13 @@ def get_job(job_id: UUID):
 @app.get("/jobs")
 def history():
     with connect() as db:
-        return db.execute("SELECT * FROM jobs ORDER BY created_at DESC, id DESC").fetchall()
+        return db.execute("SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC, id DESC").fetchall()
 
 
 @app.get("/balances")
 def balances():
     with connect() as db:
-        return db.execute("SELECT * FROM accounts ORDER BY id").fetchall()
+        return db.execute("SELECT * FROM accounts WHERE id IN ('buyer','S01','S02','S03') ORDER BY id").fetchall()
 
 
 @app.get("/invoices")
@@ -115,9 +115,9 @@ def invoices():
 def ledger(job_id: UUID | None = None):
     with connect() as db:
         if job_id:
-            return db.execute("SELECT * FROM transfers WHERE job_id=%s ORDER BY id",
+            return db.execute("SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE t.job_id=%s AND j.buyer_account='buyer' ORDER BY t.id",
                               (job_id,)).fetchall()
-        return db.execute("SELECT * FROM transfers ORDER BY id DESC").fetchall()
+        return db.execute("SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE j.buyer_account='buyer' ORDER BY t.id DESC").fetchall()
 
 
 @app.get("/snapshot")
@@ -126,10 +126,10 @@ def snapshot():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         return {
             "sellers": [dict(id=s, name=n, quote=q, eta=t) for s,n,q,t in SELLERS],
-            "jobs": db.execute("SELECT * FROM jobs ORDER BY created_at DESC").fetchall(),
-            "accounts": db.execute("SELECT * FROM accounts ORDER BY id").fetchall(),
-            "ledger": db.execute("SELECT * FROM transfers ORDER BY id DESC").fetchall(),
-            "events": db.execute("SELECT * FROM events ORDER BY id DESC").fetchall(),
+            "jobs": db.execute("SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC").fetchall(),
+            "accounts": db.execute("SELECT * FROM accounts WHERE id IN ('buyer','S01','S02','S03') ORDER BY id").fetchall(),
+            "ledger": db.execute("SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE j.buyer_account='buyer' ORDER BY t.id DESC").fetchall(),
+            "events": db.execute("SELECT e.* FROM events e JOIN jobs j ON j.id=e.job_id WHERE j.buyer_account='buyer' ORDER BY e.id DESC").fetchall(),
         }
 
 
@@ -143,8 +143,10 @@ async def stream(job_id: UUID, request: Request):
         while True:
             async with await psycopg.AsyncConnection.connect(
                     os.environ["DATABASE_URL"], row_factory=dict_row) as db:
-                status = await db.execute("SELECT next_action FROM jobs WHERE id=%s", (job_id,))
+                status = await db.execute("SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'", (job_id,))
                 job = await status.fetchone()
+                if not job:
+                    return
                 changes = await db.execute(
                     "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id", (job_id, cursor))
                 rows = await changes.fetchall()

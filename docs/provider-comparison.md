@@ -33,3 +33,20 @@ Each eligible provider runs once per invoice. The routed row reuses the chosen d
 - Reports contain fixture IDs, model names, settings and outcomes. They omit source text, extracted values, keys, raw errors and answer keys. Review reports before sharing.
 
 This is a text-only integration harness. The [product validation study](../PLAN.md#product-validation) still requires approved held-out invoices, varied layouts, independent labeling and complete evaluation costs. Keep those results separate from this smoke test and the settlement benchmark.
+
+## Validate an independently labeled study
+
+Use `python -m backend.validate_providers study.json labels.json` with the backend requirements installed. This second command reads previously collected attempts locally. It performs no provider calls. Keep both source files outside the repository. The small smoke report above intentionally omits raw extractions and cannot substitute for study data.
+
+The study has `approved_held_out` (boolean), `primary` ("cost" or "review", chosen before collection) and `cases` keyed by independent document ID. Each case has `layout`, `budget`, `deadline_seconds` and `attempts` keyed by the same two or three provider IDs throughout. For each provider supply the following fields.
+
+| Fields | Meaning |
+|---|---|
+| quote, eta | Offer in simulated credits and estimated seconds known before extraction. |
+| elapsed_ms, outcome, result | Integer latency or null, one of delivered/missing/error/abstained, and extracted fields or null. An excluded offer uses missing, null timing, null result and no spend. |
+| released | Whether the observed verification policy would have paid this attempt. |
+| cost_micros, review_seconds | Nonnegative integer millionths of a dollar including all calls, retries, evaluation and review costs, and whole seconds of human review. Include failures. |
+
+Supply labels separately as a JSON object keyed by those same document IDs. Each label contains vendor, invoice_id and integer total_cents. Never give labels to sellers or use future results to tune offers.
+
+The evaluator ranks eligible quotes per invoice, then compares with each fixed provider. Direct rows follow sorted provider IDs. The zero-based baseline index identifies the lowest primary metric with at least one success. Counts include wrong releases, false refunds, late or missing deliveries and abstentions. No source content or provider names appear in the aggregate report. Exit 0 requires a declared approved held-out set of at least 100 cases and five layouts, at least 10% improvement, preserved successful and timely counts, and zero wrong routed releases. Exit 1 indicates an unmet gate and 2 invalid input. The operator must establish consent, actual independence, correct costs and data provenance separately.

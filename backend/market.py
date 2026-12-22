@@ -11,7 +11,7 @@ def event(db, jid, message):
 
 def transfer(db, job, phase, recipient=None):
     reserve = f"reserve/{job['id']}"
-    source, dest = (reserve, recipient) if recipient else ("buyer", reserve)
+    source, dest = (reserve, recipient) if recipient else (job["buyer_account"], reserve)
     db.execute("""INSERT INTO transfers(job_id,phase,source,destination,amount)
                   VALUES (%s,%s,%s,%s,%s)""",
                (job["id"], phase, source, dest, job["price"]))
@@ -73,12 +73,12 @@ def reserve(db, job, winner, now):
     jid, bids = job["id"], job["bids"]
     price = job["price"] = winner["counter"]
     if not db.execute("""UPDATE accounts SET credits=credits-%s
-                         WHERE id='buyer' AND credits >= %s""", (price, price)).rowcount:
+                         WHERE id=%s AND credits >= %s""", (price, job["buyer_account"], price)).rowcount:
         close(db, jid, "UNFUNDED", "Insufficient buyer credits", bids)
         return False
     due = (job["deadline_at"] if job["scenario"] == "expired" or job["transport"] == "inbox"
            else now + timedelta(seconds=winner["eta"]))
-    db.execute("""UPDATE jobs SET state='RESERVED', seller=%s, price=%s,
+    db.execute("""UPDATE jobs SET state='RESERVED', reserved_at=clock_timestamp(), seller=%s, price=%s,
                   reserved=%s, bids=%s, next_action=%s WHERE id=%s""",
                (winner["id"], price, price, Jsonb(bids), due, jid))
     transfer(db, job, "RESERVE")
@@ -93,8 +93,8 @@ def close(db, jid, state, reason, bids):
 
 
 def settle(db, job, simulated, actual=None):
-    db.execute("""SELECT id FROM accounts WHERE id IN ('buyer',%s)
-                  ORDER BY id FOR NO KEY UPDATE""", (job["seller"],))
+    db.execute("""SELECT id FROM accounts WHERE id IN (%s,%s)
+                  ORDER BY id FOR NO KEY UPDATE""", (job["buyer_account"],job["seller"]))
     key = job["invoice_id"]
     if job["transport"] == "local":
         actual = RESPONSES[key].copy()
@@ -107,7 +107,7 @@ def settle(db, job, simulated, actual=None):
     passed = bool(checks) and all(c["ok"] for c in checks)
     state = "PAID" if passed else "REFUNDED"
     reason = "All fields verified" if passed else ("Delivery expired" if late else "Field mismatch")
-    recipient = job["seller"] if passed else "buyer"
+    recipient = job["seller"] if passed else job["buyer_account"]
     db.execute("""UPDATE jobs SET state=%s,reserved=0,next_action=NULL,delivery=%s,
                   reason=%s WHERE id=%s""", (state, Jsonb(checks), reason, job["id"]))
     db.execute("UPDATE accounts SET credits=credits+%s WHERE id=%s", (job["price"], recipient))

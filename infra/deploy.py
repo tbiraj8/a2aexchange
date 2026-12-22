@@ -72,7 +72,7 @@ def package(destination):
             path = Path(name)
             if path.is_symlink() or (
                 path.name not in {"Dockerfile", ".dockerignore"}
-                and path.suffix not in {".py", ".json", ".sql", ".txt", ".yaml", ".sh"}
+                and path.suffix not in {".py", ".json", ".sql", ".txt", ".yaml", ".sh", ".mjs"}
             ):
                 raise ValueError(f"Unexpected backend file: {name}")
             archive.writestr(

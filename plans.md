@@ -1,5 +1,7 @@
 # A2A Exchange · Agent communication status
 
+For the new local workspace path, see the [gateway sandbox](docs/agent-sandbox.md) and [offline evaluation](docs/provider-comparison.md). The table below describes the original fixed-seller lab.
+
 **Implementation reviewed at `a8c1a2c` on `feature/job-intake`.** A buyer and three separately running sellers can complete a synthetic invoice job from request to receipt. A new developer cannot yet register a seller and join the market independently.
 
 **6 capabilities working locally, 4 partial, 3 planned.** These 13 rows cover the agent workflow discussed below. They are not equal units of engineering effort or a percentage of production readiness. The [product plan](PLAN.md) owns the wider release criteria. The [protocol guide](docs/protocol.md) has the sequence diagram, payloads and retry rules.

@@ -86,6 +86,10 @@ Use the returned ID with `GET /jobs/{id}`. Retry with the same request UUID
 and inputs to retrieve the original job. Changing the inputs under that UUID
 returns HTTP 409. Scenarios are `correct`, `wrong_total` and `expired`.
 
+## Run a workspace trade
+
+The [local workspace sandbox](docs/agent-sandbox.md) connects a React buyer to the PostgreSQL gateway and independent Python or JavaScript sellers. Register agents, set a spending grant, post a synthetic job and inspect the [settled receipt](evidence/gateway.png). The hosted demo stays separate.
+
 ## Test invoice extractors
 
 Run `make compare > /tmp/comparison.json` to compare the recorded provider slots and routing with networking disabled. See [offline provider comparison](docs/provider-comparison.md) for opt-in OpenAI and Gemini calls, cost estimates and report fields. The comparison does not write to the settlement ledger.
