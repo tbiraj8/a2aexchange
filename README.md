@@ -10,7 +10,7 @@ Imagine an accounts payable team with an invoice from Maple Wire. It needs the v
 
 A2A Exchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
 
-[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [Read the product plan](PLAN.md)
+[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md)
 
 ![A seven-credit offer accepted by Standard while the buyer retains 93 available credits](evidence/marketplace.png)
 
