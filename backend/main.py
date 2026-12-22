@@ -62,16 +62,16 @@ def submit(job: JobRequest, response: Response):
     return create_job(job, response, "local")
 
 
-def create_job(job, response, transport):
-    values = dict(job.model_dump(), transport=transport)
+def create_job(job, response, transport, buyer_account="buyer"):
+    values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account)
     with connect() as db:
         if not db.execute("SELECT 1 FROM invoices WHERE id = %s", (job.invoice_id,)).fetchone():
             raise HTTPException(404, "Unknown invoice")
         created = db.execute("""
-            INSERT INTO jobs (request_id, invoice_id, budget, deadline_seconds, scenario, transport, deadline_at)
-            VALUES (%(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
+            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, deadline_at)
+            VALUES (%(buyer_account)s, %(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
                     %(scenario)s, %(transport)s, statement_timestamp() + %(deadline_seconds)s * interval '1 second')
-            ON CONFLICT (request_id) DO NOTHING RETURNING *
+            ON CONFLICT (buyer_account, request_id) DO NOTHING RETURNING *
         """, values).fetchone()
         if created:
             event(db, created["id"], "Invoice extraction requested")
@@ -81,8 +81,8 @@ def create_job(job, response, transport):
             return created
 
         # A concurrent insert may only become visible in a new statement.
-        existing = db.execute("SELECT * FROM jobs WHERE request_id = %s",
-                              (job.request_id,)).fetchone()
+        existing = db.execute("SELECT * FROM jobs WHERE request_id = %s AND buyer_account=%s",
+                              (job.request_id,buyer_account)).fetchone()
         if any(existing[key] != value for key, value in values.items()):
             raise HTTPException(409, "Request ID already used with different inputs")
         response.status_code = 200
@@ -92,7 +92,7 @@ def create_job(job, response, transport):
 @app.get("/jobs/{job_id}")
 def get_job(job_id: UUID):
     with connect() as db:
-        job = db.execute("SELECT * FROM jobs WHERE id = %s", (job_id,)).fetchone()
+        job = db.execute("SELECT * FROM jobs WHERE id = %s AND buyer_account='buyer'", (job_id,)).fetchone()
         if not job:
             raise HTTPException(404, "Unknown job")
         return job
@@ -106,19 +106,19 @@ def history(
     with connect() as db:
         if before_id:
             cursor = db.execute(
-                "SELECT created_at, id FROM jobs WHERE id = %s",
+                "SELECT created_at, id FROM jobs WHERE id = %s AND buyer_account='buyer'",
                 (before_id,),
             ).fetchone()
             if not cursor:
                 raise HTTPException(404, "Unknown cursor job")
             return db.execute(
                 """SELECT * FROM jobs
-                   WHERE (created_at, id) < (%s, %s)
+                   WHERE buyer_account='buyer' AND (created_at, id) < (%s, %s)
                    ORDER BY created_at DESC, id DESC LIMIT %s""",
                 (cursor["created_at"], cursor["id"], limit),
             ).fetchall()
         return db.execute(
-            "SELECT * FROM jobs ORDER BY created_at DESC, id DESC LIMIT %s",
+            "SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC, id DESC LIMIT %s",
             (limit,),
         ).fetchall()
 
@@ -126,7 +126,7 @@ def history(
 @app.get("/balances")
 def balances():
     with connect() as db:
-        return db.execute("SELECT * FROM accounts ORDER BY id").fetchall()
+        return db.execute("SELECT * FROM accounts WHERE id IN ('buyer','S01','S02','S03') ORDER BY id").fetchall()
 
 
 @app.get("/invoices")
@@ -144,36 +144,27 @@ def ledger(
 ):
     if before_id is not None and after_id is not None:
         raise HTTPException(400, "Specify at most one of before_id or after_id")
+    query = """
+        SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id
+        WHERE j.buyer_account='buyer'
+    """
+    params = []
+    if job_id is not None:
+        query += " AND t.job_id=%s"
+        params.append(job_id)
+    if before_id is not None:
+        query += " AND t.id<%s"
+        params.append(before_id)
+    if after_id is not None:
+        query += " AND t.id>%s"
+        params.append(after_id)
+    query += " ORDER BY t.id"
+    if before_id is not None or (after_id is None and job_id is None):
+        query += " DESC"
+    query += " LIMIT %s"
+    params.append(limit)
     with connect() as db:
-        if job_id:
-            if before_id is not None:
-                return db.execute(
-                    "SELECT * FROM transfers WHERE job_id=%s AND id<%s ORDER BY id DESC LIMIT %s",
-                    (job_id, before_id, limit),
-                ).fetchall()
-            if after_id is not None:
-                return db.execute(
-                    "SELECT * FROM transfers WHERE job_id=%s AND id>%s ORDER BY id LIMIT %s",
-                    (job_id, after_id, limit),
-                ).fetchall()
-            return db.execute(
-                "SELECT * FROM transfers WHERE job_id=%s ORDER BY id LIMIT %s",
-                (job_id, limit),
-            ).fetchall()
-        if before_id is not None:
-            return db.execute(
-                "SELECT * FROM transfers WHERE id<%s ORDER BY id DESC LIMIT %s",
-                (before_id, limit),
-            ).fetchall()
-        if after_id is not None:
-            return db.execute(
-                "SELECT * FROM transfers WHERE id>%s ORDER BY id LIMIT %s",
-                (after_id, limit),
-            ).fetchall()
-        return db.execute(
-            "SELECT * FROM transfers ORDER BY id DESC LIMIT %s",
-            (limit,),
-        ).fetchall()
+        return db.execute(query, params).fetchall()
 
 
 @app.get("/snapshot")
@@ -186,16 +177,18 @@ def snapshot(
         return {
             "sellers": [dict(id=s, name=n, quote=q, eta=t) for s, n, q, t in SELLERS],
             "jobs": db.execute(
-                "SELECT * FROM jobs ORDER BY created_at DESC, id DESC LIMIT %s",
+                "SELECT * FROM jobs WHERE buyer_account='buyer' ORDER BY created_at DESC, id DESC LIMIT %s",
                 (limit,),
             ).fetchall(),
-            "accounts": db.execute("SELECT * FROM accounts ORDER BY id").fetchall(),
+            "accounts": db.execute("SELECT * FROM accounts WHERE id IN ('buyer','S01','S02','S03') ORDER BY id").fetchall(),
             "ledger": db.execute(
-                "SELECT * FROM transfers ORDER BY id DESC LIMIT %s",
+                """SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id
+                   WHERE j.buyer_account='buyer' ORDER BY t.id DESC LIMIT %s""",
                 (limit,),
             ).fetchall(),
             "events": db.execute(
-                "SELECT * FROM events ORDER BY id DESC LIMIT %s",
+                """SELECT e.* FROM events e JOIN jobs j ON j.id=e.job_id
+                   WHERE j.buyer_account='buyer' ORDER BY e.id DESC LIMIT %s""",
                 (event_limit,),
             ).fetchall(),
         }
@@ -230,8 +223,13 @@ async def stream(job_id: UUID, request: Request):
             while True:
                 if await request.is_disconnected():
                     return
-                status = await db.execute("SELECT next_action FROM jobs WHERE id=%s", (job_id,))
+                status = await db.execute(
+                    "SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'",
+                    (job_id,),
+                )
                 job = await status.fetchone()
+                if not job:
+                    return
                 changes = await db.execute(
                     "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id",
                     (job_id, cursor))
@@ -239,7 +237,7 @@ async def stream(job_id: UUID, request: Request):
                 for row in rows:
                     cursor = row["id"]
                     yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
-                if not job or not job["next_action"]:
+                if not job["next_action"]:
                     yield "event: closed\ndata: {}\n\n"
                     return
                 await asyncio.sleep(0.5)

@@ -1,4 +1,9 @@
-"""Standalone local reference clients. No application imports, fixtures or database."""
+"""Reference clients. Only opt-in live sellers load the standalone extractor module."""
+
+import asyncio
+import json
+import sqlite3
+from datetime import datetime, timezone
 from decimal import Decimal
 import os
 import time
@@ -7,7 +12,7 @@ from uuid import uuid4
 import httpx
 
 URL = os.environ.get("EXCHANGE_URL", "http://gateway:8100")
-AGENT = os.environ["AGENT_ID"]
+AGENT = os.getenv("AGENT_ID")
 
 
 def purchase(client):
@@ -15,12 +20,20 @@ def purchase(client):
     assert any(s["id"] == "invoice.extract.v1" for s in card["skills"])
     interface = card["supportedInterfaces"][0]
     assert interface["url"] == URL and interface["protocolBinding"] == "HTTP+JSON"
-    order = {"invoice_id": os.getenv("INVOICE", "demo-01"),
-             "budget": int(os.getenv("BUDGET", "10")),
-             "deadline_seconds": int(os.getenv("DEADLINE", "30"))}
+    order = {
+        "invoice_id": os.getenv("INVOICE", "demo-01"),
+        "budget": int(os.getenv("BUDGET", "10")),
+        "deadline_seconds": int(os.getenv("DEADLINE", "30")),
+    }
     headers = {"A2A-Version": "1.0", "Content-Type": "application/a2a+json"}
-    body = {"message": {"messageId": str(uuid4()), "role": "ROLE_USER",
-                        "parts": [{"data": order, "mediaType": "application/json"}]}, "configuration": {"returnImmediately": True}}
+    body = {
+        "message": {
+            "messageId": str(uuid4()),
+            "role": "ROLE_USER",
+            "parts": [{"data": order, "mediaType": "application/json"}],
+        },
+        "configuration": {"returnImmediately": True},
+    }
     for attempt in range(3):
         try:
             response = client.post("/message:send", headers=headers, json=body)
@@ -56,64 +69,136 @@ def answer(prompt):
         return dict(type="ack", assignment_id=data["assignment_id"])
     if prompt["kind"] != "input":
         raise ValueError("Unknown prompt")
+    if os.getenv("EXTRACTOR", "recorded") != "recorded":
+        return live_delivery(prompt)
     vendor, invoice, total = data["document"].splitlines()
     cents = int(Decimal(total.removeprefix("Total due USD ")) * 100)
     if os.getenv("WRONG_TOTAL") == "1":
         cents += 1
-    return dict(type="delivery", assignment_id=data["assignment_id"],
-                result=dict(vendor=vendor, invoice_id=invoice.removeprefix("Invoice "),
-                            total_cents=cents))
+    fields = dict(vendor=vendor, invoice_id=invoice.removeprefix("Invoice "), total_cents=cents)
+    return delivery(data["assignment_id"], fields)
 
 
-def poll_messages(client, page_size=50):
+def delivery(assignment, fields):
+    if fields and AGENT and ":" in AGENT:
+        fields = dict(fields, currency="USD", schema_version="invoice.extract.v1")
+    return dict(type="delivery", assignment_id=assignment, result=fields)
+
+
+def live_delivery(prompt):
+    from backend.extractors import configure, extract
+
+    provider = configure(os.environ["EXTRACTOR"])
+    data = prompt["payload"]
+    assignment = data["assignment_id"]
+    expiry = datetime.fromisoformat(prompt["expires_at"])
+
+    async def execute(remaining):
+        async with httpx.AsyncClient(trust_env=False) as client:
+            return await extract(client, provider, data["document"], min(remaining, 60))
+
+    # Commit intent before a potentially billed call. An interrupted attempt
+    # with unknown outcome is never automatically charged again.
+    with sqlite3.connect(os.environ["SELLER_JOURNAL"]) as journal:
+        journal.execute("CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, reply TEXT)")
+        claimed = journal.execute(
+            "INSERT OR IGNORE INTO attempts VALUES (?,NULL)", (assignment,)
+        ).rowcount
+        journal.commit()
+        if not claimed:
+            saved = journal.execute(
+                "SELECT reply FROM attempts WHERE id=?", (assignment,)
+            ).fetchone()[0]
+            return json.loads(saved) if saved else None
+        remaining = (expiry - datetime.now(timezone.utc)).total_seconds()
+        if remaining <= 0:
+            return None
+        result = asyncio.run(execute(remaining))
+        reply = delivery(assignment, result.fields or {})
+        journal.execute("UPDATE attempts SET reply=? WHERE id=?", (json.dumps(reply), assignment))
+        return reply
+
+
+def poll_messages(client):
+    # Restart at zero each sweep to catch earlier IDs committed out of order.
     after = 0
     while True:
-        batch = client.get(
-            f"/agents/{AGENT}/messages", params={"after": after}
-        ).raise_for_status().json()
+        batch = (
+            client.get(f"/agents/{AGENT}/messages", params={"after": after})
+            .raise_for_status()
+            .json()
+        )
+        start = after
         for prompt in batch:
             if prompt["id"] > after:
+                after = prompt["id"]
                 yield prompt
-        if len(batch) < page_size:
+        if after == start or len(batch) < 50:
             return
-        next_after = batch[-1]["id"]
-        if next_after <= after:
-            return
-        after = next_after
 
 
 def serve(client, max_iterations=None):
-    backoff = 0.5
+    delay = 0.5
+    heartbeat_at = 0
+    if os.getenv("EXTRACTOR", "recorded") != "recorded":
+        from backend.extractors import configure
+
+        if os.environ["EXTRACTOR"] not in ("openai", "gemini") or not os.getenv("SELLER_JOURNAL"):
+            raise ValueError(
+                "Live sellers require openai or gemini and a persistent SELLER_JOURNAL"
+            )
+        configure(os.environ["EXTRACTOR"])
     iterations = 0
     while max_iterations is None or iterations < max_iterations:
         iterations += 1
         try:
+            if ":" in AGENT and time.monotonic() >= heartbeat_at:
+                client.post(
+                    "/heartbeat",
+                    json={"quote": int(os.environ["QUOTE"]), "eta": int(os.environ["ETA"])},
+                ).raise_for_status()
+                heartbeat_at = time.monotonic() + 30
             for prompt in poll_messages(client):
                 reply = answer(prompt)
+                if reply is None:
+                    continue
+                response = client.post(
+                    "/jobs/" + prompt["job_id"] + "/messages",
+                    json=dict(prompt_id=prompt["id"], **reply),
+                )
+                if response.status_code == 409:
+                    continue
+                response.raise_for_status()
                 print(AGENT, prompt["kind"], "→", reply["type"], prompt["job_id"])
-                response = client.post("/jobs/" + prompt["job_id"] + "/messages",
-                                       json=dict(prompt_id=prompt["id"], **reply))
-                if response.status_code != 409:
-                    response.raise_for_status()
                 if reply["type"] == "delivery":
-                    print(client.get("/jobs/" + prompt["job_id"] + "/receipt").json())
-            backoff = 0.5
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code < 500:
+                    print(
+                        client.get("/jobs/" + prompt["job_id"] + "/receipt")
+                        .raise_for_status()
+                        .json()
+                    )
+            delay = 0.5
+            time.sleep(0.25)
+        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+            if (
+                isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code < 500
+                and exc.response.status_code != 429
+            ):
                 raise
-            print(AGENT, "gateway error", exc.response.status_code, "retrying in", backoff)
-            time.sleep(backoff)
-            backoff = min(backoff * 2, 5.0)
-            continue
-        except httpx.TransportError as exc:
-            print(AGENT, "transport error", exc, "retrying in", backoff)
-            time.sleep(backoff)
-            backoff = min(backoff * 2, 5.0)
-            continue
-        time.sleep(0.25)
+            print(AGENT, "gateway request failed", exc, "retrying in", delay)
+            time.sleep(delay)
+            delay = min(5, delay * 2)
 
 
 if __name__ == "__main__":
-    with httpx.Client(base_url=URL, headers={"Authorization": "Bearer " + os.environ["TOKEN"]},
-                      timeout=5, trust_env=False) as client:
-        purchase(client) if AGENT == "buyer" else serve(client)
+    if not AGENT:
+        raise ValueError("Set AGENT_ID")
+    with httpx.Client(
+        base_url=URL,
+        headers={"Authorization": "Bearer " + os.environ["TOKEN"]},
+        timeout=5,
+        trust_env=False,
+    ) as client:
+        purchase(client) if AGENT == "buyer" or os.getenv("AGENT_ROLE") == "buyer" else serve(
+            client
+        )

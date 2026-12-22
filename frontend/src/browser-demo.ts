@@ -131,7 +131,7 @@ function advance(now: number) {
     else settle(due, at);
   }
 }
-export function simulate(path: string, body?: object) {
+export function simulate(path: string, body?: object, quoteDelay = 1000) {
   const now = Date.now();
   advance(now);
   if (path === "invoices")
@@ -140,6 +140,15 @@ export function simulate(path: string, body?: object) {
       document,
     }));
   if (path === "snapshot") return structuredClone(state);
+  if (path === "cancel") {
+    const job = state.jobs.find((j) => j.id === (body as { id: string }).id);
+    if (!job || job.state !== "OPEN") throw Error("409");
+    job.state = "CANCELED";
+    job.next_action = "";
+    job.reason = "Canceled before reservation";
+    event(job, now, job.reason);
+    return job;
+  }
   if (path !== "jobs" || !body) throw Error("Unsupported demo action");
   const order = body as Request;
   const earlier = requests.get(order.request_id);
@@ -160,7 +169,7 @@ export function simulate(path: string, body?: object) {
     state: "OPEN",
     created_at: new Date(now).toISOString(),
     next_action: new Date(
-      now + (order.deadline_seconds > 10 ? 1000 : 0),
+      now + (order.deadline_seconds > 10 ? quoteDelay : 0),
     ).toISOString(),
     seller: "",
     price: 0,

@@ -3,7 +3,8 @@ WORKDIR /ui
 COPY package*.json .
 RUN npm ci
 COPY . .
-RUN npm run build
+ARG MODE=production
+RUN npm run build -- --mode "$MODE"
 FROM nginx:alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /ui/dist /usr/share/nginx/html

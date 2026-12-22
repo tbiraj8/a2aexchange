@@ -1,0 +1,170 @@
+"""Evaluate previously collected provider attempts locally. Never send labels."""
+
+import argparse
+import json
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from backend.policies import ranked, verify
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+
+class Label(Strict):
+    vendor: str = Field(min_length=1)
+    invoice_id: str = Field(min_length=1)
+    total_cents: int = Field(ge=0)
+
+
+class Attempt(Strict):
+    quote: int = Field(ge=2)
+    eta: int = Field(gt=0)
+    elapsed_ms: int | None = Field(ge=0)
+    outcome: Literal["delivered", "missing", "abstained", "error"]
+    result: dict | None
+    released: bool
+    cost_micros: int = Field(ge=0)
+    review_seconds: int = Field(ge=0)
+
+
+class Case(Strict):
+    layout: str = Field(min_length=1)
+    budget: int = Field(gt=0)
+    deadline_seconds: int = Field(gt=0)
+    attempts: dict[str, Attempt] = Field(min_length=2, max_length=3)
+
+
+class Study(Strict):
+    approved_held_out: bool
+    primary: Literal["cost", "review"]
+    cases: dict[str, Case] = Field(min_length=1)
+
+
+def evaluate(study, labels):
+    if set(labels) != set(study.cases):
+        raise ValueError("One independent label is required per case")
+    names = sorted(next(iter(study.cases.values())).attempts)
+    groups = {name: [] for name in names}
+    routed = []
+    for key, case in study.cases.items():
+        if sorted(case.attempts) != names:
+            raise ValueError("Include all providers, including explicit missing attempts")
+        offers = [
+            dict(id=name, quote=a.quote, eta=a.eta, expired=False)
+            for name, a in case.attempts.items()
+        ]
+        eligible = ranked(offers, case.budget, case.deadline_seconds)
+        chosen = eligible[0]["id"] if eligible else None
+        for name, attempt in case.attempts.items():
+            if attempt.eta > case.deadline_seconds or attempt.quote > case.budget:
+                if (
+                    attempt.released
+                    or attempt.cost_micros
+                    or attempt.review_seconds
+                    or attempt.outcome != "missing"
+                ):
+                    raise ValueError("Excluded offers must have no attempt or spend")
+                continue
+            if attempt.outcome == "delivered" and (
+                attempt.elapsed_ms is None or attempt.result is None
+            ):
+                raise ValueError("A delivery requires timing and result")
+            timely = (
+                attempt.outcome == "delivered" and attempt.elapsed_ms < case.deadline_seconds * 1000
+            )
+            success = timely and all(
+                c["ok"] for c in verify(labels[key].model_dump(), attempt.result)
+            )
+            row = dict(
+                success=success,
+                timely=timely,
+                cost=attempt.cost_micros,
+                review=attempt.review_seconds,
+                wrong=attempt.released and not success,
+                refund=success and not attempt.released,
+                missing=attempt.outcome == "missing",
+                abstained=attempt.outcome == "abstained",
+                error=attempt.outcome == "error",
+                late=attempt.outcome == "delivered" and not timely,
+            )
+            groups[name].append(row)
+            if name == chosen:
+                routed.append(row)
+
+    def metrics(rows):
+        totals = {
+            k: sum(r[k] for r in rows)
+            for k in (
+                "success",
+                "timely",
+                "wrong",
+                "refund",
+                "missing",
+                "abstained",
+                "error",
+                "late",
+                "cost",
+                "review",
+            )
+        }
+        count = len(study.cases)
+        return dict(
+            **totals,
+            submitted=count,
+            unmatched=count - len(rows),
+            cost_per_success=totals["cost"] / totals["success"] if totals["success"] else None,
+            review_per_job=totals["review"] / count,
+        )
+
+    direct = [metrics(groups[name]) for name in names]
+    route = metrics(routed)
+    metric = "cost_per_success" if study.primary == "cost" else "review_per_job"
+    base = min(
+        (r for r in direct if r["success"]),
+        key=lambda r: (r[metric], -r["success"], -r["timely"]),
+        default=None,
+    )
+    layouts = len({case.layout for case in study.cases.values()})
+    enough = study.approved_held_out and len(study.cases) >= 100 and layouts >= 5
+    improvement = None
+    if base and base[metric] and route["success"]:
+        improvement = round(100 * (1 - route[metric] / base[metric]), 4)
+    passed = bool(
+        enough
+        and improvement is not None
+        and route[metric] * 10 <= base[metric] * 9
+        and route["success"] >= base["success"]
+        and route["timely"] >= base["timely"]
+        and route["wrong"] == 0
+    )
+    return dict(
+        primary=study.primary,
+        layouts=layouts,
+        sufficient_data=enough,
+        direct=direct,
+        baseline_index=direct.index(base) if base else None,
+        routed=route,
+        improvement_percent=improvement,
+        passed=passed,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("study", type=Path)
+    parser.add_argument("labels", type=Path)
+    args = parser.parse_args()
+    try:
+        study = Study.model_validate_json(args.study.read_bytes())
+        labels = {
+            k: Label.model_validate(v) for k, v in json.loads(args.labels.read_bytes()).items()
+        }
+        report = evaluate(study, labels)
+    except (ValidationError, ValueError, AttributeError, OSError):
+        parser.error("Invalid study, offers or label set. Check the offline evaluation format.")
+    print(json.dumps(report, indent=2))
+    raise SystemExit(0 if report["passed"] else 1)

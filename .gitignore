@@ -13,3 +13,4 @@ dist-hosted/
 *.pfx
 .aws/
 infra/*.local.*
+*.sqlite*

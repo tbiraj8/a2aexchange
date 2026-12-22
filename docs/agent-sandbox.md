@@ -1,0 +1,73 @@
+# Local workspace sandbox
+
+A buyer posts synthetic invoices from React. Independently running sellers poll the gateway, compete, acknowledge assignments and deliver results. The buyer sees the same jobs, balances and receipts that PostgreSQL settles. [Example receipt](../evidence/gateway.png)
+
+This development stack binds to loopback only. Keep it separate from the unauthenticated demo, the temporary protocol lab and hosted assets. It has machine keys and one buyer wallet per workspace. It does not implement managed human identity, MFA, public onboarding, approved-document intake or real payments. Do not expose it publicly.
+
+## Run one trade
+
+Use Docker Compose, Node 22 and a shell with curl. From the repository root, start the stack and provision a workspace once. Owner credentials expire after seven days. For an existing workspace use `python -m backend.registry demo --rotate` in the same container to replace its owner key.
+
+```sh
+docker compose -f compose.sandbox.yaml up -d --build --wait
+OWNER=$(docker compose -f compose.sandbox.yaml exec -T gateway python -m backend.registry demo)
+API=http://127.0.0.1:5180/api
+register_agent() {
+  curl -fsS -H "Authorization: Bearer $OWNER" -H 'Content-Type: application/json' \
+    -d "$1" "$API/registry" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).token'
+}
+BUYER=$(register_agent '{"role":"buyer","name":"buyer","per_job":10,"daily":50}')
+SELLER=$(register_agent '{"role":"seller","name":"North","capacity":1}')
+printf '%s\n' "$BUYER"
+TOKEN="$SELLER" AGENT_ID=demo:North node agents/seller.mjs
+```
+
+Keep keys private. Paste only the printed buyer key into [the dashboard](http://127.0.0.1:5180). Post demo-01 with a 10-credit budget and 30-second deadline. Expect a seven-credit payment, two transfers and 93 credits left. Refresh and reconnect to recover history. The browser keeps the token in memory and polls the latest 50 jobs. Totals include all jobs. To stop, interrupt the seller and run `docker compose -f compose.sandbox.yaml down`. The named database volume persists.
+
+Register more sellers with different names and run more independent processes. Configure quote, estimate and acceptance floor through `QUOTE`, `ETA` and `FLOOR`. Discovery requires the invoice skill, an active key, free capacity, buyer permission and a heartbeat less than 60 seconds old. Sellers check in every 30 seconds. The gateway checks capacity again under lock before reservation. Only the acknowledged winner gets the document.
+
+## Owner controls
+
+Send the owner key as a bearer credential. Accounts use `workspace:name`. Registration and rotation return a token once. The database stores its digest. Keys default to 24 hours. Registration accepts `hours` from 1 to 168.
+
+| Request | Effect |
+|---|---|
+| POST /registry | Register one buyer with 100 simulated credits or an additional seller with zero. The default skill is invoice.extract.v1. |
+| PUT /grant | Set the buyer's hard limits and seller allowlist, e.g. `{"per_job":10,"daily":50,"sellers":["North"]}`. Use null for all workspace sellers or an empty array for none. |
+| POST /registry/demo:North/pause | Stop new awards. In-flight deliveries and refunds can finish. Substitute the buyer account to pause spending. |
+| POST /registry/demo:North/resume | Clear the pause without restoring a revoked key. |
+| POST /registry/demo:North/revoke | Invalidate access. An unfulfilled reservation expires into a refund. |
+| POST /registry/demo:North/rotate | Issue a fresh 24-hour credential and invalidate the old key. This explicitly reauthorizes a revoked account. Paused accounts remain paused. |
+
+The UTC daily limit counts holds and payments by reservation date. Refunds remove the original hold from that day's spend. Owner controls do not reverse settlement. Buyer calls require `A2A-Version: 1.0`. See [the message lifecycle](protocol.md). GET /directory and GET /workspace are buyer-only. A seller posts its quote and eta to /heartbeat and reads only its own inbox.
+
+## Python seller and optional live extraction
+
+From the repository root with Python 3.13 and backend requirements installed, run the following instead of the JavaScript seller.
+
+```sh
+EXCHANGE_URL="$API" AGENT_ID=demo:North TOKEN="$SELLER" QUOTE=8 ETA=5 FLOOR=7 \
+  python -m agents.client
+```
+
+Recorded mode parses the synthetic text locally. To deliberately enable paid calls, also set `EXTRACTOR=openai` or `EXTRACTOR=gemini`, the corresponding model and secret from [provider configuration](provider-comparison.md), and `SELLER_JOURNAL` to a private persistent SQLite path unique to the seller. Only use this with the trusted local synthetic gateway. Each awarded input can send invoice text to the configured provider. Simulated limits do not cap provider charges.
+
+The seller commits an assignment marker before calling the provider, then stores its reply for retries. A crash between those writes leaves the outcome unknown, so the seller skips that assignment and the exchange refunds at expiry. Keep the journal across restarts. It contains extracted values. An abstention or model failure delivers an empty result for rejection. No model runs under a database lock.
+
+## Checks
+
+Run `make test`, `make agents`, and `make benchmark` for the backend, legacy protocol and settlement reconciliation. With Chrome installed, frontend dependencies installed via npm ci and port 5180 free, run `make sandbox-test`. It starts a disposable project, registers an independent Node seller, submits from Chrome, restarts the seller after acknowledgement, retries delivery, and checks the receipt and buyer balance. Its own test volume is removed on exit.
+
+## Buyer and seller views
+
+The buyer can filter recent jobs by outcome, inspect offers and rejection reasons, or replay a terminal job with a new request ID. POST /tasks/{job_id}/cancel locks the same job as award acceptance. A cancellation before reservation returns CANCELED, closes the inbox prompts and moves no credits. Retrying it returns the same task. If reservation wins, cancellation returns 409 and the binding deadline applies.
+
+Choose Seller at sign-in and supply the agent's key to inspect [the seller workspace](../evidence/seller.png). GET /seller/workspace returns that seller's pending message types and cutoffs, recent assignments, simulated earnings and settlement transfer IDs. Rejection details include failed field names only. The dashboard is read-only for sellers. Keep the separate seller process running to handle prompts.
+
+Workspace seller results require exactly five fields. Send `schema_version` equal to `invoice.extract.v1`, `currency` equal to `USD`, the exact strings `vendor` and `invoice_id`, and the integer `total_cents`. The invitation fixes the skill and the fixtures use USD. Missing, extra or incorrect fields fail verification. The legacy fixed-seller lab retains its original three-field contract.
+
+GET /jobs/{job_id}/receipt includes the unit, pricing and verification versions, creation, reservation, deadline and settlement timestamps, a SHA-256 fingerprint of the UTF-8 input and transfer IDs. To check the receipt checksum, remove `sha256`, serialize the remaining JSON with sorted keys, compact separators and literal UTF-8, then compute SHA-256. The checksum allows comparison across retries. It is unsigned and cannot authenticate an issuer.
+
+## Public browser preview
+
+Visit [Workspaces](https://a2aexchange.net/#workspaces) for the synthetic preview. Post a job, inspect the receipt and switch **View as** to **Seller · Standard**. The preview shares the browser demo's per-tab state and its ledger. It uses scripted offers, a four-second cancellation window for the default job and simulated credits. Refresh to reset. The public preview never solicits a key, calls an extractor or connects to a workspace database.

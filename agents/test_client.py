@@ -52,7 +52,7 @@ class ClientResilienceTests(unittest.TestCase):
             return httpx.Response(200, json=[{"id": 1} for _ in range(50)])
 
         with httpx.Client(base_url="http://gateway", transport=httpx.MockTransport(stuck_handler)) as http:
-            self.assertEqual(len(list(mod.poll_messages(http))), 50)
+            self.assertEqual(list(mod.poll_messages(http)), [{"id": 1}])
 
     def test_serve_retries_5xx_and_raises_4xx(self):
         mod = _load_client()

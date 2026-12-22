@@ -1,0 +1,95 @@
+// Independently implemented seller using Node's built-in HTTP client.
+import { setTimeout as wait } from "node:timers/promises";
+const {
+  TOKEN,
+  AGENT_ID,
+  EXCHANGE_URL = "http://127.0.0.1:5180/api",
+} = process.env;
+if (!TOKEN || !AGENT_ID) throw Error("Set TOKEN and AGENT_ID");
+const quote = Number(process.env.QUOTE ?? 8),
+  eta = Number(process.env.ETA ?? 5),
+  floor = Number(process.env.FLOOR ?? 7);
+async function call(path, body) {
+  const r = await fetch(EXCHANGE_URL + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: "Bearer " + TOKEN,
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(5000),
+    redirect: "error",
+  });
+  if (r.status === 409) return null;
+  if (!r.ok) throw Error("HTTP " + r.status);
+  return r.json();
+}
+function respond({ kind, payload }) {
+  const assignment_id = payload.assignment_id;
+  if (kind === "quote.request") return { type: "offer", credits: quote, eta };
+  if (kind === "counter")
+    return { type: "decision", accept: payload.credits >= floor };
+  if (kind === "award") return { type: "ack", assignment_id };
+  if (kind !== "input") throw Error("Unsupported message");
+  const match = /^(.+)\nInvoice (.+)\nTotal due USD (\d+)\.(\d{2})$/.exec(
+    payload.document,
+  );
+  return {
+    type: "delivery",
+    assignment_id,
+    result: match
+      ? {
+          currency: "USD",
+          schema_version: "invoice.extract.v1",
+          vendor: match[1],
+          invoice_id: match[2],
+          total_cents: Number(match[3] + match[4]),
+        }
+      : {},
+  };
+}
+let heartbeat = 0,
+  delay = 250;
+while (true) {
+  try {
+    if (Date.now() >= heartbeat) {
+      await call("/heartbeat", { quote, eta });
+      heartbeat = Date.now() + 30000;
+    }
+    let after = 0;
+    while (true) {
+      const page = await call(
+        "/agents/" + AGENT_ID + "/messages?after=" + after,
+      );
+      const start = after;
+      for (const p of page) {
+        if (p.id <= after) continue;
+        after = p.id;
+        const reply = { prompt_id: p.id, ...respond(p) };
+        const path = "/jobs/" + p.job_id;
+        const ack = await call(path + "/messages", reply);
+        if (ack && reply.type === "ack" && process.env.EXIT_AFTER_ACK === "1")
+          process.exit(0);
+        if (ack && reply.type === "delivery") {
+          const first = await call(path + "/receipt");
+          if (process.env.CHECK_REPLAY === "1") {
+            await call(path + "/messages", reply);
+            const again = await call(path + "/receipt");
+            if (
+              JSON.stringify(first) !== JSON.stringify(again) ||
+              again.transfers.length !== 2
+            )
+              throw Error("Replay failed");
+          }
+          console.log(first.id, first.state, first.transfers.length);
+        }
+      }
+      if (page.length < 50 || start === after) break;
+    }
+    delay = 250;
+  } catch (e) {
+    console.error(e.message);
+    delay = Math.min(delay * 2, 5000);
+  }
+  await wait(delay);
+}

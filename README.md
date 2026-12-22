@@ -10,7 +10,7 @@ Imagine an accounts payable team with an invoice from Maple Wire. It needs the v
 
 A2A Exchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
 
-[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [Read the product plan](PLAN.md)
+[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md)
 
 ![A seven-credit offer accepted by Standard while the buyer retains 93 available credits](evidence/marketplace.png)
 
@@ -103,6 +103,14 @@ curl -s http://127.0.0.1:8000/jobs \
 Use the returned ID with `GET /jobs/{id}`. Retry with the same request UUID
 and inputs to retrieve the original job. Changing the inputs under that UUID
 returns HTTP 409. Scenarios are `correct`, `wrong_total` and `expired`.
+
+## Run a workspace trade
+
+The [local workspace sandbox](docs/agent-sandbox.md) connects a React buyer to the PostgreSQL gateway and independent Python or JavaScript sellers. Register agents, set a spending grant, post a synthetic job and inspect the [settled receipt](evidence/gateway.png). The hosted demo stays separate.
+
+## Test invoice extractors
+
+Run `make compare > /tmp/comparison.json` to compare the recorded provider slots and routing with networking disabled. See [offline provider comparison](docs/provider-comparison.md) for opt-in OpenAI and Gemini calls, cost estimates and report fields. The comparison does not write to the settlement ledger.
 
 ## Verification
 

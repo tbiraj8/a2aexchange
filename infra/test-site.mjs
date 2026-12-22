@@ -91,9 +91,42 @@ try {
   assert.equal(await page.locator(".cash strong").innerText(), "93 cr");
   await page.reload();
   await page.getByText("100 cr").first().waitFor({ timeout: 3000 });
+  await page.getByRole("button", { name: "Workspaces" }).click();
+  await page.getByRole("button", { name: "Post job" }).click();
+  await page.getByRole("button", { name: "Cancel job" }).click();
+  await page
+    .getByText("CANCELED", { exact: true })
+    .first()
+    .waitFor({ timeout: 3000 });
+  await page.getByRole("button", { name: /Replay as new job/ }).click();
+  await page.clock.fastForward(5000);
+  await page
+    .getByText("RESERVED", { exact: true })
+    .first()
+    .waitFor({ timeout: 3000 });
+  await page.clock.fastForward(24000);
+  await page.getByText(/Maple Wire/).waitFor({ timeout: 3000 });
+  assert.match(await page.locator(".cash").innerText(), /93 cr.*0 cr/s);
+  if (process.env.PREVIEW_SCREENSHOT)
+    await page.screenshot({
+      path: "evidence/browser-workspaces.png",
+      fullPage: true,
+    });
+  await page.getByLabel("View as").selectOption("S02");
+  await page.getByText("All fields verified").waitFor({ timeout: 3000 });
+  assert.equal(await page.locator(".cash strong").innerText(), "7 cr");
+  assert.equal(await page.locator("input[type=password]").count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.getByRole("button", { name: "Ledger" }).click();
+  assert.equal(await page.locator(".list button").count(), 2);
   assert.deepEqual(errors, []);
   console.log(
-    "Hosted browser demo passed payment, refund, expiry, no match, ledger and reset",
+    "Hosted browser demo passed payment, refund, expiry, no match, ledger, reset, buyer cancellation, replay and seller earnings",
   );
 } finally {
   await browser.close();
