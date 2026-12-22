@@ -1,0 +1,36 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Disposable Lightsail invoice sandbox. Use launch.py to arm deletion. No public API.
+Parameters:
+  Operator:
+    Type: String
+    AllowedPattern: '([0-9]{1,3}\.){3}[0-9]{1,3}/32'
+  KeyName:
+    Type: String
+    MinLength: 1
+Resources:
+  Host:
+    Type: AWS::Lightsail::Instance
+    Properties:
+      InstanceName: !Ref AWS::StackName
+      BundleId: small_3_0
+      BlueprintId: ubuntu_24_04
+      KeyPairName: !Ref KeyName
+      Networking:
+        Ports:
+          - Protocol: tcp
+            FromPort: 22
+            ToPort: 22
+            Cidrs: [!Ref Operator]
+            Ipv6Cidrs: []
+      UserData: |
+        #!/bin/bash
+        set -eu
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get install -y docker.io docker-compose-v2
+        systemctl enable --now docker
+Outputs:
+  Address:
+    Value: !GetAtt Host.PublicIpAddress
+  HostArn:
+    Value: !GetAtt Host.InstanceArn

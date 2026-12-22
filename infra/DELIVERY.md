@@ -29,7 +29,7 @@ runs every component check and produces the hosted build used by deployment.
 
 | Changed input | Automatic deployment |
 | --- | --- |
-| Frontend project or synthetic invoice documents | Build and test the hosted UI, upload the verified assets and index to the existing site bucket, invalidate two CloudFront paths and compare live HTML |
+| Frontend project or synthetic invoice documents | Build and test the hosted UI, upload the verified assets, demo and index to the existing site bucket, invalidate /, /index.html and /demo and compare live HTML |
 | Backend, agents, fixtures or Compose packaging | Publish a private ZIP and update the IAM-only Lambda simulation in `a2aexchange-backend` |
 | `infra/site.yaml` | Reconcile the published site stack, preserving the zone and routing parameters |
 | `infra/backend.yaml` | Reconcile the runtime using the previously deployed ZIP unless code also changed |
@@ -44,6 +44,10 @@ Releases serialize, and a superseded revision cannot start deploying. Changes
 that remove or replace resources or affect unapproved logical IDs stop for
 review. DNS, certificate and bucket policy edits require the owner process in
 [the hosting guide](README.md).
+
+## Publishing the two pages
+
+The release uploads demo.html as the extensionless S3 object `demo` with HTML content type before publishing index.html. CloudFront serves /demo directly. Repeat the owner bootstrap below for the delivery role's new object permission before releasing this change. Check both URLs after deployment.
 
 ## One-time owner bootstrap
 

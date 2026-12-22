@@ -9,7 +9,7 @@ dist=frontend/dist-hosted
 
 check() {
     (cd frontend && npm run build:hosted)
-    cfn-lint -r us-east-1 -t infra/site.yaml
+    cfn-lint -r us-east-1 -t infra/site.yaml infra/lab/*.yaml
     python3 infra/check.py
     if command -v cfn-guard >/dev/null; then
         cfn-guard validate -r infra/site.guard -d infra/site.yaml
@@ -44,7 +44,8 @@ verify() {
     origin=$(output DistributionDomain)
     case "$origin" in *.cloudfront.net) ;; *) exit 1 ;; esac
     curl -fsS --max-time 30 "https://$origin/" | cmp - "$dist/index.html"
-    echo "Distribution index matches local build"
+    curl -fsS --max-time 30 "https://$origin/demo" | cmp - "$dist/demo.html"
+    echo "Distribution homepage and demo match local build"
 }
 
 plan() {
@@ -73,6 +74,8 @@ case "${1:-check}" in
         # Upload build artifacts only. Keep old asset URLs valid for cached HTML.
         aws s3 cp "$dist/assets/" "s3://$bucket/assets/" --recursive --no-follow-symlinks \
             --cache-control 'public,max-age=31536000,immutable' --only-show-errors
+        aws s3 cp "$dist/demo.html" "s3://$bucket/demo" --content-type text/html \
+            --cache-control 'public,max-age=60' --only-show-errors
         aws s3 cp "$dist/index.html" "s3://$bucket/index.html" --content-type text/html \
             --cache-control 'public,max-age=60' --only-show-errors ;;
     publish)

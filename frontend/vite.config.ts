@@ -2,19 +2,39 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   envDir: false,
+  build:
+    mode === "hosted"
+      ? { rollupOptions: { input: ["index.html", "demo.html"] } }
+      : {},
   plugins:
-    mode === "gateway"
+    mode === "hosted"
       ? [
           {
-            name: "gateway-entry",
+            name: "project-home",
             transformIndexHtml: {
               order: "pre",
-              handler: (html: string) =>
-                html.replace("/src/main.tsx", "/src/Gateway.tsx"),
+              handler: (html, ctx) =>
+                ctx.path === "/index.html"
+                  ? readFileSync(
+                      new URL("./home.html", import.meta.url),
+                      "utf8",
+                    )
+                  : html,
             },
           },
         ]
-      : [],
+      : mode === "gateway"
+        ? [
+            {
+              name: "gateway-entry",
+              transformIndexHtml: {
+                order: "pre",
+                handler: (html: string) =>
+                  html.replace("/src/main.tsx", "/src/Gateway.tsx"),
+              },
+            },
+          ]
+        : [],
   publicDir: false,
   define: {
     __DEMO_DOCS__:

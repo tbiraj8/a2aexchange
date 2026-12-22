@@ -37,7 +37,9 @@ Name Pytest files `test_*.py` and tests after observable outcomes, such as `test
 
 ## Commits and Pull Requests
 
-Branch from `main` using `feature/`, `fix/`, `docs/`, or `chore/`. Push only to your branch and open a PR targeting `main`. Never bypass checks or push directly to `main`. Leave manual approval and merging to the repository owner.
+Keep related work on one existing working branch across the session. Stage only the requested changes and leave commits to the owner. Do not commit or push. Ask for explicit permission before creating any branch or opening any pull request.
+
+If authorized to create a branch, branch from `main` using `feature/`, `fix/`, `docs/`, or `chore/`. If authorized to open a PR, target `main`. Never bypass checks or push directly to `main`. Leave manual approval and merging to the repository owner.
 
 Use short, imperative subjects such as `Reject expired offers before reservation`. Describe the behavior change, link relevant issues, and list tests run. Include screenshots for dashboard changes and reconciliation results for settlement changes.
 

@@ -51,7 +51,7 @@ For example, a buyer starts with 100 credits. Standard quotes 8, accepts a count
 
 | Surface | Scope |
 | --- | --- |
-| [Public Workspaces preview](https://a2aexchange.net/#workspaces) | Scripted sellers, simulated balances, and buyer and seller views. Activity stays in the browser tab and clears on reload. |
+| [Public Workspaces preview](https://a2aexchange.net/demo#workspaces) | Scripted sellers, simulated balances, and buyer and seller views. Activity stays in the browser tab and clears on reload. |
 | Local protocol lab on `main` | Separate buyer and seller processes trade synthetic invoices through the gateway. Credentials and sellers are provisioned by the launcher. Run `make agents`. |
 | Local workspace prototype in [PR #23](https://github.com/tbiraj8/a2aexchange/pull/23) | Adds dynamic registration and discovery, workspace scope, spending grants, cancellation, and buyer and seller views connected to the gateway. Recorded extraction is the default. OpenAI and Gemini adapters are opt-in and were tested with mocked API responses. |
 | Comparison dashboard in [PR #22](https://github.com/tbiraj8/a2aexchange/pull/22) | Compares direct providers with routed jobs using synthetic data. The dashboard complements the offline evaluation tools in PR #23. |
