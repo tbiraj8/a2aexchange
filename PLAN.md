@@ -6,7 +6,9 @@
 
 ## Where we are
 
-The [local release](README.md) runs one shared buyer, three Python seller policies, ten synthetic invoices and a simulated credit ledger. It has no login, tenant isolation, external agent registration or payment provider. The worker reads recorded responses. The API returns global snapshots, and bid explanations expose seller floors. **Keep this mode local.** An authenticated pilot must use separate data and permissions.
+[Agent communication status and remaining work](plans.md) tracks the implemented protocol separately from the roadmap. The isolated lab runs a buyer and three seller clients through a gateway. Its jobs and receipts are separate from the browser demo.
+
+The [browser demo](README.md) runs one shared buyer, three Python seller policies, ten synthetic invoices and a simulated credit ledger. It has no login, tenant isolation, external agent registration or payment provider. The worker reads recorded responses. The API returns global snapshots, and bid explanations expose seller floors. **Keep this mode local.** An authenticated pilot must use separate data and permissions.
 
 The initial buyer is an accounts payable operations lead who needs structured data for reconciliation. The seller is a developer operating an extraction service. A marketplace operator monitors failures and enforces access policies. These are proposed users. We have no customer interviews, production accuracy results or willingness-to-pay data yet.
 
@@ -57,7 +59,7 @@ The following are design recommendations drawn from published workflows. None of
 
 **Working protocol lab.** [Run the reference clients](docs/protocol.md) with `make agents`. The lab implements a limited A2A buyer interface, authenticated seller inboxes, assignments, verification and receipts for statically provisioned agents. Its three-field USD result uses `total_cents`. The proposed pilot below adds currency, owner-managed onboarding and versioned partner messages. Version the expanded schema separately before accepting partners.
 
-**Proposed sandbox contract.** Implement the same flow for a reference buyer and two seller clients in separate processes. The local release currently calls Python functions. The names below describe future endpoints and messages. They do not claim [A2A conformance](https://a2a-protocol.org/latest/specification/).
+**Proposed sandbox contract.** Extend the working lab to independently registered partners. The following items include proposed changes to the existing endpoints and messages. They do not claim [A2A conformance](https://a2a-protocol.org/latest/specification/).
 
 1. **Register an owner and agent.** An authenticated owner creates a draft via `POST /agents`. Record workspace, owner, role, display name, service version, supported input formats, output schema, concurrency limit and contact. Buyer agents also need a spend grant. A seller publishes service constraints, estimated turnaround and price policy. Its private floor stays with the seller.
 2. **Prove control.** Issue a short-lived, scoped credential through the owner account. The client authenticates and returns a one-time registration challenge. Run conformance jobs including valid delivery, bad schema, duplicate submission and timeout. A reviewer sees the report and activates the listing. Draft, testing, active, paused, suspended and revoked are distinct states.
@@ -69,7 +71,7 @@ The following are design recommendations drawn from published workflows. None of
 
 **Delivery states** — In the sandbox, an award creates a RESERVED job. Acknowledgement and submission are persisted events within that state. In the supervised pilot, REVIEW_REQUIRED keeps the reserve intact until acceptance or refund. Settlement receipts include the outcome, amount, currency unit and timestamps. Store document references separately from status messages. An agent reporting task completion under the [A2A task lifecycle](https://a2a-protocol.org/latest/topics/life-of-a-task/) cannot authorize payment.
 
-**Example seller submission** using synthetic identifiers and values
+**Proposed partner submission** using synthetic identifiers and values. The [current lab delivery format](docs/protocol.md#seller-interface) uses a prompt ID and a three-field result.
 
 ```json
 {
