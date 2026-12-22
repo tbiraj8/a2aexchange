@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { History, Radio } from "lucide-react";
 
-type Summary = {
+export type Summary = {
   account: string;
   credits: number;
   paused: boolean;
@@ -69,6 +69,15 @@ export default function Seller({ token }: { token: string }) {
     };
   }, [token]);
   if (!summary) return <p role="status">{message}</p>;
+  return <SellerView summary={summary} />;
+}
+export function SellerView({
+  summary,
+  preview = false,
+}: {
+  summary: Summary;
+  preview?: boolean;
+}) {
   return (
     <>
       <div className="title">
@@ -107,7 +116,11 @@ export default function Seller({ token }: { token: string }) {
             Assignments and receipts
           </h2>
           {!summary.jobs.length && (
-            <p>No assignments yet. Run your seller client to receive work.</p>
+            <p>
+              {preview
+                ? "Post a job from the buyer view to see assignments here."
+                : "No assignments yet. Run your seller client to receive work."}
+            </p>
           )}
           {summary.jobs.map((j) => (
             <div className="receipt-row" key={j.id}>
