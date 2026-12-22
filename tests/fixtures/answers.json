@@ -1,0 +1,52 @@
+{
+  "demo-01": {
+    "vendor": "Maple Wire",
+    "invoice_id": "INV-1001",
+    "total_cents": 1734
+  },
+  "demo-02": {
+    "vendor": "Cobalt Paper",
+    "invoice_id": "INV-1002",
+    "total_cents": 3463
+  },
+  "demo-03": {
+    "vendor": "Juniper Freight",
+    "invoice_id": "INV-1003",
+    "total_cents": 5192
+  },
+  "demo-04": {
+    "vendor": "Pinecone Tools",
+    "invoice_id": "INV-1004",
+    "total_cents": 6921
+  },
+  "demo-05": {
+    "vendor": "Lunar Glass",
+    "invoice_id": "INV-1005",
+    "total_cents": 8650
+  },
+  "demo-06": {
+    "vendor": "Orchid Mills",
+    "invoice_id": "INV-1006",
+    "total_cents": 10379
+  },
+  "demo-07": {
+    "vendor": "Coral Bearings",
+    "invoice_id": "INV-1007",
+    "total_cents": 12108
+  },
+  "demo-08": {
+    "vendor": "Amber Textiles",
+    "invoice_id": "INV-1008",
+    "total_cents": 13837
+  },
+  "demo-09": {
+    "vendor": "Elm Robotics",
+    "invoice_id": "INV-1009",
+    "total_cents": 15566
+  },
+  "demo-10": {
+    "vendor": "Silver Kiln",
+    "invoice_id": "INV-1010",
+    "total_cents": 17295
+  }
+}

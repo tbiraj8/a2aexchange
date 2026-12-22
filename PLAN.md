@@ -38,7 +38,7 @@ Only the seller knows its floor during negotiation. A demo explanation can revea
 
 ## Implementation
 
-Run Next.js, FastAPI, a Python worker and PostgreSQL with Docker Compose. Share one Python package for policies, verification and settlement. Start with recorded seller responses for ten synthetic invoices. Keep the answer key out of seller inputs. A LiteLLM adapter is optional after the release tests pass.
+Run React with TypeScript and Vite, FastAPI, a Python worker and PostgreSQL with Docker Compose. Share one Python package for policies, verification and settlement. Start with recorded seller responses for ten synthetic invoices. Keep the answer key out of seller inputs. A LiteLLM adapter is optional after the release tests pass.
 
 - **Dashboard** — Job form and invoice preview, live bid table with rejection reasons, accepted offer, field comparison, available and reserved balances, job history and ledger. Label scripted responses and simulated credits clearly.
 - **API** — POST /jobs with a client request ID for safe retries. GET /jobs, /jobs/{id}, /balances and /ledger?job_id=… for inspection. GET /jobs/{id}/events streams committed events using server-sent events. Resume from the last event ID. Fall back to polling the job snapshot if needed.

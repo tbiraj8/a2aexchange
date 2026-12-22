@@ -2,23 +2,23 @@
 
 ## Project Structure
 
-AgentExchange is in planning. Read [PLAN.md](PLAN.md) for the matching rules, settlement contract, and release criteria. Use this layout as implementation begins.
+AgentExchange currently supports job intake. Read [PLAN.md](PLAN.md) for the matching rules, settlement contract, and release criteria. Use this layout as implementation begins.
 
 - `backend/` — FastAPI routes, worker, shared Python policies, verification, and settlement.
 - `backend/migrations/` — PostgreSQL schema changes and constraints.
-- `frontend/` — Next.js dashboard, TypeScript components, and static assets in `public/`.
+- `frontend/` — React with TypeScript and Vite dashboard, components, and static assets in `public/`.
 - `tests/` — Pytest unit and integration suites. Keep synthetic invoices, recorded responses, and separate answer keys in `tests/fixtures/`. Never pass answer keys to sellers.
 
 ## Local Development
 
-The following commands are planned. The Compose configuration and Makefile have yet to be added.
+Run from the repository root with Docker Compose.
 
 | Command | Purpose |
 | --- | --- |
-| `docker compose up --build` | Build and start the dashboard, API, worker, and PostgreSQL. |
+| `docker compose up --build` | Build and start the API and PostgreSQL. |
 | `make test` | Run the automated test suite. |
 | `make reset` | Clear and reseed only the local demo database. |
-| `make benchmark` | Run 100 jobs with ten concurrent workers against a disposable database. |
+| `make benchmark` | Planned. Run 100 jobs with ten concurrent workers against a disposable database. |
 
 Use recorded responses by default so local runs require no paid API keys.
 
