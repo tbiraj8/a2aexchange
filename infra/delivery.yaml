@@ -6,7 +6,7 @@ Metadata:
 Parameters:
   Subject:
     Type: String
-    AllowedPattern: 'repo:tbiraj8@[0-9]+/a2aexchange@[0-9]+:ref:refs/heads/(main|feature/merge-approval)'
+    AllowedPattern: 'repo:tbiraj8@[0-9]+/a2aexchange@[0-9]+:environment:prod'
   SiteBucket:
     Type: String
     AllowedPattern: 'a2aexchange-site-site-[a-z0-9]+'
@@ -91,7 +91,7 @@ Resources:
     Type: AWS::IAM::Role
     Metadata:
       com.aws.cloudformation.Context:
-        why: Permit short-lived deployments from the exact protected repository ref.
+        why: Permit short-lived deployments from the protected prod environment in this repository.
         must: [Keep trust scoped to one immutable subject, Do not grant edits to this role]
     Properties:
       AssumeRolePolicyDocument:

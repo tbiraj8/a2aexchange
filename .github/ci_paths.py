@@ -6,6 +6,7 @@ import sys
 
 DOCKER_BUILD = {".dockerignore", "Dockerfile", "Makefile"}
 HOSTED_SITE = {
+    "evidence/benchmark.json",
     "infra/check.py",
     "infra/release.sh",
     "infra/requirements.txt",

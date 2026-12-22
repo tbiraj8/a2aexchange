@@ -4,47 +4,33 @@ For a sustained $0 incremental AWS bill, run [the local workspace](../../docs/ag
 
 [Free Plan eligibility](https://aws.amazon.com/free/free-tier-faqs/) is limited to new customers. The current term is up to six months. [Lightsail bills by the hour](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html) until deletion, including time stopped. Four hours at $12 per month costs roughly $0.07 before credits. Credits, other usage, overages and account restrictions can change the outcome. No alert or timer guarantees zero charges.
 
-## New AWS account checklist
+## Optional billing alert in prod
 
-Keep domain registration and authoritative DNS for `a2aexchange.net` in the existing account. Use the new account for application hosting. This checklist documents the plan only. Supply actual values privately at setup time.
+Use the same GitHub environment, `prod`, as [site delivery](../DELIVERY.md#production-environment). The lab has no separate deployment environment. Keep domain registration and DNS in the existing account. Only configure the GitHub billing workflow for the account selected by `prod`. To test in a separate account use the local CLI below and leave site delivery unchanged.
 
-| Setting | Status |
-| --- | --- |
-| AWS account ID | TODO — replace the 11-digit placeholder `12345678912` with the verified 12-digit ID before launch |
-| AWS account name | TODO — confirm with the account owner |
-| Account plan | Free Plan, pending verification by the launcher |
-| Promotional credits available | TODO — confirm the remaining balance in USD |
-| Credit expiration date | TODO — record the AWS expiration date in YYYY-MM-DD format |
-| Billing notification email | TODO — confirm the recipient and supply it through `EMAIL` |
-| Region | Confirmed — `us-east-1` (N. Virginia) |
+First follow the production environment protection instructions. Run `gh api repos/tbiraj8/a2aexchange/actions/oidc/customization/sub --jq .sub_claim_prefix` and compare the returned prefix plus `:environment:prod` with the exact subject in [github.yaml](github.yaml). Stop if they differ.
 
-## GitHub development setup
-
-The account owner first reviews [github.yaml](github.yaml) and deploys it once in the new account. The template trusts only the immutable GitHub repository identity and the `development` environment. Restrict that [GitHub environment](https://github.com/tbiraj8/a2aexchange/settings/environments) to deployments from **main** before creating the role. The [OIDC subject](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) identifies the environment instead of the branch. Require owner review for deployments where available.
-
-From the repository root, confirm the caller account first. Set `CreateProvider=no` if the account already has the GitHub OIDC provider with audience `sts.amazonaws.com`.
+The account owner reviews and deploys the budget access stack once. Check the caller account before deploying. Set `CreateProvider=no` when the account already has a GitHub OIDC provider with the audience `sts.amazonaws.com`. If a previous access stack owns that provider, update the same stack and review the role replacement instead of creating a duplicate provider.
 
 ```sh
 aws sts get-caller-identity
-aws cloudformation deploy --region us-east-1 --stack-name a2a-development-access \
+aws cloudformation deploy --region us-east-1 --stack-name a2a-prod-budget-access \
   --template-file infra/lab/github.yaml --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides CreateProvider=yes
-aws cloudformation describe-stacks --region us-east-1 --stack-name a2a-development-access \
+aws cloudformation describe-stacks --region us-east-1 --stack-name a2a-prod-budget-access \
   --query 'Stacks[0].Outputs'
 ```
 
-Set these values under **Settings → Environments → development**. Keep the production repository variable unchanged. Do not share AWS access keys.
+In `prod`, check that `AWS_ACCOUNT_ID` matches the `AccountId` output and `AWS_REGION` is `us-east-1`. Set these additional values only for the optional Free Plan workflow.
 
-| GitHub setting | Value | Used for |
-| --- | --- | --- |
-| Variable `AWS_ACCOUNT_ID` | `AccountId` output | Expected role account, credentials action allowlist, STS and Free Plan checks |
-| Variable `AWS_DEPLOY_ROLE_ARN` | `DeployRoleArn` output | Temporary OIDC credentials for the development budget |
-| Variable `AWS_REGION` | `us-east-1` | Credentials action and AWS SDK clients |
-| Variable `DEPLOY_ENVIRONMENT` | `development` | Validate the target and tag the stack |
-| Variable `DOMAIN_NAME` | `dev.a2aexchange.net` | Validate and tag the stack without publishing DNS |
-| Secret `BILLING_ALERT_EMAIL` | Owner's notification address | CloudFormation `NoEcho` parameter for AWS Budgets |
+| GitHub setting | Value |
+| --- | --- |
+| Variable `AWS_BUDGET_ROLE_ARN` | `BudgetRoleArn` output for the limited billing role |
+| Variable `DEPLOY_ENVIRONMENT` | `prod` |
+| Variable `DOMAIN_NAME` | `a2aexchange.net` for the budget tag |
+| Secret `BILLING_ALERT_EMAIL` | Owner's notification address |
 
-After the workflow reaches main, open **Actions → AWS development setup → Run workflow**. Start with `check` to verify identity and Free Plan eligibility without writing AWS resources. Choose `budget` to repeat those checks and create or update the account-wide `a2a-lab-budget` alert. Both operations require all six settings. The deployment role cannot launch Lightsail, change DNS or update its own trust. The production deployment remains separate.
+Run **Actions → AWS production budget** from main with `check` first, then `budget` to create or update the alert. The checks require an active Free Plan. The budget role cannot launch compute, change DNS or publish the site. Keep `AWS_DEPLOY_ROLE_ARN` reserved for site delivery.
 
 ## Inspect and start
 
@@ -66,7 +52,7 @@ python3 infra/lab/launch.py --start --account "$ACCOUNT" --ip "$IP" --key "$KEY_
 
 The launcher checks [account plan state](https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_freetier_GetAccountPlanState.html), requires at least $1 and more than 24 hours remaining, then creates a session and a separate EventBridge Scheduler stack with a scoped IAM role. If an API or permission is unavailable, check for partial resources and use local mode. Never launch session.yaml alone. An interrupted launch before the timer is ready can leave a host behind.
 
-Save the printed LAB and HOST assignments. Verify the SSH host fingerprint through the Lightsail console. Run the following once after SSH is available. It sends committed files from HEAD and builds the sandbox on the VM.
+Save the printed LAB and HOST assignments. Verify the SSH host fingerprint through the Lightsail console. Run the following after SSH is available. Subsequent runs reopen the tunnel and keep the original credentials. It sends committed files from HEAD and builds the sandbox on the VM.
 
 ```sh
 HOST="$HOST" SSH_KEY="$SSH_KEY" bash infra/lab/connect.sh

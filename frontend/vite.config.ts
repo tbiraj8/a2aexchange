@@ -1,5 +1,57 @@
 import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
+function projectHome() {
+  const run = JSON.parse(
+    readFileSync(
+      new URL("../evidence/benchmark.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const outcomes = ["PAID", "REFUNDED", "UNMATCHED"].map((key) => {
+    const count = run.outcomes[key];
+    if (!Number.isSafeInteger(count) || count < 0 || count > 10000)
+      throw new Error("Invalid benchmark count");
+    return { label: key.toLowerCase(), count };
+  });
+  const jobs = outcomes.reduce((total, row) => total + row.count, 0);
+  const credits = Object.values<number>(run.accounts).reduce(
+    (total, amount) => total + amount,
+    0,
+  );
+  if (
+    run.clock !== "controlled" ||
+    !Number.isSafeInteger(run.workers) ||
+    !Number.isSafeInteger(credits) ||
+    credits !== 1000 ||
+    jobs !== Object.keys(run.agreement_ms).length
+  ) {
+    throw new Error(
+      "Unexpected settlement benchmark. Review the homepage before publishing.",
+    );
+  }
+  return readFileSync(new URL("./home.html", import.meta.url), "utf8")
+    .replace("{{jobs}}", String(jobs))
+    .replace("{{workers}}", String(run.workers))
+    .replace("{{credits}}", credits.toLocaleString("en-US"))
+    .replace(
+      "{{chart}}",
+      outcomes
+        .map(({ label, count }) =>
+          ('<i class="' + label + '"></i>').repeat(count),
+        )
+        .join(""),
+    )
+    .replace(
+      "{{outcomes}}",
+      outcomes
+        .map(
+          ({ label, count }) =>
+            '<li class="' + label + '">' + count + " " + label + "</li>",
+        )
+        .join(""),
+    );
+}
+
 export default defineConfig(({ mode }) => ({
   envDir: false,
   build:
@@ -14,12 +66,7 @@ export default defineConfig(({ mode }) => ({
             transformIndexHtml: {
               order: "pre",
               handler: (html, ctx) =>
-                ctx.path === "/index.html"
-                  ? readFileSync(
-                      new URL("./home.html", import.meta.url),
-                      "utf8",
-                    )
-                  : html,
+                ctx.path === "/index.html" ? projectHome() : html,
             },
           },
         ]

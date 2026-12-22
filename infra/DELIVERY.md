@@ -18,6 +18,7 @@ follow changed paths, so one branch can carry changes across components.
 | `backend/` | PostgreSQL tests, settlement benchmark, agent lab, and gateway smoke test. Preview and policy code also runs infrastructure tests. |
 | `infra/` | CloudFormation lint and offline deployment tests. Hosted site files also run frontend checks. |
 | `agents/` | Agent unit tests and protocol lab. Changes to the reference Python client also run settlement checks, and changes to the independent seller also run the gateway smoke test. |
+| `evidence/benchmark.json` | Hosted homepage build and browser checks |
 | Shared fixtures, Docker and Compose files | Checks for their consumers |
 | `.github/` | Full suite |
 | Root documentation and `docs/` | Path detection and the `Marketplace CI` summary |
@@ -29,7 +30,7 @@ runs every component check and produces the hosted build used by deployment.
 
 | Changed input | Automatic deployment |
 | --- | --- |
-| Frontend project or synthetic invoice documents | Build and test the hosted UI, upload the verified assets, demo and index to the existing site bucket, invalidate /, /index.html and /demo and compare live HTML |
+| Frontend project, recorded benchmark or synthetic invoice documents | Build and test the hosted UI, upload the verified assets, demo and index to the existing site bucket, invalidate /, /index.html and /demo and compare live HTML |
 | Backend, agents, fixtures or Compose packaging | Publish a private ZIP and update the IAM-only Lambda simulation in `a2aexchange-backend` |
 | `infra/site.yaml` | Reconcile the published site stack, preserving the zone and routing parameters |
 | `infra/backend.yaml` | Reconcile the runtime using the previously deployed ZIP unless code also changed |
@@ -49,11 +50,20 @@ review. DNS, certificate and bucket policy edits require the owner process in
 
 The release uploads demo.html as the extensionless S3 object `demo` with HTML content type before publishing index.html. CloudFront serves /demo directly. Repeat the owner bootstrap below for the delivery role's new object permission before releasing this change. Check both URLs after deployment.
 
+## Production environment
+
+Use one [GitHub deployment environment](https://github.com/tbiraj8/a2aexchange/settings/environments) named `prod` for both AWS workflows. The `merge-approval` environment remains a [separate review gate](../docs/merge-approval.md) with no AWS credentials.
+
+1. Create `prod` before merging. Under deployment branches and tags, choose selected branches and tags. Add only the branch `main`, with no tag rules. Require owner approval and disable administrator bypass.
+2. Verify the [OIDC subject](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) ends in `:environment:prod`. This makes the environment branch restriction essential. Run the bootstrap below to update the previous branch trust and the S3 demo permission.
+3. Use the account that already hosts the site. Switching account IDs alone cannot migrate the site or DNS. Bootstrap sets `AWS_ACCOUNT_ID`, `AWS_REGION` and `AWS_DEPLOY_ROLE_ARN` in `prod`. For the optional [Free Plan alert](lab/README.md#optional-billing-alert-in-prod), use a separate budget role in that same environment.
+4. After verifying the new setup, retire unused development settings and old trust policies. Keep the merge approval gate.
+
 ## One-time owner bootstrap
 
 Use the AWS account with the existing site and GitHub OIDC provider. Run from
 the repository root with an AWS CLI session, Python 3 and a GitHub CLI session
-allowed to manage repository variables. Confirm the target account and audit
+allowed to manage environment variables. Confirm the target account and audit
 logging before creation. This owner operation creates a private release bucket,
 bucket policy, narrowly scoped deploy role and Lambda execution role. It grants
 no public API access. Storage, requests and logging can incur charges.
@@ -62,19 +72,19 @@ no public API access. Storage, requests and logging can incur charges.
    immutable repository identity, OIDC audience and existing site. It creates
    a CloudFormation change set without executing it.
 2. Review that change set in **CloudFormation → a2aexchange-delivery → Change sets**.
-   Confirm the exact repository and branch trust and the four resources.
+   Confirm the exact repository and environment trust and the four resources.
    Execute the reviewed change set and wait for completion.
 3. Run `python3 infra/bootstrap.py connect`. This verifies the stack parameters
-   and sets the non-secret GitHub Actions variable `AWS_DEPLOY_ROLE_ARN`.
+   and sets the three production delivery variables listed above.
    GitHub exchanges its [OIDC identity](https://docs.github.com/en/actions/reference/security/oidc)
    for temporary AWS credentials. Never add AWS access keys to GitHub.
 4. Merge the reviewed workflow into the protected default branch. If already
    merged, run **Actions → Deploy marketplace → Run workflow → auto** there.
    Verify both smoke checks, the public site and the stack events in us-east-1.
 
-Repeat bootstrap if the branch trust changes or the site resources are
+Repeat bootstrap if environment trust changes or the site resources are
 replaced. Limit workflow editing to trusted reviewers. The AWS
-trust condition binds a repository and branch, not an individual workflow.
+trust condition covers the repository and its prod environment. Review every workflow that uses it.
 Keep the bootstrap role owner-managed. Never use the workflow to update itself
 through IAM.
 

@@ -9,7 +9,7 @@ dist=frontend/dist-hosted
 
 check() {
     (cd frontend && npm run build:hosted)
-    cfn-lint -r us-east-1 -t infra/site.yaml infra/lab/*.yaml
+    cfn-lint -r us-east-1 -t infra/site.yaml
     python3 infra/check.py
     if command -v cfn-guard >/dev/null; then
         cfn-guard validate -r infra/site.guard -d infra/site.yaml

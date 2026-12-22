@@ -20,7 +20,7 @@ def check_plan(plan, account, now):
         and plan.get("accountPlanType") == "FREE"
         and plan.get("accountPlanStatus") == "ACTIVE"
         and credit.get("unit") == "USD"
-        and credit.get("amount", 0) >= 1
+        and (credit.get("amount") or 0) >= 1
         and plan.get("accountPlanExpirationDate")
         and plan["accountPlanExpirationDate"] > now + timedelta(days=1)
     ):
@@ -48,6 +48,7 @@ def launch(cf, key, address, now):
     name = "a2a-lab-" + uuid4().hex[:12]
     expires = (now + DURATION).strftime("%Y-%m-%dT%H:%M:%S")
     print(f"Disposable stack {name}. Check deletion at {expires} UTC.", flush=True)
+    timer = None
     session = create(cf, name, "session.yaml", KeyName=key, Operator=f"{address}/32")
     try:
         ready(cf, session)
@@ -57,8 +58,13 @@ def launch(cf, key, address, now):
                        HostArn=outputs["HostArn"], Expires=expires)
         ready(cf, timer)
     except BaseException:
-        print(f"Setup interrupted. Requesting deletion of {session}. Verify removal.")
-        cf.delete_stack(StackName=session)
+        for stack_id in (session, timer):
+            if stack_id:
+                print(f"Setup interrupted. Requesting deletion of {stack_id}. Verify removal.")
+                try:
+                    cf.delete_stack(StackName=stack_id)
+                except Exception as error:
+                    print(f"Cleanup failed for {stack_id}. Check CloudFormation. {error}")
         raise
     print(f"LAB={name}\nHOST={outputs['Address']}")
 

@@ -42,16 +42,16 @@
           </div>
         </div>
         <figure>
-          <figcaption>Settlement benchmark <span>100 jobs</span></figcaption>
-          <div id="chart" aria-hidden="true"></div>
+          <figcaption>
+            Settlement benchmark <span>{{jobs}} jobs</span>
+          </figcaption>
+          <div id="chart" aria-hidden="true">{{chart}}</div>
           <ul>
-            <li>60 paid</li>
-            <li>30 refunded</li>
-            <li>10 unmatched</li>
+            {{outcomes}}
           </ul>
           <p>
-            Ten workers processed synthetic invoices against PostgreSQL under a
-            controlled clock. All 1,000 credits reconciled.
+            {{workers}} workers processed synthetic invoices against PostgreSQL
+            under a controlled clock. All {{credits}} credits reconciled.
           </p>
           <a
             href="https://github.com/tbiraj8/a2aexchange/blob/main/evidence/benchmark.json"

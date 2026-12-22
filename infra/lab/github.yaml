@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Owner bootstrap for GitHub development budget deployment in us-east-1.
+Description: Owner bootstrap for GitHub prod budget deployment in us-east-1.
 Parameters:
   CreateProvider:
     Type: String
@@ -15,10 +15,10 @@ Resources:
     Properties:
       Url: https://token.actions.githubusercontent.com
       ClientIdList: [sts.amazonaws.com]
-  Development:
+  Production:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: a2aexchange-development-deploy
+      RoleName: a2aexchange-prod-budget
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -32,9 +32,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: 'repo:tbiraj8@196122970/a2aexchange@1506507495:environment:development'
+                token.actions.githubusercontent.com:sub: 'repo:tbiraj8@196122970/a2aexchange@1506507495:environment:prod'
       Policies:
-        - PolicyName: DevelopmentBudget
+        - PolicyName: ProductionBudget
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
@@ -49,7 +49,7 @@ Resources:
                          budgets:UntagResource, budgets:ListTagsForResource]
                 Resource: !Sub 'arn:aws:budgets::${AWS::AccountId}:budget/a2a-lab-budget'
 Outputs:
-  DeployRoleArn:
-    Value: !GetAtt Development.Arn
+  BudgetRoleArn:
+    Value: !GetAtt Production.Arn
   AccountId:
     Value: !Ref AWS::AccountId

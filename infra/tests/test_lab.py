@@ -2,7 +2,7 @@
 
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from infra.lab import launch
 
@@ -24,6 +24,7 @@ class LabTests(unittest.TestCase):
         for change in [
             dict(accountId="000000000000"), dict(accountPlanType="PAID"),
             dict(accountPlanStatus="EXPIRED"), dict(accountPlanRemainingCredits=None),
+            dict(accountPlanRemainingCredits=dict(unit="USD", amount=None)),
             dict(accountPlanRemainingCredits=dict(unit="USD", amount=0.99)),
             dict(accountPlanExpirationDate=NOW + timedelta(hours=24)),
         ]:
@@ -56,5 +57,24 @@ class LabTests(unittest.TestCase):
         cf = self.client()
         cf.get_waiter.return_value.wait.side_effect = [None, RuntimeError("timer unavailable")]
         with self.assertRaises(RuntimeError):
+            launch.launch(cf, "test-key", "192.0.2.2", NOW)
+        self.assertEqual(cf.delete_stack.call_args_list, [
+            call(StackName="session-id"), call(StackName="timer-id"),
+        ])
+
+    def test_interrupted_wait_preserves_error_and_attempts_both_deletions(self):
+        cf = self.client()
+        cf.get_waiter.return_value.wait.side_effect = [None, KeyboardInterrupt()]
+        cf.delete_stack.side_effect = [RuntimeError("session busy"), None]
+        with self.assertRaises(KeyboardInterrupt):
+            launch.launch(cf, "test-key", "192.0.2.2", NOW)
+        self.assertEqual(cf.delete_stack.call_args_list, [
+            call(StackName="session-id"), call(StackName="timer-id"),
+        ])
+
+    def test_failed_timer_creation_only_deletes_existing_session(self):
+        cf = self.client()
+        cf.create_stack.side_effect = [{"StackId": "session-id"}, RuntimeError("creation failed")]
+        with self.assertRaisesRegex(RuntimeError, "creation failed"):
             launch.launch(cf, "test-key", "192.0.2.2", NOW)
         cf.delete_stack.assert_called_once_with(StackName="session-id")

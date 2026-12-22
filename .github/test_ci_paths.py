@@ -29,6 +29,25 @@ class CIPathsTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(select_checks([path]), set(CHECKS))
 
+    def test_benchmark_and_lab_inputs_run_their_consumers(self):
+        self.assertEqual(select_checks(["evidence/benchmark.json"]), {"frontend"})
+        for name in ("budget", "expiry", "session", "github"):
+            with self.subTest(name=name):
+                self.assertEqual(select_checks([f"infra/lab/{name}.yaml"]), {"infrastructure"})
+
+    def test_container_inputs(self):
+        for path, jobs in {
+            "Dockerfile": {"settlement", "agents", "gateway"},
+            ".dockerignore": {"settlement", "agents", "gateway"},
+            "Makefile": {"settlement", "agents", "gateway"},
+            "compose.sandbox.yaml": {"gateway"},
+            "compose.agents.yaml": {"agents"},
+            "compose.yaml": {"settlement"},
+            "agents/client.py": {"settlement", "agents"},
+        }.items():
+            with self.subTest(path=path):
+                self.assertEqual(select_checks([path]), jobs)
+
     def test_cross_component_pr_runs_union_of_checks(self):
         self.assertEqual(
             select_checks(["frontend/src/main.tsx", "infra/backend.yaml"]),

@@ -13,7 +13,7 @@ import zipfile
 
 COMPONENTS = {
     "site": ("infra/site.yaml",),
-    "frontend": ("frontend/", "tests/fixtures/invoices.json"),
+    "frontend": ("frontend/", "tests/fixtures/invoices.json", "evidence/benchmark.json"),
     "backend": (
         "backend/",
         "agents/",

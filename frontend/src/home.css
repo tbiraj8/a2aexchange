@@ -146,12 +146,12 @@ li:before {
   border-radius: 3px;
   aspect-ratio: 1;
 }
-i:nth-child(n + 61),
-li:nth-child(2):before {
+i.refunded,
+li.refunded:before {
   background: #5ed7bb;
 }
-i:nth-child(n + 91),
-li:last-child:before {
+i.unmatched,
+li.unmatched:before {
   background: #716e89;
 }
 ul {

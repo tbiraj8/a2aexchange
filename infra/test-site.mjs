@@ -53,9 +53,12 @@ try {
       "utf8",
     ),
   );
-  const outcomes = Object.entries(run.outcomes).map(
-    ([name, count]) => count + " " + name.toLowerCase(),
+  const outcomes = ["PAID", "REFUNDED", "UNMATCHED"].map(
+    (name) => run.outcomes[name] + " " + name.toLowerCase(),
   );
+  for (const [name, count] of Object.entries(run.outcomes)) {
+    assert.equal(await page.locator("#chart i." + name.toLowerCase()).count(), count);
+  }
   assert.deepEqual(await page.locator("figure li").allTextContents(), outcomes);
   assert.equal(
     await page.locator("#chart i").count(),

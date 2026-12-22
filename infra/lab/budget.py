@@ -1,4 +1,4 @@
-"""Validate GitHub environment inputs and manage the development budget only."""
+"""Validate GitHub environment inputs and manage the prod budget only."""
 
 import argparse
 import os
@@ -16,16 +16,16 @@ STACK = "a2a-lab-budget"
 def validate(env):
     account = env.get("AWS_ACCOUNT_ID", "")
     if not re.fullmatch(r"[0-9]{12}", account) or account in {"000000000000", "123456789012"}:
-        raise ValueError("AWS_ACCOUNT_ID must be the actual 12-digit development account")
+        raise ValueError("AWS_ACCOUNT_ID must be the actual 12-digit prod account")
     expected = {
         "AWS_REGION": REGION,
-        "DEPLOY_ENVIRONMENT": "development",
-        "DOMAIN_NAME": "dev.a2aexchange.net",
-        "AWS_DEPLOY_ROLE_ARN": f"arn:aws:iam::{account}:role/a2aexchange-development-deploy",
+        "DEPLOY_ENVIRONMENT": "prod",
+        "DOMAIN_NAME": "a2aexchange.net",
+        "AWS_BUDGET_ROLE_ARN": f"arn:aws:iam::{account}:role/a2aexchange-prod-budget",
     }
     for key, value in expected.items():
         if env.get(key) != value:
-            raise ValueError(f"Missing or unexpected development variable {key}")
+            raise ValueError(f"Missing or unexpected prod variable {key}")
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", env.get("BILLING_ALERT_EMAIL", "")):
         raise ValueError("Set the BILLING_ALERT_EMAIL environment secret")
 
@@ -63,7 +63,7 @@ def deploy(cf, env):
     cf.get_waiter(f"stack_{operation}_complete").wait(
         StackName=STACK, WaiterConfig={"Delay": 5, "MaxAttempts": 90}
     )
-    print("Development budget deployed.")
+    print("Production budget deployed.")
 
 
 def run(mode, env):
@@ -75,7 +75,7 @@ def run(mode, env):
     if aws.client("sts").get_caller_identity()["Account"] != account:
         raise ValueError("AWS caller is in the wrong account")
     check_plan(aws.client("freetier").get_account_plan_state(), account, datetime.now(timezone.utc))
-    print("Development identity and Free Plan checks passed.")
+    print("Production identity and Free Plan checks passed.")
     if mode == "budget":
         deploy(aws.client("cloudformation"), env)
 
