@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Send only committed application files. Keep all service ports on the host loopback.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${HOST:?Set HOST to the session Address}" "${SSH_KEY:?Set SSH_KEY to the local private key path}"
+[[ "$HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+remote=(-i "$SSH_KEY" -o IdentitiesOnly=yes "ubuntu@$HOST")
+if ssh "${remote[@]}" 'test -f exchange/.owner-created'; then
+  echo "Reconnecting with existing credentials at http://127.0.0.1:5180"
+  exec ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5180:127.0.0.1:5180 "${remote[@]}"
+fi
+ssh "${remote[@]}" 'cloud-init status --wait && mkdir -p exchange'
+git archive HEAD Dockerfile .dockerignore backend agents/client.py tests/fixtures frontend compose.sandbox.yaml |
+  ssh "${remote[@]}" 'cd exchange && tar xf - &&
+    sudo env COMPOSE_PARALLEL_LIMIT=1 docker compose -f compose.sandbox.yaml up -d --build --wait'
+echo "Open http://127.0.0.1:5180 and use the owner key only for local agent registration."
+exec ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:5180:127.0.0.1:5180 "${remote[@]}" \
+  'cd exchange && sudo docker compose -f compose.sandbox.yaml exec -T gateway python -m backend.registry demo && touch .owner-created && exec sleep infinity'

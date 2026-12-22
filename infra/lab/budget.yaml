@@ -1,0 +1,28 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Account-wide email warning for the first cent of net AWS usage. No compute.
+Parameters:
+  Email:
+    Type: String
+    NoEcho: true
+    AllowedPattern: '[^@ ]+@[^@ ]+'
+Resources:
+  Warning:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Ref AWS::StackName
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: 0.01, Unit: USD}
+        CostTypes:
+          IncludeCredit: true
+          IncludeRefund: true
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 1
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref Email

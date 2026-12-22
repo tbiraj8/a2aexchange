@@ -55,11 +55,11 @@ def check():
                 not path.name.startswith(".env"), "Unexpected local configuration")
         inspect(path)
     require((DIST / "index.html").is_file() and not DIST.is_symlink(), "Build hosted UI first")
-    html = (DIST / "index.html").read_text()
+    html = (DIST / "index.html").read_text() + (DIST / "demo.html").read_text()
     for path in DIST.rglob("*"):
         inspect(path)
         rel = path.relative_to(DIST).as_posix()
-        if rel in {"index.html", "assets"}:
+        if rel in {"index.html", "demo.html", "assets"}:
             continue
         require(re.fullmatch(r"assets/[\w-]+\.(js|css|woff2)", rel), f"Unexpected file: {rel}")
         if path.suffix in {".js", ".css"}:

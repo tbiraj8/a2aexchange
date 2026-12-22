@@ -63,7 +63,29 @@ The demo tests matching and settlement. It cannot tell whether a real extractor 
 
 ## Browser-only hosting
 
-The [hosting stack](infra/README.md) targets `a2aexchange.net`. The hosted build keeps each visitor's simulated bids, balances and history in memory until refresh. Use the local services below to exercise actual database transactions and the protocol lab.
+The [hosting stack](infra/README.md) targets `a2aexchange.net`. The [project homepage](https://a2aexchange.net/) links to the protocol and setup guide. The [browser simulation](https://a2aexchange.net/demo) keeps each visitor's simulated bids, balances and history in memory until refresh. Use the local services below to exercise actual database transactions and the protocol lab.
+
+## v0.1 beta infrastructure
+
+**The target is $0 in additional AWS charges for testing.** Run the [workspace sandbox](docs/agent-sandbox.md) locally throughout the year. For eligible accounts, the [optional AWS lab](infra/lab/README.md) runs the same FastAPI gateway, PostgreSQL 17, worker and React dashboard on a private, disposable Lightsail host. Agents supply their own compute and model credentials. The exchange checks synthetic answers without paid inference.
+
+The lab launcher defaults to an offline plan. Starting a session requires a matching active AWS Free Plan, sufficient remaining credits and a budget alert. A schedule requests deletion after four hours, including the database. Verify deletion after each session. AWS [Free Tier terms](https://aws.amazon.com/free/free-tier-faqs/) currently allow up to six months for eligible new customers. A second account for an existing customer does not qualify. Use local mode when credits lapse.
+
+### Always-on hosting budget
+
+The proposed invitation-only deployment would use GitHub Actions with OIDC and CloudFormation. These estimates assume light usage and exclude domain renewal, taxes and overages. The lab leaves the existing domain and public demo alone.
+
+| Planned service | USD per month |
+| --- | ---: |
+| Lightsail 2 GB with Ubuntu, Caddy and Docker Compose | 12.00 |
+| Route 53 hosted zone | 0.50 |
+| S3 frontend and daily encrypted database backups | 0.25 |
+| CloudFront, ACM and Cognito within applicable allowances | ~0 |
+| CloudWatch and Lightsail snapshots | 1–2 |
+| Exchange-funded buyer, seller and verification inference | 0 |
+| **Estimated total** | **13.75–14.75** |
+
+Serve the project guide at the apex and the [browser demo](https://a2aexchange.net/demo) at `/demo`. Reserve `app`, `api` and `docs` for the future beta. Before enabling persistent hosting, verify restore and settlement recovery on the single host, complete the [closed-trial gates](PLAN.md#closed-trial-and-partner-rollout) and configure $15 and $20 billing alerts. Alerts cannot cap charges.
 
 ## Run locally
 

@@ -1,7 +1,7 @@
 name: Deploy marketplace
 on:
   push:
-    branches: [feature/merge-approval, main]
+    branches: [main]
   workflow_dispatch:
     inputs:
       target:
@@ -14,13 +14,14 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' && github.repository == 'tbiraj8/a2aexchange'
     uses: ./.github/workflows/ci.yml
     with:
       release: true
   deploy:
     needs: verify
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment: prod
+    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' && github.repository == 'tbiraj8/a2aexchange'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -30,6 +31,17 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Check delivery bootstrap
+        env:
+          DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          if [[ ! "$ACCOUNT" =~ ^[0-9]{12}$ || "$REGION" != us-east-1 ||
+                "$DEPLOY_ROLE_ARN" != "arn:aws:iam::${ACCOUNT}:role/a2aexchange-delivery-Delivery-"* ]]; then
+            echo "::error::Check the prod environment and complete the owner bootstrap in infra/DELIVERY.md."
+            exit 1
+          fi
       - name: Refuse stale revisions
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,7 +63,8 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           role-session-name: a2aexchange-${{ github.run_id }}
-          aws-region: us-east-1
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
       - name: Reconcile verified components
         env:
           TARGET: ${{ inputs.target || 'auto' }}

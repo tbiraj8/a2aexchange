@@ -15,14 +15,27 @@ def read(*args):
     return json.loads(subprocess.check_output(args, text=True))
 
 
+def verify_environment():
+    endpoint = f"repos/{REPO}/environments/prod"
+    policy = read("gh", "api", endpoint).get("deployment_branch_policy") or {}
+    if not policy.get("custom_branch_policies"):
+        sys.exit("Restrict prod deployments to the main branch")
+    rules = read("gh", "api", f"{endpoint}/deployment-branch-policies")
+    if rules["total_count"] != 1 or len(rules["branch_policies"]) != 1 or not all(
+        rule["name"] == "main" and rule["type"] == "branch" for rule in rules["branch_policies"]
+    ):
+        sys.exit("Only the main branch may deploy to prod")
+
+
 def parameters():
     repo = read("gh", "api", f"repos/{REPO}")
     branch = repo["default_branch"]
     branches = read("gh", "api", f"repos/{REPO}/branches?per_page=100")
-    if branch not in ("feature/merge-approval", "main") or not any(
+    if branch != "main" or not any(
         b["protected"] and b["name"] == branch for b in branches
     ):
         sys.exit("Review and protect the production branch before enabling delivery")
+    verify_environment()
     subject = read("gh", "api", f"repos/{REPO}/actions/oidc/customization/sub")
     expected = f"repo:tbiraj8@{repo['owner']['id']}/a2aexchange@{repo['id']}"
     if not subject.get("use_default") or subject.get("sub_claim_prefix") != expected:
@@ -55,7 +68,7 @@ def parameters():
     )["StackResourceSummaries"]
     site = {r["LogicalResourceId"]: r["PhysicalResourceId"] for r in rows}
     return dict(
-        Subject=f"{expected}:ref:refs/heads/{branch}",
+        Subject=f"{expected}:environment:prod",
         SiteBucket=site["Site"],
         Distribution=site["Edge"],
         HeadersId=site["Headers"],
@@ -110,16 +123,14 @@ if __name__ == "__main__":
         }:
             sys.exit("Bootstrap stack not ready or trust settings changed")
         outputs = {o["OutputKey"]: o["OutputValue"] for o in stack["Outputs"]}
-        subprocess.run(
-            [
-                "gh",
-                "variable",
-                "set",
-                "AWS_DEPLOY_ROLE_ARN",
-                "--repo",
-                REPO,
-                "--body",
-                outputs["DeployRole"],
-            ],
-            check=True,
-        )
+        role = outputs["DeployRole"]
+        settings = {
+            "AWS_ACCOUNT_ID": role.split(":")[4],
+            "AWS_REGION": "us-east-1",
+            "AWS_DEPLOY_ROLE_ARN": role,
+        }
+        for key, value in settings.items():
+            subprocess.run(
+                ["gh", "variable", "set", key, "--repo", REPO, "--env", "prod", "--body", value],
+                check=True,
+            )
