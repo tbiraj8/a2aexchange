@@ -75,11 +75,14 @@ def answer(prompt):
     cents = int(Decimal(total.removeprefix("Total due USD ")) * 100)
     if os.getenv("WRONG_TOTAL") == "1":
         cents += 1
-    return dict(
-        type="delivery",
-        assignment_id=data["assignment_id"],
-        result=dict(vendor=vendor, invoice_id=invoice.removeprefix("Invoice "), total_cents=cents),
-    )
+    fields = dict(vendor=vendor, invoice_id=invoice.removeprefix("Invoice "), total_cents=cents)
+    return delivery(data["assignment_id"], fields)
+
+
+def delivery(assignment, fields):
+    if fields and AGENT and ":" in AGENT:
+        fields = dict(fields, currency="USD", schema_version="invoice.extract.v1")
+    return dict(type="delivery", assignment_id=assignment, result=fields)
 
 
 def live_delivery(prompt):
@@ -111,7 +114,7 @@ def live_delivery(prompt):
         if remaining <= 0:
             return None
         result = asyncio.run(execute(remaining))
-        reply = dict(type="delivery", assignment_id=assignment, result=result.fields or {})
+        reply = delivery(assignment, result.fields or {})
         journal.execute("UPDATE attempts SET reply=? WHERE id=?", (json.dumps(reply), assignment))
         return reply
 

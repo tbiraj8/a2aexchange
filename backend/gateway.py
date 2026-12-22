@@ -1,5 +1,6 @@
 """Local A2A HTTP+JSON subset and private exchange messages."""
 
+import hashlib
 import json
 import os
 from secrets import compare_digest, token_urlsafe
@@ -8,6 +9,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response, Query
 from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -271,14 +273,29 @@ def respond(
 def receipt(job_id: UUID, agent=Depends(identity)):
     with connect() as db:
         result = db.execute(
-            """SELECT id,assignment_id,seller,price,state,reason,
+            """SELECT j.id,j.assignment_id,j.seller,j.price,j.state,j.reason,
+            j.created_at,j.deadline_at,j.reserved_at,j.buyer_account,d.document,
+            (SELECT at FROM transfers WHERE job_id=j.id AND phase='SETTLE') AS settled_at,
             ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
-            FROM jobs j WHERE id=%s AND transport='inbox' AND (seller=%s OR buyer_account=%s)""",
+            FROM jobs j JOIN invoices d ON d.id=j.invoice_id
+            WHERE j.id=%s AND j.transport='inbox' AND (j.seller=%s OR j.buyer_account=%s)""",
             (job_id, agent, agent),
         ).fetchone()
         if not result:
             raise HTTPException(404, "Unknown assignment")
-        return result
+        workspace = result.pop("buyer_account") != "buyer"
+        document = result.pop("document")
+        result.update(
+            unit="simulated_credits",
+            skill=SKILL,
+            pricing_version="counter.v1",
+            verifier_version="usd.v1" if workspace else "legacy.v1",
+            input_sha256=hashlib.sha256(document.encode()).hexdigest(),
+        )
+        data = jsonable_encoder(result)
+        canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        data["sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
+        return data
 
 
 class Registration(Strict):

@@ -39,6 +39,8 @@ function respond({ kind, payload }) {
     assignment_id,
     result: match
       ? {
+          currency: "USD",
+          schema_version: "invoice.extract.v1",
           vendor: match[1],
           invoice_id: match[2],
           total_cents: Number(match[3] + match[4]),

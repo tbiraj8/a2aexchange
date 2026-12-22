@@ -100,7 +100,12 @@ def settle(db, job, simulated, actual=None):
         actual = RESPONSES[key].copy()
         if job["scenario"] == "wrong_total":
             actual["total_cents"] += 1
-    checks = verify(ANSWERS[key], actual)
+    expected = ANSWERS[key]
+    if job["buyer_account"] != "buyer":
+        expected = dict(expected, currency="USD", schema_version="invoice.extract.v1")
+    checks = verify(expected, actual)
+    if job["buyer_account"] != "buyer" and actual and set(actual) - set(expected):
+        checks.append(dict(field="schema", ok=False, expected=None, actual=None))
     late = clock(db, simulated) >= job["deadline_at"]
     if late:
         checks = []

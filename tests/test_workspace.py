@@ -275,7 +275,18 @@ def test_cancel_races_seller_acceptance(api):
         assert snapshot["credits"] == 93 and len(ledger(jid)) == 1
 
 
-def test_seller_workspace_explains_rejection_without_disclosing_answer(api):
+@pytest.mark.parametrize(
+    "override,field",
+    [
+        ({"total_cents": 1735}, "total_cents"),
+        ({"vendor": "Another company"}, "vendor"),
+        ({"currency": "EUR"}, "currency"),
+        ({"schema_version": "invoice.extract.v2"}, "schema_version"),
+        ({"extra": "unknown"}, "schema"),
+        ({"total_cents": True}, "total_cents"),
+    ],
+)
+def test_seller_workspace_explains_rejection_without_disclosing_answer(api, override, field):
     _, buyer, seller = setup(api)
     jid = bid(api, buyer, seller)
     assert respond(api, seller, jid, "decision", accept=True).is_success
@@ -291,12 +302,39 @@ def test_seller_workspace_explains_rejection_without_disclosing_answer(api):
         jid,
         "delivery",
         assignment_id=assignment,
-        result=dict(invoice_id="INV-1001", vendor="Maple Wire", total_cents=1735),
+        result=dict(
+            dict(
+                invoice_id="INV-1001",
+                vendor="Maple Wire",
+                total_cents=1734,
+                currency="USD",
+                schema_version="invoice.extract.v1",
+            ),
+            **override,
+        ),
     ).is_success
     response = api.get("/seller/workspace", headers=seller)
     job = response.json()["jobs"][0]
-    assert job["failed_fields"] == ["total_cents"]
+    assert job["failed_fields"] == [field]
     assert job["state"] == "REFUNDED" and len(job["transfers"]) == 2
     assert response.json()["credits"] == 0
     assert all(x not in response.text for x in ("Maple Wire", "INV-1001", "expected", "actual"))
     assert api.get("/seller/workspace", headers=buyer).status_code == 403
+
+
+def test_receipt_digest_matches_redacted_terms_and_is_stable(api):
+    import json
+    import hashlib
+
+    _, buyer, seller = setup(api)
+    jid = bid(api, buyer, seller)
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    path = f"/jobs/{jid}/receipt"
+    receipt = api.get(path, headers=buyer).json()
+    assert receipt == api.get(path, headers=seller).json()
+    assert receipt["unit"] == "simulated_credits"
+    assert receipt["price"] == 7 and receipt["verifier_version"] == "usd.v1"
+    digest = receipt.pop("sha256")
+    canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert digest == hashlib.sha256(canonical.encode()).hexdigest()
+    assert "document" not in receipt and "Maple Wire" not in canonical
