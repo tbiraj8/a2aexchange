@@ -1,0 +1,120 @@
+"""Offline contract checks. Never request AWS credentials."""
+
+import io
+import json
+import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+from backend.preview import handler, record
+from infra.deploy import COMPONENTS, backend, plan, review
+
+
+class DeploymentTests(unittest.TestCase):
+    def test_first_merge_and_doc_only(self):
+        current = dict.fromkeys(COMPONENTS, "v1")
+        self.assertEqual(plan(current, {}, "auto"), set(COMPONENTS))
+        self.assertEqual(plan(current, current, "auto"), set())
+
+    def test_independent_retry_and_force(self):
+        current = dict.fromkeys(COMPONENTS, "v1")
+        for name in COMPONENTS:
+            saved = dict(current)
+            saved[name] = "old"
+            self.assertEqual(plan(current, saved, "auto"), {name})
+        self.assertEqual(plan(current, {}, "frontend"), {"frontend"})
+        self.assertEqual(plan(current, {}, "infra"), {"runtime", "site"})
+        self.assertEqual(plan(current, {}, "backend"), {"backend"})
+        self.assertEqual(plan(current, {}, "database"), {"runtime"})
+        with self.assertRaises(ValueError):
+            plan(current, {}, "untrusted")
+
+    def test_refuse_destructive_and_unexpected_changes(self):
+        def attempt(logical, action, replacement):
+            review(
+                [
+                    {
+                        "ResourceChange": dict(
+                            LogicalResourceId=logical,
+                            Action=action,
+                            Replacement=replacement,
+                        )
+                    }
+                ],
+                {"Edge"},
+            )
+
+        attempt("Edge", "Modify", "False")
+        for case in [
+            ("Apex", "Modify", "False"),
+            ("Edge", "Remove", "False"),
+            ("Edge", "Modify", "Conditional"),
+            ("Other", "Add", "False"),
+        ]:
+            with self.assertRaises(RuntimeError):
+                attempt(*case)
+
+    @patch("infra.deploy.package")
+    @patch("infra.deploy.deploy_stack")
+    def test_manual_database_or_infra_cannot_ship_pending_code(self, deploy, package):
+        functions = Mock()
+        for target in ["database", "infra"]:
+            functions.invoke.side_effect = [
+                {"Payload": io.BytesIO(json.dumps(dict(state=s)).encode())}
+                for s in ("PAID", "REFUNDED")
+            ]
+            backend(Mock(), Mock(), functions, {}, target, {"runtime"})
+            call = deploy.call_args.args
+            self.assertEqual(
+                call[2], None if target == "database" else "infra/backend.yaml"
+            )
+            self.assertEqual(
+                call[3], {"StoreReceipts": "yes"} if target == "database" else {}
+            )
+        package.assert_not_called()
+
+
+class PreviewTests(unittest.TestCase):
+    @patch.dict("os.environ", {"RECEIPTS": ""})
+    def test_matching_and_delivery(self):
+        for budget, deadline, scenario, state, seller in [
+            (10, 30, "correct", "PAID", "S02"),
+            (10, 60, "correct", "PAID", "S01"),
+            (11, 15, "correct", "PAID", "S03"),
+            (10, 30, "expired", "REFUNDED", "S02"),
+            (10, 30, "wrong_total", "REFUNDED", "S02"),
+            (7, 30, "correct", "UNMATCHED", None),
+        ]:
+            result = handler(
+                dict(
+                    request_id=str(uuid4()),
+                    invoice_id="demo-01",
+                    budget=budget,
+                    deadline_seconds=deadline,
+                    scenario=scenario,
+                ),
+                None,
+            )
+            self.assertEqual((result["state"], result.get("seller")), (state, seller))
+            self.assertTrue(result["simulated"])
+
+    @patch.dict("os.environ", {"RECEIPTS": "test"})
+    def test_duplicate_receipts(self):
+        class Conflict(Exception):
+            pass
+
+        table = Mock()
+        table.exceptions.ConditionalCheckFailedException = Conflict
+        order = {"budget": 10}
+        result = {"state": "PAID"}
+        self.assertEqual(record(table, "one", order, result), result)
+        args = table.put_item.call_args.kwargs
+        self.assertEqual(
+            args["ConditionExpression"], "attribute_not_exists(request_id)"
+        )
+        duplicate = Conflict()
+        duplicate.response = {"Item": args["Item"]}
+        table.put_item.side_effect = duplicate
+        self.assertEqual(record(table, "one", order, {"state": "REFUNDED"}), result)
+        with self.assertRaises(ValueError):
+            record(table, "one", {"budget": 9}, result)

@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: IAM-only invoice simulation using the shared policies. Optional on-demand receipt storage. No public endpoint or access to the local ledger.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  ArtifactBucket:
+    Type: String
+    AllowedPattern: '[a-z0-9.-]+'
+  ArtifactKey:
+    Type: String
+    AllowedPattern: 'backend/[a-f0-9]{64}\.zip'
+  RuntimeRole:
+    Type: String
+    AllowedPattern: 'arn:aws:iam::[0-9]{12}:role/a2aexchange-delivery-.*'
+  StoreReceipts:
+    Type: String
+    AllowedValues: ['yes', 'no']
+    Default: 'no'
+Conditions:
+  Persist: !Equals [!Ref StoreReceipts, 'yes']
+Resources:
+  Receipts:
+    Type: AWS::DynamoDB::Table
+    Condition: Persist
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Persist only synthetic job outcomes with idempotent conditional writes.
+        must: [Keep separate from PostgreSQL balances, Retain on replacement]
+    Properties:
+      TableName: !Sub '${AWS::StackName}-receipts'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: request_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: request_id
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+      DeletionProtectionEnabled: true
+  Logs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Bound storage for the private function logs.
+        must: [Never log event bodies]
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-preview'
+      RetentionInDays: 7
+  Preview:
+    Type: AWS::Lambda::Function
+    DependsOn: Logs
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Exercise matching and verification without a long-running database server.
+        must: [Require IAM invocation, Keep public URL disabled]
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-preview'
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: backend.preview.handler
+      MemorySize: 128
+      Timeout: 10
+      Role: !Ref RuntimeRole
+      Code:
+        S3Bucket: !Ref ArtifactBucket
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          RECEIPTS: !If [Persist, !Ref Receipts, '']
+Outputs:
+  FunctionName:
+    Value: !Ref Preview

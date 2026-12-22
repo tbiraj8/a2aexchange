@@ -1,0 +1,189 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Operator-managed GitHub OIDC trust, private release artifacts and Lambda runtime identity for A2A Exchange. The workflow cannot edit this stack.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  Subject:
+    Type: String
+    AllowedPattern: 'repo:tbiraj8@[0-9]+/a2aexchange@[0-9]+:ref:refs/heads/(main|feature/merge-approval)'
+  SiteBucket:
+    Type: String
+    AllowedPattern: 'a2aexchange-site-site-[a-z0-9]+'
+  Distribution:
+    Type: String
+    AllowedPattern: '[A-Z0-9]+'
+  HeadersId:
+    Type: String
+    AllowedPattern: '[a-f0-9-]+'
+  OriginId:
+    Type: String
+    AllowedPattern: '[A-Z0-9]+'
+  BootstrapDigest:
+    Type: String
+    AllowedPattern: '[a-f0-9]{64}'
+Resources:
+  Artifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Store immutable Lambda bundles and successful deployment fingerprints privately.
+        must: [Never use the public distribution origin]
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - Status: Enabled
+            NoncurrentVersionExpiration: {NoncurrentDays: 14}
+  SecureArtifacts:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Reject plaintext transport for release files.
+        must: [Keep artifact access private]
+    Properties:
+      Bucket: !Ref Artifacts
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Artifacts.Arn, !Sub '${Artifacts.Arn}/*']
+            Condition: {Bool: {'aws:SecureTransport': 'false'}}
+  Runtime:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allow the simulation function to emit logs and conditionally write receipts.
+        must: [No general table access or role management]
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PreviewOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/a2aexchange-backend-preview:*'
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/a2aexchange-backend-receipts'
+  Delivery:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Permit short-lived deployments from the exact protected repository ref.
+        must: [Keep trust scoped to one immutable subject, Do not grant edits to this role]
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref Subject
+      Policies:
+        - PolicyName: ComponentDelivery
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Ref AWS::StackId
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackEvents, cloudformation:GetTemplate,
+                         cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet,
+                         cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet]
+                Resource:
+                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/a2aexchange-site/*'
+                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/a2aexchange-backend/*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt Runtime.Arn
+                Condition: {StringEquals: {'iam:PassedToService': lambda.amazonaws.com}}
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation]
+                Resource: [!GetAtt Artifacts.Arn, !Sub 'arn:aws:s3:::${SiteBucket}']
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub '${Artifacts.Arn}/backend/*'
+                  - !Sub '${Artifacts.Arn}/state/*'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/index.html'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/assets/*'
+              - Effect: Allow
+                Action: [cloudfront:GetDistribution, cloudfront:GetDistributionConfig,
+                         cloudfront:UpdateDistribution, cloudfront:CreateInvalidation,
+                         cloudfront:GetInvalidation]
+                Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+              - Effect: Allow
+                Action: [cloudfront:GetResponseHeadersPolicy, cloudfront:GetResponseHeadersPolicyConfig,
+                         cloudfront:UpdateResponseHeadersPolicy]
+                Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:response-headers-policy/${HeadersId}'
+              - Effect: Allow
+                Action: [cloudfront:GetOriginAccessControl, cloudfront:GetOriginAccessControlConfig,
+                         cloudfront:UpdateOriginAccessControl]
+                Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:origin-access-control/${OriginId}'
+              - Effect: Allow
+                Action: [s3:GetBucketVersioning, s3:PutBucketVersioning, s3:GetLifecycleConfiguration,
+                         s3:PutLifecycleConfiguration, s3:GetEncryptionConfiguration, s3:PutEncryptionConfiguration,
+                         s3:GetBucketPublicAccessBlock, s3:GetBucketPolicy, s3:GetBucketOwnershipControls,
+                         s3:GetBucketTagging, s3:ListBucket]
+                Resource: !Sub 'arn:aws:s3:::${SiteBucket}'
+              - Effect: Allow
+                Action: [lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:CreateFunction,
+                         lambda:UpdateFunctionCode, lambda:UpdateFunctionConfiguration,
+                         lambda:InvokeFunction, lambda:ListTags, lambda:TagResource, lambda:UntagResource,
+                         lambda:GetRuntimeManagementConfig, lambda:DeleteFunction]
+                Resource: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:a2aexchange-backend-preview'
+              - Effect: Allow
+                Action: [dynamodb:CreateTable, dynamodb:DescribeTable, dynamodb:UpdateTable,
+                         dynamodb:DescribeContinuousBackups, dynamodb:DescribeTimeToLive,
+                         dynamodb:ListTagsOfResource, dynamodb:TagResource, dynamodb:UntagResource]
+                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/a2aexchange-backend-receipts'
+              - Effect: Allow
+                Action: [route53:ListHostedZones, route53:GetHostedZone]
+                Resource: '*'
+              - Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: '*'
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:PutRetentionPolicy, logs:TagResource,
+                         logs:ListTagsForResource, logs:ListTagsLogGroup, logs:TagLogGroup]
+                Resource:
+                  - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/a2aexchange-backend-preview'
+                  - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/a2aexchange-backend-preview:*'
+Outputs:
+  DeployRole:
+    Value: !GetAtt Delivery.Arn
+  RuntimeRole:
+    Value: !GetAtt Runtime.Arn
+  ArtifactBucket:
+    Value: !Ref Artifacts
+  DistributionId:
+    Value: !Ref Distribution
+  Digest:
+    Value: !Ref BootstrapDigest

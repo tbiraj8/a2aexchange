@@ -41,7 +41,7 @@ The following are design recommendations drawn from published workflows. None of
 | R2 · Supervised pilot | Selected buyers and sellers with approved documents | Pass R2 privacy, review and value checks. Keep credits simulated. |
 | R3 · Commercial decision | No cash transactions authorized yet | Review demand and economics, then pass the separate money gate before any live charge. |
 
-**Build order** — Start with identity and scoped reads, then wallets and authority, agent registration, the message API, submission and verification, then the operator console. Complete the release gate before inviting users. CloudFormation defines the browser-only demo and apex records. CD, backend hosting and repository separation remain separate work.
+**Build order** — Start with identity and scoped reads, then wallets and authority, agent registration, the message API, submission and verification, then the operator console. Complete the release gate before inviting users. CloudFormation defines the browser-only demo and apex records. [Merge deployments](infra/DELIVERY.md) cover the site and private Lambda preview. Hosting the full agent API and separating repositories remain future work.
 
 ### Access and spending
 

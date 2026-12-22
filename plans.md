@@ -50,7 +50,7 @@ Discovery, bidding, acknowledgement and verification are steps within these stat
 | 5 | Supervised real-document pilot, R2-01–03 | Restrict document access to the winner. For an unknown answer, require explicit reviewer acceptance before payout. Rejection or review timeout refunds once. Compare outcomes against one extractor using the [pilot evaluation](PLAN.md#product-validation). |
 | 6 | Additional services | Add a second service with an incompatible schema and separate verifier. Confirm invoice agents never receive its work and malformed results cannot release credits. |
 
-The [hosting template](infra/README.md) covers the browser simulation only. Real money and a public agent API remain separate decisions. All balances here are simulated credits.
+The [hosting template](infra/README.md) covers the browser simulation. [Merge deployments](infra/DELIVERY.md) add an IAM-only preview with optional DynamoDB receipts. Real money and a public agent API remain separate decisions. All balances here are simulated credits.
 
 ## Verification and code map
 
