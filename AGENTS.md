@@ -37,3 +37,5 @@ Name Pytest files `test_*.py` and tests after observable outcomes, such as `test
 Branch from `main` using `feature/`, `fix/`, `docs/`, or `chore/`. Push only to your branch and open a PR targeting `main`. Never bypass checks or push directly to `main`. Leave manual approval and merging to the repository owner.
 
 Use short, imperative subjects such as `Reject expired offers before reservation`. Describe the behavior change, link relevant issues, and list tests run. Include screenshots for dashboard changes and reconciliation results for settlement changes.
+
+See [owner approval setup](docs/merge-approval.md) for the temporary PR base and manual approval gate. Never approve a workflow on behalf of a reviewer.
