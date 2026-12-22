@@ -6,7 +6,9 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Response, Request
+from fastapi.responses import StreamingResponse
+from backend.market import event, SELLERS
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -63,6 +65,7 @@ def submit(job: JobRequest, response: Response):
             ON CONFLICT (request_id) DO NOTHING RETURNING *
         """, values).fetchone()
         if created:
+            event(db, created["id"], "Invoice extraction requested")
             return created
 
         # A concurrent insert may only become visible in a new statement.
@@ -99,3 +102,52 @@ def balances():
 def invoices():
     with connect() as db:
         return db.execute("SELECT * FROM invoices ORDER BY id").fetchall()
+
+
+@app.get("/ledger")
+def ledger(job_id: UUID | None = None):
+    with connect() as db:
+        if job_id:
+            return db.execute("SELECT * FROM transfers WHERE job_id=%s ORDER BY id",
+                              (job_id,)).fetchall()
+        return db.execute("SELECT * FROM transfers ORDER BY id DESC").fetchall()
+
+
+@app.get("/snapshot")
+def snapshot():
+    with connect() as db:
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        return {
+            "sellers": [dict(id=s, name=n, quote=q, eta=t) for s,n,q,t in SELLERS],
+            "jobs": db.execute("SELECT * FROM jobs ORDER BY created_at DESC").fetchall(),
+            "accounts": db.execute("SELECT * FROM accounts ORDER BY id").fetchall(),
+            "ledger": db.execute("SELECT * FROM transfers ORDER BY id DESC").fetchall(),
+            "events": db.execute("SELECT * FROM events ORDER BY id DESC").fetchall(),
+        }
+
+
+@app.get("/jobs/{job_id}/events")
+async def stream(job_id: UUID, request: Request):
+    import asyncio
+    from fastapi.encoders import jsonable_encoder
+
+    async def updates():
+        cursor = int(request.headers.get("last-event-id", "0"))
+        while True:
+            async with await psycopg.AsyncConnection.connect(
+                    os.environ["DATABASE_URL"], row_factory=dict_row) as db:
+                status = await db.execute("SELECT next_action FROM jobs WHERE id=%s", (job_id,))
+                job = await status.fetchone()
+                changes = await db.execute(
+                    "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id", (job_id, cursor))
+                rows = await changes.fetchall()
+            for row in rows:
+                cursor = row["id"]
+                yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
+            if not job or not job["next_action"]:
+                yield "event: closed\ndata: {}\n\n"
+                return
+            await asyncio.sleep(0.5)
+
+    return StreamingResponse(updates(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
