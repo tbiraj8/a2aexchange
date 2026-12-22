@@ -57,7 +57,10 @@ try {
     (name) => run.outcomes[name] + " " + name.toLowerCase(),
   );
   for (const [name, count] of Object.entries(run.outcomes)) {
-    assert.equal(await page.locator("#chart i." + name.toLowerCase()).count(), count);
+    assert.equal(
+      await page.locator("#chart i." + name.toLowerCase()).count(),
+      count,
+    );
   }
   assert.deepEqual(await page.locator("figure li").allTextContents(), outcomes);
   assert.equal(
@@ -87,6 +90,15 @@ try {
   await page
     .getByRole("link", { name: /A2A Exchange/ })
     .click({ timeout: 3000 });
+  await page
+    .getByRole("heading", { name: "Let agents bid on invoice extraction." })
+    .waitFor();
+  await page.evaluate(() => {
+    location.hash = "workspaces";
+  });
+  await page.waitForURL("https://a2aexchange.net/demo#workspaces", {
+    timeout: 5000,
+  });
   await page.goto("https://a2aexchange.net/#workspaces");
   await page.waitForURL("https://a2aexchange.net/demo#workspaces", {
     timeout: 3000,

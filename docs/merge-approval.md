@@ -1,15 +1,14 @@
-# Owner approval on pull requests
+# Pull request reviews on main
 
-GitHub [does not count a PR author's own review](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request).
-For this solo repository, use a [protected Actions environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
-An authorized owner may approve a run they triggered. Opening a PR does not grant anyone permission to approve.
+Two active GitHub rulesets target the default branch, `main`.
 
-## Activation order
+| Ruleset | Required for merge | Exception |
+| --- | --- | --- |
+| [protect-main](https://github.com/tbiraj8/a2aexchange/rules/30183798) | A pull request and the GitHub Actions **Marketplace CI** check. Force pushes and branch deletion are blocked. | None |
+| [main-review](https://github.com/tbiraj8/a2aexchange/rules/30262797) | One approving GitHub PR review | Only `tbiraj8` can bypass this rule when merging a pull request. |
 
-1. In repository Settings → Environments, create `merge-approval`. Enable required reviewers and select `tbiraj8`. Leave **Prevent self-review** off. Disable administrator bypass. Store no secrets in this environment.
-2. Publish the workflow on the PR branch. Target `main`. The workflow also matches the former temporary base `feature/merge-approval`. Confirm **Manual Approval** waits for review. A green job on an unprotected environment is insufficient. Configure the environment and rerun before changing branch rules.
-3. Edit the active `protect-main` ruleset. Keep the default branch target, PR requirement, empty bypass list, deletion and force-push protections. Require the **Manual Approval** status check from GitHub Actions. In the same save set required native approvals to zero and disable requirements for additional reviews or last-pusher approval. Keep other checks intact.
-4. From the PR open Actions → Merge Approval → Review deployments. Inspect the head SHA and approve the environment. The job records that SHA without checking out code or deploying the app. Merge remains a separate owner action.
-5. Verify a new commit requires a fresh approval, rejection blocks the merge, and users outside the reviewer list cannot approve.
+The exception follows the person merging. If someone else merges an owner-authored PR, they still need an approving review. A comment alone does not count. When merging without a review, the owner can select the [PR-only bypass](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository) in GitHub after CI passes. The owner must perform that action personally.
 
-This workflow assumes trusted write access. A contributor who can change the workflow could replace a job with one using the same check name. Before accepting untrusted code, enforce an independently controlled workflow or GitHub App and test that a modified PR cannot satisfy the gate without review.
+Keep the minimum review count at zero in `protect-main`. The separate `main-review` ruleset supplies the approval requirement. Keep the CI check in the ruleset with no bypass list. If renaming the check, coordinate the workflow and ruleset changes so that the required check continues to run on every PR.
+
+GitHub enforces reviews through branch rules. The former `merge-approval` environment is unused. The `prod` environment controls AWS deployment after merge.

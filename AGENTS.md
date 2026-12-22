@@ -43,4 +43,4 @@ If authorized to create a branch, branch from `main` using `feature/`, `fix/`, `
 
 Use short, imperative subjects such as `Reject expired offers before reservation`. Describe the behavior change, link relevant issues, and list tests run. Include screenshots for dashboard changes and reconciliation results for settlement changes.
 
-See [owner approval setup](docs/merge-approval.md) for the manual approval gate on `main`. Never approve a workflow on behalf of a reviewer.
+See [pull request reviews](docs/merge-approval.md) for the rules on `main`. Never use the owner review exception or approve a workflow on behalf of a reviewer.

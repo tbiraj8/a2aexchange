@@ -52,12 +52,12 @@ The release uploads demo.html as the extensionless S3 object `demo` with HTML co
 
 ## Production environment
 
-Use one [GitHub deployment environment](https://github.com/tbiraj8/a2aexchange/settings/environments) named `prod` for both AWS workflows. The `merge-approval` environment remains a [separate review gate](../docs/merge-approval.md) with no AWS credentials.
+Use one [GitHub deployment environment](https://github.com/tbiraj8/a2aexchange/settings/environments) named `prod` for both AWS workflows. GitHub [branch rules](../docs/merge-approval.md) handle PR reviews separately.
 
 1. Create `prod` before merging. Under deployment branches and tags, choose selected branches and tags. Add only the branch `main`, with no tag rules. Require owner approval and disable administrator bypass.
 2. Verify the [OIDC subject](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) ends in `:environment:prod`. This makes the environment branch restriction essential. Run the bootstrap below to update the previous branch trust and the S3 demo permission.
 3. Use the account that already hosts the site. Switching account IDs alone cannot migrate the site or DNS. Bootstrap sets `AWS_ACCOUNT_ID`, `AWS_REGION` and `AWS_DEPLOY_ROLE_ARN` in `prod`. For the optional [Free Plan alert](lab/README.md#optional-billing-alert-in-prod), use a separate budget role in that same environment.
-4. After verifying the new setup, retire unused development settings and old trust policies. Keep the merge approval gate.
+4. After verifying the new setup, retire unused development settings and old trust policies. Keep both main branch rulesets active.
 
 ## One-time owner bootstrap
 
