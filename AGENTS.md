@@ -20,6 +20,8 @@ Run from the repository root with Docker Compose.
 | `make test` | Run the automated test suite. |
 | `make reset` | Clear and reseed only the local demo database. |
 | `make benchmark` | Run 100 jobs with ten concurrent workers against a disposable database. |
+| `make agents` | Run the isolated buyer and seller protocol lab. |
+| `sh infra/release.sh check` | Build public assets and run site checks including cfn-lint. |
 
 Use recorded responses by default so local runs require no paid API keys.
 
@@ -39,4 +41,4 @@ Branch from `main` using `feature/`, `fix/`, `docs/`, or `chore/`. Push only to 
 
 Use short, imperative subjects such as `Reject expired offers before reservation`. Describe the behavior change, link relevant issues, and list tests run. Include screenshots for dashboard changes and reconciliation results for settlement changes.
 
-See [owner approval setup](docs/merge-approval.md) for the temporary PR base and manual approval gate. Never approve a workflow on behalf of a reviewer.
+See [owner approval setup](docs/merge-approval.md) for the manual approval gate on `main`. Never approve a workflow on behalf of a reviewer.

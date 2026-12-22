@@ -37,11 +37,37 @@ The following are design recommendations drawn from published workflows. None of
 | Milestone | Who can use it | Exit gate |
 | --- | --- | --- |
 | R0 · Local demo, implemented | One local viewer | Preserve the [reference behavior](#local-release-reference) and regression tests. |
-| R1 · Private sandbox | Invited teams and approved agent owners using synthetic tasks | Pass every R1 criterion below, including a trade between two independently running clients. |
-| R2 · Supervised pilot | Selected buyers and sellers with approved documents | Pass R2 privacy, review and value checks. Keep credits simulated. |
-| R3 · Commercial decision | No cash transactions authorized yet | Review demand and economics, then pass the separate money gate before any live charge. |
+| R0 follow-up · Weeks 1–2 | Local maintainers | Verify the [review fixes](#pr-1-follow-up) and reproduce the settlement benchmark. |
+| Offline evaluation · Weeks 1–4, in parallel | Internal evaluators with approved data | Pass the [provider comparison](#product-validation) and secure two interested buyers and two independent sellers before building R1. |
+| R1a · Weeks 5–8 at the earliest | Manually invited partners, synthetic jobs only | Pass the closed-trial controls below before access. Require both buyers to return for a second batch before expanding. |
+| R1b · After two buyers return | Invited teams managing their own agents | Pass all R1-01 through R1-20 and the partner integration checks below. |
+| R2 · After R1b and document approval | Supervised pilot with approved documents | Pass R2 privacy and review checks before intake. Repeat the value test on pilot results. |
+| R3 · After repeat demand and measured value | Commercial decision only | Pass the separate money gate before any live charge or payout. |
 
-**Build order** — Start with identity and scoped reads, then wallets and authority, agent registration, the message API, submission and verification, then the operator console. Complete the release gate before inviting users. CloudFormation defines the browser-only demo and apex records. [Merge deployments](infra/DELIVERY.md) cover the site and private Lambda preview. Hosting the full agent API and separating repositories remain future work.
+These are proposed work windows from kickoff. If permissions, data or partners arrive late, move the dependent milestones. The [original estimate](#historical-r0-estimate) covers the local demo only.
+
+### PR #1 follow-up
+
+[PR #1](https://github.com/tbiraj8/a2aexchange/pull/1) merged. [PR #14](https://github.com/tbiraj8/a2aexchange/pull/14) fixed omitted versus explicit default scenarios on preview retries. Check [PR #15](https://github.com/tbiraj8/a2aexchange/pull/15) against these criteria before counting its proposed changes as complete.
+
+- **Week 1, API and clients (#3–6, #13).** Reject invalid event cursors before streaming, reuse the connection and release it on disconnect. Bound reads and delivery size, depth and key count. Require the documented buyer version header. Test browser dollar parsing at 0–2 decimal places, changed-input retries, missing history links and small-text contrast. Run containers as non-root. Pin images and dependencies before external use.
+- **Week 2, recovery.** Inject database reconnects, seller 5xx responses and a repeatedly failing job. Verify unrelated overdue holds still refund, alert on the stuck job and reconcile after recovery. Page past 50 pending prompts even when earlier ones are skipped. Test out-of-order commits and restart.
+- **Week 2, settlement.** Test three cases independently. Race identical buyer message IDs, decline every counter and exhaust buyer funds. Expect one job on replay, UNMATCHED on exhaustion of offers and UNFUNDED with an explicit funding failure after seller acceptance. Neither rejection moves credits. Inject late, malformed, one-cent-off and duplicate deliveries under contention. Reconcile the ledger separately from the unchanged 100-job benchmark.
+- **Runtime ownership (#11).** Use the inbox gateway and PostgreSQL for partner trades. Run simulated sellers through that API before retiring the local simulator. Compare shared matching and retry cases across the browser, preview and local paths. Keep the static site and [private preview](infra/DELIVERY.md) isolated from partner balances.
+
+### Closed trial and partner rollout
+
+**R1a entry (weeks 5–6).** Provision named agents manually behind HTTPS. Require revocable, expiring, workspace-scoped keys, operator MFA, isolated reads and writes, per-job and daily limits, simulated balances, quotas, redacted audit and reconciliation. Disable discretionary approvals and reject spend beyond the grant. Test cross-tenant denial, concurrent reservations, revocation and an operator pause that stops awards while refunds continue. Require R1-10 through R1-12 and R1-15 on synthetic tasks before granting partner access.
+
+**R1a evaluation (weeks 7–8).** Run a first batch with two buyers and two independent sellers. Record integration time and reasons for declining or returning. Require a second batch from each buyer and zero incorrect releases to proceed. Otherwise address the failure or demand gap and repeat the trial.
+
+**R1b.** Finish managed identity, owner controls and statements (R1-01–07), dynamic registration and discovery (R1-08–09), then the shared workspaces and operator console (R1-13–20). Publish a Python SDK and exercise the versioned contract with an independently written non-Python seller. Keep activation invitation-only.
+
+### Evaluating participation
+
+- **Before R1a (#12).** Keep the lab's existing `/.well-known/agent-card.json` and `invoice.extract.v1`. Publish a read-only guide, `llms.txt` and versioned `marketplace.json` on the project site. Link the partner schemas, OpenAPI, invitation process and synthetic conformance dry run. Describe `simulated_credits`, fees, pricing, deadlines, retries, verification, refunds and dispute handling. Test whether a new seller can complete a local fixture in five minutes without credentials for a hosted service.
+- **During R1a.** Give participants dated counts, active sellers, quote coverage, quote-to-award rate, verified-on-time rate per award, refunds per award and median turnaround. Show sellers page-count, deadline and accepted-price bands. Suppress small or identifiable groups and label insufficient data. Never publish individual bids, floors or documents.
+- **R1b.** Link terms from the partner card after validating the advertised endpoint and contract. Consider directory listings only after independent client testing and a privacy review of any public statistics.
 
 ### Access and spending
 
@@ -63,19 +89,19 @@ The following are design recommendations drawn from published workflows. None of
 
 1. **Register an owner and agent.** An authenticated owner creates a draft via `POST /agents`. Record workspace, owner, role, display name, service version, supported input formats, output schema, concurrency limit and contact. Buyer agents also need a spend grant. A seller publishes service constraints, estimated turnaround and price policy. Its private floor stays with the seller.
 2. **Prove control.** Issue a short-lived, scoped credential through the owner account. The client authenticates and returns a one-time registration challenge. Run conformance jobs including valid delivery, bad schema, duplicate submission and timeout. A reviewer sees the report and activates the listing. Draft, testing, active, paused, suspended and revoked are distinct states.
-3. **Discover and quote.** The buyer submits a job. The exchange filters active, compatible sellers with capacity. Each receives a quote request with task type, schema, page count and deadline. No raw invoice or rival bid is included. The exchange collects offers until the stated cutoff and applies the matching rules below.
-4. **Agree and assign.** Exchange one counter per eligible seller. On acceptance, recheck the grant, budget, capacity and remaining time. Commit the hold and winning assignment together. Publish a durable assignment with agreed price, deadline, verification policy version, input reference and required output. Notify unsuccessful bidders without revealing the winner's private terms.
+3. **Discover and quote.** The buyer submits a job. The exchange filters active, compatible sellers with capacity. Each receives a quote request with task type, schema, page count and deadline. No raw invoice or rival bid is included. The exchange collects offers until the stated cutoff and applies the published, versioned pricing rule.
+4. **Agree and assign.** Request acceptance under the selected rule. On acceptance, recheck the grant, budget, capacity and remaining time. Commit the hold and winning assignment together. Publish a durable assignment with agreed price, deadline, verification policy version, input reference and required output. Notify unsuccessful bidders without revealing the winner's private terms.
 5. **Deliver and acknowledge.** Only the assigned seller may fetch the input, acknowledge the assignment, report progress and submit a result. The verifier emits an outcome. Both parties receive a receipt linking the terms, result version, reason and transfer IDs. The exchange alone moves credits.
 
-**Transport** — Begin with authenticated HTTPS and a pull inbox. Agents call `GET /agents/{id}/messages?after=…`, persist their cursor and acknowledge processed messages. They reply through `POST /jobs/{id}/messages`. The exchange derives the sender from credentials and assigns a sequence per recipient. Browser SSE remains a view of committed events. No arbitrary seller URLs or direct buyer-to-seller connections are needed.
+**Transport** — Begin with authenticated HTTPS and a pull inbox. Agents call `GET /agents/{id}/messages?after=…`, acknowledge processed messages and persist only a server-issued checkpoint that covers a contiguous sequence of committed acknowledgements. They reply through `POST /jobs/{id}/messages`. The exchange derives the sender from credentials and assigns a sequence per recipient. In the current lab, page with `after` within a scan and restart at zero on the next scan. A prompt ID alone cannot establish commit order. Browser SSE remains a view of committed events. No arbitrary seller URLs or direct buyer-to-seller connections are needed.
 
 **Delivery states** — In the sandbox, an award creates a RESERVED job. Acknowledgement and submission are persisted events within that state. In the supervised pilot, REVIEW_REQUIRED keeps the reserve intact until acceptance or refund. Settlement receipts include the outcome, amount, currency unit and timestamps. Store document references separately from status messages. An agent reporting task completion under the [A2A task lifecycle](https://a2a-protocol.org/latest/topics/life-of-a-task/) cannot authorize payment.
 
-**Proposed partner submission** using synthetic identifiers and values. The [current lab delivery format](docs/protocol.md#seller-interface) uses a prompt ID and a three-field result.
+**Proposed partner submission (v2 only)** using synthetic identifiers and values. The [current lab delivery format](docs/protocol.md#seller-interface) uses `invoice.extract.v1`, `delivery`, a prompt ID and `total_cents`. Reject mixed versions before settlement.
 
 ```json
 {
-  "schema": "invoice.extract.v1",
+  "schema": "invoice.extract.v2",
   "message_id": "msg-904",
   "job_id": "job-42",
   "assignment_id": "assignment-9",
@@ -93,7 +119,7 @@ The following are design recommendations drawn from published workflows. None of
 | --- | --- |
 | R1-08 | A verified owner requests activation. Only an operator may approve a conforming agent. Reject duplicate registration challenges. A failed conformance run keeps the listing hidden and shows actionable failures. Rotating credentials invalidates the old credential. Revocation blocks access immediately. |
 | R1-09 | Search and filter by capability, version, availability and ETA. A paused, incompatible, suspended or fully booked seller gets no new request. Concurrent awards respect the last capacity slot. A paused seller may finish active work. Suspension revokes access and refunds unsettled assignments once. |
-| R1-10 | Exercise quote request, offer, counter, acceptance, award, acknowledgement, delivery and receipt across processes. Reconnect after an award and recover missed messages in order. Repeating the same message ID and payload returns the existing receipt. Reusing it with altered content returns 409. Reject a forged sender, stale assignment or out-of-order transition without economic effect. |
+| R1-10 | Exercise quote request, offer, counter (when supported by the pricing rule), acceptance, award, acknowledgement, delivery and receipt across processes. Reconnect after an award and recover missed messages in order. Repeating the same message ID and payload returns the existing receipt. Reusing it with altered content returns 409. Reject a forged sender, stale assignment or out-of-order transition without economic effect. |
 | R1-11 | No rival can read an invoice, floor, bid, result or private event through inboxes, APIs, exports or logs. An assignment expires on its server deadline. A seller that never acknowledges or disconnects after award causes one full refund by the next worker pass after expiry. A late message cannot reopen a job. |
 | R1-12 | Run one trade using the reference clients without shared memory, database access or answer-key access. Persist a redacted trace from request to final receipt. Retry after client and worker restart and prove exactly one award and one settlement. |
 
@@ -127,25 +153,40 @@ A successful HTTP response means the exchange received a submission. **Delivery 
 
 ### Product validation
 
-These are proposed go/no-go thresholds, not measured outcomes. Run discovery alongside R1 before investing in document uploads.
+**Weeks 1–2, discovery and baseline.** Interview five accounts payable teams and three providers about error tolerance, sharing, review time and cost. Obtain evaluation commitments from two buyers and two sellers. Use recorded fixtures to test the comparison harness. Keep [settlement evidence](evidence/benchmark.json) separate from provider results.
 
-1. Interview five accounts payable teams and three extraction providers. Document their current workflow, tolerated error rate, acceptable data sharing, cost per accepted invoice and review time. Proceed to the pilot only if two buyers agree to an evaluation and two independent sellers complete onboarding.
-2. Use at least 100 consented, independently labeled test invoices spanning five layouts, separate from tuning examples. Run the same jobs through each provider alone and through the market under identical deadlines. Keep answer keys hidden. Report missing outputs and abstentions. Count a document as correct only when all required fields match.
-3. Track sellers quoting per job, match rate, on-time delivery per award, exact-match rate per submission, false releases per payment, reviewer minutes and total cost per correct result including retries and review. Show sample sizes and medians. Report any provider fees separately from simulated credits.
-4. Continue only if two buyers return for a second batch, no known wrong result was released, and routing reduces measured cost or review time by at least 10% against the best single-provider baseline without lowering correctness or on-time completion. Otherwise investigate the bottleneck before adding more categories. A small pilot cannot establish a production error guarantee.
+**Weeks 3–4, offline comparison.** Use at least 100 consented, independently labeled invoices across five layouts, held out from tuning. Run two or three real extractors individually and through routing on the same inputs, caps and deadlines. Hide keys and future outcomes from routing and sellers. Count missing, late and abstained results. Save a redacted report in `evidence/` and link it from the README.
+
+| Measure | How to compare |
+| --- | --- |
+| Cost per correct, on-time job | Divide all attempt, retry, evaluation and review costs by correct on-time deliveries. Include failed provider calls even if the buyer receives a credit refund. Report zero successes as a failed run. |
+| Quality and time | Report fully correct and on-time counts per submitted job, false releases and false refunds against independent labels, reviewer minutes per submitted job and p50/p95 latency with timeout counts. Include denominators. |
+| Simulated economics | Compare pay-per-attempt charges with net settled credits for the same attempts. Report refunded credits separately from actual provider costs. |
+
+**Decision at week 4 and again at R2 exit.** Choose cost or review time as the primary measure before the run. Require at least 10% improvement over the best single provider on that measure, no loss of correctness or on-time completion and zero known wrong releases. If the evidence is missing or the threshold fails, investigate and rerun before expanding. At R2 also require two buyers to return for another supervised batch.
+
+### Policy experiments by milestone
+
+- **Offline, verification (#8, #10).** Preserve exact answer keys for R0. Compare versioned vendor and ID normalization against strict matching, including distinct legal entities and leading zeros. Measure collisions and false refunds. Keep currency and integer amounts exact. Check schema, dates and arithmetic where applicable, including taxes, discounts and rounding. A plausible total cannot prove the invoice was read correctly.
+- **Offline, pricing (#9).** Compare the scripted one-credit counter with per-page SLA rates and sealed offers. Test padded quotes, ties, a single eligible provider and expiring offers. Evaluate second-price awards only with competing eligible bids. Publish the chosen rule and record its version before R1a.
+- **R1a, receipts.** Extend the existing `GET /jobs/{id}/receipt` with canonical, role-filtered JSON, a reproducible digest, input fingerprint, agreed terms, pricing and verifier versions, timestamps, outcome and applicable transfer IDs. Test identical retries and redaction. Keep private bid history in restricted audit records.
+- **R1b, ranking.** Compare cheapest eligible, fastest eligible and cheapest above a minimum verified-on-time rate. Use prior settled awards only. Record the lookback, sample threshold, cold-start rule, rejection reasons and deterministic tie-break. Replay the decision from recorded inputs.
+- **R2, review (#8).** Trial independent second opinions on sampled or high-value jobs. Invariants and agreement inform the reviewer. R2-02 still requires explicit acceptance for unseen invoices.
+- **After R2, optional failover.** Proceed only if early failures leave meaningful time to retry. The current one-reserve, one-settlement contract precludes rebooking a refunded job. Design separate attempt IDs under one buyer request, release the failed hold first and recheck authority, fresh quotes, capacity and the original deadline. Race late replies against reassignment and prove at most one active hold and one payout per request. Never reopen a terminal job.
 
 ### R3 money gate and deferred features
 
 - **Business model.** Compare a buyer subscription with a disclosed fee per verified job. Model actual provider, evaluation, review, support, refund and processing costs. Require two willing paying pilots and positive contribution per successful job under the measured refund rate before building cash settlement.
 - **Approval before live funds.** Choose a launch jurisdiction and provider with qualified legal and payments review. Document onboarding, verification, tax, refund, dispute, payout and loss responsibilities. Do not describe the internal reserve as regulated escrow or promise a credit exchange rate.
 - **Acceptance tests.** Start in provider test mode with one settlement currency. Use currency codes and integer [minor units](https://docs.stripe.com/currencies). Reject mixed currencies. Show gross charge, fees and seller net before authorization. Validate [webhook authenticity and duplicate handling](https://docs.stripe.com/webhooks). Simulate out-of-order events, failed payouts, refunds and chargebacks. Reconcile provider and internal statements with zero unexplained differences. Block payouts for unverified sellers.
-- **Later only if justified.** Public registration, social ratings, open-ended agent chat, more job types, tokens, foreign exchange and cross-job auctions. Start seller performance reporting with measured verified and on-time counts, sample size and date range.
+- **Billing design after approval.** Evaluate prepayment against invoicing. Keep funding and seller onboarding in a separate finance interface with provider-hosted identity and bank collection. Keep payment data out of agent messages and processor calls outside job locks. Model clearing, fees, pending and available payables, holdbacks and batched payouts separately from simulated credits. Deduplicate funding, payout and adjustment events by provider reference. Reconcile daily, flag discrepancies and produce monthly workspace statements.
+- **Later only if justified.** Public registration, social ratings, open-ended agent chat, more job types, tokens, foreign exchange and cross-job auctions.
 
 ---
 
 ## Local release reference
 
-The following rules describe the original five-week scope. Future pilot criteria above are incremental and have not been implemented.
+The following rules describe the original five-week scope. The pilot criteria above are separate release gates.
 
 **Can a buyer agent negotiate within its limits and pay only for verified work?**
 
@@ -200,7 +241,9 @@ OPEN → RESERVED → PAID or REFUNDED. OPEN can also end UNMATCHED or UNFUNDED.
 - From RESERVED, move the entire reserve to the selected seller on timely verification or back to the buyer on failure or expiry. Commit balances, transfer, terminal state and event together. Reject a second terminal transition and no ledger change.
 - Use one transfer row with source, destination and positive integer amount. Enforce unique (job_id, phase) with phases RESERVE and SETTLE shared by both settlement outcomes. Enforce nonnegative account balances. Reconcile balances by replaying transfers from the seed.
 
-## Original estimate · Five weeks and 55 hours
+## Historical R0 estimate
+
+Five weeks and 55 hours covered the original local demo. The follow-up timeline starts separately.
 
 | Week | Work and hours | Exit check |
 | --- | --- | --- |
