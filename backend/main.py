@@ -54,18 +54,25 @@ class JobRequest(BaseModel):
 
 @app.post("/jobs", status_code=201, responses={200: {"description": "Replay"}})
 def submit(job: JobRequest, response: Response):
-    values = job.model_dump()
+    return create_job(job, response, "local")
+
+
+def create_job(job, response, transport):
+    values = dict(job.model_dump(), transport=transport)
     with connect() as db:
         if not db.execute("SELECT 1 FROM invoices WHERE id = %s", (job.invoice_id,)).fetchone():
             raise HTTPException(404, "Unknown invoice")
         created = db.execute("""
-            INSERT INTO jobs (request_id, invoice_id, budget, deadline_seconds, scenario, deadline_at)
+            INSERT INTO jobs (request_id, invoice_id, budget, deadline_seconds, scenario, transport, deadline_at)
             VALUES (%(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
-                    %(scenario)s, statement_timestamp() + %(deadline_seconds)s * interval '1 second')
+                    %(scenario)s, %(transport)s, statement_timestamp() + %(deadline_seconds)s * interval '1 second')
             ON CONFLICT (request_id) DO NOTHING RETURNING *
         """, values).fetchone()
         if created:
             event(db, created["id"], "Invoice extraction requested")
+            if transport == "inbox":
+                from backend.exchange import invite
+                invite(db, created)
             return created
 
         # A concurrent insert may only become visible in a new statement.

@@ -12,7 +12,7 @@ SELLERS = [("S01", "Budget", 6, 45), ("S02", "Standard", 8, 20),
 FLOORS = {"S01": 5, "S02": 7, "S03": 10}
 
 
-def negotiate(bids, budget, remaining, floors=FLOORS):
+def ranked(bids, budget, remaining):
     eligible = []
     for bid in bids:
         reasons = []
@@ -25,7 +25,11 @@ def negotiate(bids, budget, remaining, floors=FLOORS):
         bid["reason"] = " · ".join(reasons) or "Eligible"
         if not reasons:
             eligible.append(bid)
-    for bid in sorted(eligible, key=lambda b: (b["quote"], b["id"])):
+    return sorted(eligible, key=lambda b: (b["quote"], b["id"]))
+
+
+def negotiate(bids, budget, remaining, floors=FLOORS):
+    for bid in ranked(bids, budget, remaining):
         bid["counter"] = bid["quote"] - 1
         floor = floors[bid["id"]]
         if bid["counter"] >= floor:
@@ -75,7 +79,10 @@ def advance(db, jid=None, simulated=None):
         return False
     jid = job["id"]
     bids = job["bids"]
-    if job["state"] == "RESERVED":
+    if job["transport"] == "inbox":
+        from backend.exchange import timeout
+        timeout(db, job)
+    elif job["state"] == "RESERVED":
         settle(db, job, simulated)
     elif now >= job["deadline_at"]:
         close(db, jid, "UNMATCHED", "Deadline passed before agreement", bids)
@@ -100,18 +107,24 @@ def advance(db, jid=None, simulated=None):
         if not winner:
             close(db, jid, "UNMATCHED", "No acceptable offer", bids)
             return True
-        price = job["price"] = winner["counter"]
-        if not db.execute("""UPDATE accounts SET credits=credits-%s
-                             WHERE id='buyer' AND credits >= %s""", (price, price)).rowcount:
-            close(db, jid, "UNFUNDED", "Insufficient buyer credits", bids)
-            return True
-        due = (job["deadline_at"] if job["scenario"] == "expired"
-               else now + timedelta(seconds=winner["eta"]))
-        db.execute("""UPDATE jobs SET state='RESERVED', seller=%s, price=%s,
-                      reserved=%s, bids=%s, next_action=%s WHERE id=%s""",
-                   (winner["id"], price, price, Jsonb(bids), due, jid))
-        transfer(db, job, "RESERVE")
-        event(db, jid, f'Buyer countered {winner["quote"]} → {price} · {price} credits reserved')
+        reserve(db, job, winner, now)
+    return True
+
+
+def reserve(db, job, winner, now):
+    jid, bids = job["id"], job["bids"]
+    price = job["price"] = winner["counter"]
+    if not db.execute("""UPDATE accounts SET credits=credits-%s
+                         WHERE id='buyer' AND credits >= %s""", (price, price)).rowcount:
+        close(db, jid, "UNFUNDED", "Insufficient buyer credits", bids)
+        return False
+    due = (job["deadline_at"] if job["scenario"] == "expired" or job["transport"] == "inbox"
+           else now + timedelta(seconds=winner["eta"]))
+    db.execute("""UPDATE jobs SET state='RESERVED', seller=%s, price=%s,
+                  reserved=%s, bids=%s, next_action=%s WHERE id=%s""",
+               (winner["id"], price, price, Jsonb(bids), due, jid))
+    transfer(db, job, "RESERVE")
+    event(db, jid, f'Buyer countered {winner["quote"]} → {price} · {price} credits reserved')
     return True
 
 
@@ -121,13 +134,14 @@ def close(db, jid, state, reason, bids):
     event(db, jid, reason)
 
 
-def settle(db, job, simulated):
+def settle(db, job, simulated, actual=None):
     db.execute("""SELECT id FROM accounts WHERE id IN ('buyer',%s)
                   ORDER BY id FOR NO KEY UPDATE""", (job["seller"],))
     key = job["invoice_id"]
-    actual = RESPONSES[key].copy()
-    if job["scenario"] == "wrong_total":
-        actual["total_cents"] += 1
+    if job["transport"] == "local":
+        actual = RESPONSES[key].copy()
+        if job["scenario"] == "wrong_total":
+            actual["total_cents"] += 1
     checks = verify(ANSWERS[key], actual)
     late = clock(db, simulated) >= job["deadline_at"]
     if late:

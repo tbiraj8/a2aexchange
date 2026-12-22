@@ -14,3 +14,7 @@ benchmark:
 	trap 'docker compose -p "$$project" down -v' EXIT; \
 	docker compose -p "$$project" build api >&2; \
 	docker compose -p "$$project" run -T --rm -e DISPOSABLE_DB=yes api python -m backend.benchmark
+
+.PHONY: agents
+agents:
+	@sh agents/run.sh

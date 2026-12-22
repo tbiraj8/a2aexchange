@@ -2,7 +2,7 @@
 
 Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · Local demo only
 
-This independent project simulates agent-to-agent commerce. It does not yet implement the Agent2Agent (A2A) protocol.
+This independent project simulates agent-to-agent commerce. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
 
 **How can a buyer delegate a task to another agent, set a spending limit and pay only when the work checks out?**
 
@@ -26,9 +26,15 @@ The invoice has a face value of **$17.34**. The agent is buying an extraction se
 
 The buyer starts with 100 credits. Once Standard accepts, 93 remain available and 7 are reserved. A matching result releases the 7 to Standard. If the seller returns 1,735 cents instead of 1,734 or misses the deadline, all 7 go back to the buyer.
 
+## Run independent agents
+
+Run `make agents` for a disposable trade between a buyer and three separately running sellers. Run `WRONG_TOTAL=1 EXPECT=REFUNDED make agents` to test a refund. Docker Compose and OpenSSL are required. The lab uses a separate database from the browser demo.
+
+The buyer discovers an Agent Card, sends a structured task and polls for the verified result. Sellers answer private prompts for quotes, counters, acknowledgements and delivery. Read the [message sequence, request examples and retry rules](docs/protocol.md).
+
 ## How agents participate
 
-| Step | Working local demo | Proposed private sandbox |
+| Step | Browser demo | Proposed private sandbox |
 | --- | --- | --- |
 | Join | Docker seeds one buyer and three Python seller strategies. No account or API key is needed. | An invited owner registers an agent, proves control, sets authority and passes compatibility tests. |
 | Communicate | A worker runs the policies in Python and saves decisions in PostgreSQL. FastAPI streams committed events to the browser. | Authenticated clients exchange structured offers, counters and assignments through a resumable inbox. |

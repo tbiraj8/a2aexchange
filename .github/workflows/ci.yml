@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make test
+      - run: make agents
       - run: make benchmark > results.json
       - uses: actions/upload-artifact@v4
         with:
