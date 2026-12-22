@@ -1,7 +1,7 @@
 name: Deploy marketplace
 on:
   push:
-    branches: [feature/merge-approval, main]
+    branches: [main]
   workflow_dispatch:
     inputs:
       target:
@@ -30,6 +30,14 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Check delivery bootstrap
+        env:
+          DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -z "$DEPLOY_ROLE_ARN" ]; then
+            echo "::error::AWS_DEPLOY_ROLE_ARN is missing. Complete the owner bootstrap in infra/DELIVERY.md."
+            exit 1
+          fi
       - name: Refuse stale revisions
         env:
           GH_TOKEN: ${{ github.token }}

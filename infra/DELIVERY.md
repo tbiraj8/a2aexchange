@@ -1,10 +1,29 @@
 # Merge deployments
 
-The [deployment workflow](../.github/workflows/deploy.yml) runs on the protected
-default branch after the owner merges the workflow and completes the bootstrap.
-The current default is `feature/merge-approval`. A push to `feature/job-intake`
-cannot release. Keep PR protection on the default branch. The trigger is a
-push to that branch, so a direct push would also deploy if protection were removed.
+The [deployment workflow](../.github/workflows/deploy.yml) runs on pushes to
+`main` and can be dispatched from `main`. Both require `main` to be the
+repository's default branch. After the owner completes the bootstrap below,
+the workflow runs the full verification suite and deploys the verified revision.
+Keep PR protection on `main`. A direct push could also deploy if protection were removed.
+
+## Pull request checks
+
+[Marketplace checks](../.github/workflows/ci.yml) runs once per pull request
+revision targeting `main`. A new revision cancels the previous run. The jobs
+follow changed paths, so one branch can carry changes across components.
+
+| Changed paths | Checks |
+| --- | --- |
+| `frontend/` | Frontend build, unit tests, hosted browser checks, and gateway smoke test |
+| `backend/` | PostgreSQL tests, settlement benchmark, agent lab, and gateway smoke test. Preview and policy code also runs infrastructure tests. |
+| `infra/` | CloudFormation lint and offline deployment tests. Hosted site files also run frontend checks. |
+| `agents/` | Agent unit tests and protocol lab. Changes to the reference Python client also run settlement checks, and changes to the independent seller also run the gateway smoke test. |
+| Shared fixtures, Docker and Compose files | Checks for their consumers |
+| `.github/` | Full suite |
+| Root documentation and `docs/` | Path detection and the `Marketplace CI` summary |
+
+The summary reports whether the selected jobs passed. Release verification
+runs every component check and produces the hosted build used by deployment.
 
 ## Which resources change?
 
@@ -49,8 +68,8 @@ no public API access. Storage, requests and logging can incur charges.
    merged, run **Actions → Deploy marketplace → Run workflow → auto** there.
    Verify both smoke checks, the public site and the stack events in us-east-1.
 
-Repeat bootstrap if the default moves to `main`, trust changes, or the site
-resources are replaced. Limit workflow editing to trusted reviewers. The AWS
+Repeat bootstrap if the branch trust changes or the site resources are
+replaced. Limit workflow editing to trusted reviewers. The AWS
 trust condition binds a repository and branch, not an individual workflow.
 Keep the bootstrap role owner-managed. Never use the workflow to update itself
 through IAM.
