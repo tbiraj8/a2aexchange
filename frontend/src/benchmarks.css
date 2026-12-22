@@ -1,0 +1,160 @@
+.bench {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 42px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bench form,
+.bench-heading,
+.bench-rate,
+.bench a {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.bench form {
+  align-items: end;
+  background: linear-gradient(110deg, #f2efff, white 65%);
+}
+.bench form > div,
+.bench-heading h2 {
+  margin-right: auto;
+}
+.bench form > div {
+  align-self: center;
+}
+.bench form strong {
+  font-size: 18px;
+}
+.bench p,
+.bench th {
+  color: #575c72;
+  font-size: 13px;
+}
+.bench form label {
+  margin: 0;
+  width: 145px;
+}
+.bench .post,
+.bench select {
+  margin: 0;
+  width: auto;
+  height: 43px;
+  padding-inline: 18px;
+}
+.bench a,
+.bench summary {
+  color: #5036c4;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  gap: 7px;
+  text-decoration: none;
+}
+.bench summary {
+  margin-top: 14px;
+}
+.bench a:hover,
+.bench summary:hover {
+  text-decoration: underline;
+}
+.bench-scroll {
+  overflow: auto;
+  margin: 20px 0 14px;
+}
+.bench table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: right;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.bench th,
+.bench td {
+  padding: 15px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.bench thead th {
+  font-weight: 550;
+  background: #f7f8fc;
+}
+.bench tbody th {
+  color: inherit;
+}
+.bench th:first-child,
+.bench th:nth-child(2),
+.bench td:nth-child(2) {
+  text-align: left;
+}
+.bench table[aria-label="Provider comparison"] tbody tr:first-child {
+  background: #f3f1ff;
+  color: #5036c4;
+  font-weight: 650;
+}
+.bench-rate {
+  flex-wrap: nowrap;
+  gap: 9px;
+}
+.bench progress {
+  height: 10px;
+  width: 92px;
+  accent-color: #168363;
+}
+.bench tr:first-child progress,
+.bench input {
+  accent-color: var(--purple);
+}
+@media (max-width: 950px) {
+  .bar nav {
+    gap: 7px;
+  }
+  .bar nav button {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .bench form > div {
+    width: 100%;
+  }
+}
+@media (max-width: 580px) {
+  .bar nav button {
+    flex-direction: column;
+    justify-content: center;
+    font-size: 11px;
+  }
+  .bar nav {
+    height: 60px;
+  }
+  .bench form label {
+    flex: 1;
+    min-width: 100px;
+  }
+  .bench .post {
+    width: 100%;
+  }
+  .bench-heading {
+    gap: 12px;
+  }
+  .bench-heading h2 {
+    width: 100%;
+  }
+  .bench select {
+    width: 100%;
+  }
+  .bench th,
+  .bench td {
+    padding: 12px 8px;
+  }
+  .bench progress {
+    width: 56px;
+  }
+}
+
+.bench td > progress {
+  display: block;
+  margin: 4px 0 0 auto;
+  width: 80px;
+  height: 7px;
+  accent-color: #637495;
+}

@@ -13,6 +13,7 @@ import {
   Timer,
   Coins,
   BookOpen,
+  ChartColumn,
   CheckCircle2,
   XCircle,
   LockKeyhole,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
+import Benchmarks from "./Benchmarks";
 
 export type Bid = {
   id: string;
@@ -74,7 +76,7 @@ const scenarios: Record<string, string> = {
   wrong_total: "Wrong total",
   expired: "Expired delivery",
 };
-const pages = ["Marketplace", "Job history", "Ledger"];
+const pages = ["Marketplace", "Job history", "Ledger", "Benchmarks"];
 async function api(path: string, body?: object) {
   if (browserDemo) return simulate(path, body);
   const res = await fetch(
@@ -250,7 +252,7 @@ function App() {
             A2A Exchange
           </div>
           <nav>
-            {[Layers, History, BookOpen].map((Icon, i) => (
+            {[Layers, History, BookOpen, ChartColumn].map((Icon, i) => (
               <button
                 key={i}
                 className={page === i ? "on" : ""}
@@ -281,16 +283,21 @@ function App() {
                   "Post an extraction job and watch three seller agents compete.",
                   "Select a job to inspect its bids, delivery and settlement.",
                   "Every movement of simulated credits, newest first.",
+                  "Compare routing with each provider on the same synthetic invoices.",
                 ][page]
               }
             </p>
           </div>
-          <div className="cash">
-            <Wallet />
-            Buyer balance <strong>{balance("buyer")} cr</strong>
-          </div>
+          {page !== 3 && (
+            <div className="cash">
+              <Wallet />
+              Buyer balance <strong>{balance("buyer")} cr</strong>
+            </div>
+          )}
         </div>
-        {page === 0 ? (
+        {page === 3 ? (
+          <Benchmarks />
+        ) : page === 0 ? (
           <div className="grid">
             <form className="card" onSubmit={submit}>
               <h2>
@@ -530,25 +537,27 @@ function App() {
             )}
           </section>
         )}
-        <section className="card funds">
-          <h2>
-            <Coins />
-            Balances
-          </h2>
-          <div>
-            {["buyer", "reserve", "S01", "S02", "S03"].map((id) => (
-              <div key={id}>
-                {id === "reserve" ? <LockKeyhole /> : <Bot id={id} />}
-                <div>
-                  {label(id)}
-                  <strong>
-                    {id === "reserve" ? reserved : balance(id)} cr
-                  </strong>
+        {page !== 3 && (
+          <section className="card funds">
+            <h2>
+              <Coins />
+              Balances
+            </h2>
+            <div>
+              {["buyer", "reserve", "S01", "S02", "S03"].map((id) => (
+                <div key={id}>
+                  {id === "reserve" ? <LockKeyhole /> : <Bot id={id} />}
+                  <div>
+                    {label(id)}
+                    <strong>
+                      {id === "reserve" ? reserved : balance(id)} cr
+                    </strong>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
     </>
   );
