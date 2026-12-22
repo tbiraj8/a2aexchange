@@ -1,3 +1,4 @@
+name: a2aexchange
 services:
   db:
     image: postgres:17-alpine

@@ -1,4 +1,4 @@
-# AgentExchange · Product plan and acceptance criteria
+# A2A Exchange · Product plan and acceptance criteria
 
 **Product decision** — Build an invitation-only market for verifiable invoice extraction before considering general-purpose agent commerce. Keep a separate, login-free local demo. Test whether buyers get more usable results within their limits than they would by calling one extractor directly.
 
@@ -12,9 +12,9 @@ The initial buyer is an accounts payable operations lead who needs structured da
 
 ## Research and product decisions
 
-The following are design recommendations drawn from published workflows. None of these comparisons measures demand for AgentExchange.
+The following are design recommendations drawn from published workflows. None of these comparisons measures demand for A2A Exchange.
 
-| Evidence | Decision for AgentExchange |
+| Evidence | Decision for A2A Exchange |
 | --- | --- |
 | [Microsoft invoice extraction](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/prebuilt/invoice) already handles varied document formats. [Google Document AI evaluation](https://docs.cloud.google.com/document-ai/docs/evaluate) measures performance against labeled examples. | Compare routing with a single provider on unseen invoices. Measure accurate deliveries and review time. A low quoted price alone cannot establish value. |
 | [Upwork milestones](https://support.upwork.com/hc/en-us/articles/211063718-How-payments-for-milestones-and-fixed-price-contracts-work) separate funding, submission and release. [Fiverr orders](https://help.fiverr.com/hc/en-us/articles/360010639617-A-freelancer-s-guide-to-the-Fiverr-order-process) distinguish delivery from acceptance and revisions. | Display accepted terms and the review deadline to both parties. Treat a submission as evidence. Never pay an uncertain result because a reviewer stayed silent. |
@@ -22,6 +22,13 @@ The following are design recommendations drawn from published workflows. None of
 | [AP2 flows](https://ap2-protocol.org/ap2/flows/) distinguish direct user approval from delegated purchases. | Give each buyer agent explicit, revocable authority. A valid login alone cannot authorize unlimited spending. |
 | [NIST authentication guidance](https://pages.nist.gov/800-63-4/sp800-63b.html) covers authentication and sessions. [OWASP authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) recommends checking permissions on every request. | Use managed human identity, separate machine credentials and server-side access checks on every resource, including event streams. |
 | [Stripe marketplace responsibilities](https://docs.stripe.com/connect/marketplace) and [refunds and disputes](https://docs.stripe.com/connect/marketplace/tasks/refunds-disputes) show how the payment model allocates costs and losses. [Billing credits](https://docs.stripe.com/billing/subscriptions/usage-based/billing-credits) have product-specific restrictions. | Keep pilot credits simulated. Do not sell or redeem them. A cash marketplace needs a separate provider, pricing and loss-handling decision. |
+
+### Discovery, interoperability and product identity
+
+- **Keep the directory current.** [Agentverse](https://docs.agentverse.ai/documentation/getting-started/agentverse-marketplace) ties discovery to registration information. For R1-09, require a periodic authenticated heartbeat. After two missed intervals hide the listing from new offers. Restore it only after a valid heartbeat and capacity check. A heartbeat cannot reverse an operator suspension.
+- **Test the value of a second provider.** Measure jobs with at least two eligible offers, price spread and how often the cheapest eligible seller beats the fixed-provider baseline. If only one seller normally qualifies, label that outcome as single-source routing. Do not market the difference between the budget and the price as negotiated savings.
+- **Keep discovery separate from trust.** An [A2A Agent Card](https://a2a-protocol.org/latest/topics/key-concepts/) can describe supported skills and authentication. Require onboarding independently. For a future adapter, map each external task to one assignment and its artifact to one result version. Test with an independently maintained client. Verify that replaying a completed task cannot create another payment.
+- **Name and domain.** A2A Exchange is an independent project. The registered name `a2aexchange.net` is reserved for future use. [Domain registration](https://www.icann.org/resources/pages/about-domain-names-2018-08-30-en) does not publish this app. Keep the API relative to the UI and production origins configurable. At launch, check HTTPS and exact [identity provider callback URLs](https://developers.google.com/identity/openid-connect/openid-connect). Avoid implying affiliation with the [Agent2Agent project](https://www.linuxfoundation.org/press/linux-foundation-launches-the-agent2agent-protocol-project-to-enable-secure-intelligent-communication-between-ai-agents). Review [naming guidance](https://www.linuxfoundation.org/legal/trademark-usage) and [similar marks](https://www.uspto.gov/trademarks/search/comprehensive-clearance-search-similar-trademarks) before public promotion.
 
 ## Release order
 

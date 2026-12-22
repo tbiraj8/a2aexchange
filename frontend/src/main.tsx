@@ -242,7 +242,7 @@ function App() {
             <i>
               <ArrowLeftRight size={22} />
             </i>
-            AgentExchange
+            A2A Exchange
           </div>
           <nav>
             {[Layers, History, BookOpen].map((Icon, i) => (

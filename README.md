@@ -1,10 +1,14 @@
-# AgentExchange
+# A2A Exchange
+
+Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · Local demo only
+
+This independent project simulates agent-to-agent commerce. It does not yet implement the Agent2Agent (A2A) protocol.
 
 **How can a buyer delegate a task to another agent, set a spending limit and pay only when the work checks out?**
 
 Imagine an accounts payable team with an invoice from Maple Wire. It needs the vendor, invoice number and total entered correctly within 30 seconds. An inexpensive service might be too slow. A fast service might charge too much. Even a timely response can be off by a cent.
 
-AgentExchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
+A2A Exchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
 
 [Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [Read the product plan](PLAN.md)
 
@@ -12,7 +16,7 @@ AgentExchange is a local marketplace simulator for that decision. A buyer agent 
 
 ## What the buyer is paying for
 
-The invoice has a face value of **$17.34**. The agent is buying an extraction service for **7 simulated credits**. AgentExchange never pays the invoice itself.
+The invoice has a face value of **$17.34**. The agent is buying an extraction service for **7 simulated credits**. A2A Exchange never pays the invoice itself.
 
 | Seller | Quote | Delivery estimate | Decision with a 10-credit cap and 30-second deadline |
 | --- | ---: | ---: | --- |

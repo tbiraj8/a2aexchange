@@ -39,7 +39,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="AgentExchange", lifespan=lifespan)
+app = FastAPI(title="A2A Exchange", lifespan=lifespan)
 PositiveInt32 = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 
 
