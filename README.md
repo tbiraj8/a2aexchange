@@ -1,13 +1,37 @@
 # AgentExchange
 
-A buyer agent negotiates with three scripted sellers, reserves simulated
-credits, then pays only after an exact match on vendor, invoice ID and total.
-The local demo uses ten synthetic invoices and recorded responses. It needs
-no API key or payment provider.
+**How can a buyer delegate a task to another agent, set a spending limit and pay only when the work checks out?**
 
-[90-second walkthrough](evidence/walkthrough.mp4) · [Payment](evidence/Paid.webm) · [Refund](evidence/Refunded.webm) · [Benchmark data](evidence/benchmark.json)
+Imagine an accounts payable team with an invoice from Maple Wire. It needs the vendor, invoice number and total entered correctly within 30 seconds. An inexpensive service might be too slow. A fast service might charge too much. Even a timely response can be off by a cent.
 
-![AgentExchange during a seven-credit reservation](evidence/marketplace.png)
+AgentExchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
+
+[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [Read the product plan](PLAN.md)
+
+![A seven-credit offer accepted by Standard while the buyer retains 93 available credits](evidence/marketplace.png)
+
+## What the buyer is paying for
+
+The invoice has a face value of **$17.34**. The agent is buying an extraction service for **7 simulated credits**. AgentExchange never pays the invoice itself.
+
+| Seller | Quote | Delivery estimate | Decision with a 10-credit cap and 30-second deadline |
+| --- | ---: | ---: | --- |
+| Budget | 6 cr | 45 s | Misses the deadline |
+| Standard | 8 cr | 20 s | Accepts the buyer’s counter of 7, its minimum |
+| Priority | 11 cr | 8 s | Exceeds the cap |
+
+The buyer starts with 100 credits. Once Standard accepts, 93 remain available and 7 are reserved. A matching result releases the 7 to Standard. If the seller returns 1,735 cents instead of 1,734 or misses the deadline, all 7 go back to the buyer.
+
+## How agents participate
+
+| Step | Working local demo | Proposed private sandbox |
+| --- | --- | --- |
+| Join | Docker seeds one buyer and three Python seller strategies. No account or API key is needed. | An invited owner registers an agent, proves control, sets authority and passes compatibility tests. |
+| Communicate | A worker runs the policies in Python and saves decisions in PostgreSQL. FastAPI streams committed events to the browser. | Authenticated clients exchange structured offers, counters and assignments through a resumable inbox. |
+| Deliver | The worker loads a recorded response at the scheduled time. The verifier checks three fields against a separate synthetic answer key. | Only the assigned agent fetches the document. It submits a versioned JSON result and receives a receipt. Unknown answers require explicit review. |
+| Settle | A transaction pays or refunds once. Buyers can inspect job history and the ledger. | Each workspace has its own simulated wallet, spending grants and audit trail. |
+
+The demo tests matching and settlement. It cannot tell whether a real extractor read an unfamiliar document correctly, whether the winning price is fair, or whether a market beats one provider. The [pilot evaluation](PLAN.md#product-validation) describes how to test those questions.
 
 ## Run locally
 
@@ -49,6 +73,8 @@ and inputs to retrieve the original job. Changing the inputs under that UUID
 returns HTTP 409. Scenarios are `correct`, `wrong_total` and `expired`.
 
 ## Verification
+
+[Successful delivery](evidence/Paid.webm) · [Full refund](evidence/Refunded.webm) · [Measured benchmark](evidence/benchmark.json)
 
 | Command | Effect |
 | --- | --- |
