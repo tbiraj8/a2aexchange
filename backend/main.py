@@ -1,6 +1,6 @@
 import json
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -62,27 +62,61 @@ def submit(job: JobRequest, response: Response):
     return create_job(job, response, "local")
 
 
-def create_job(job, response, transport, buyer_account="buyer"):
+def _check_workspace_intake(db, buyer_account, budget):
+    grant = db.execute(
+        """SELECT paused, revoked, expires_at, per_job, daily,
+                  NOT revoked AND expires_at > clock_timestamp() AS valid
+           FROM principals WHERE account=%s AND role='buyer'""",
+        (buyer_account,),
+    ).fetchone()
+    if not grant or not grant["valid"]:
+        raise HTTPException(403, "Active workspace permission required")
+    if grant["paused"]:
+        raise HTTPException(403, "Buyer account is paused")
+    if budget > grant["per_job"]:
+        raise HTTPException(403, "Budget exceeds per-job spending cap")
+    spent = db.execute(
+        """SELECT COALESCE(sum(price),0) AS spent FROM jobs
+           WHERE buyer_account=%s AND state IN ('RESERVED','PAID')
+           AND reserved_at>=date_trunc('day',clock_timestamp(),'UTC')""",
+        (buyer_account,),
+    ).fetchone()["spent"]
+    if spent >= grant["daily"]:
+        raise HTTPException(403, "Daily spending cap reached")
+
+
+def create_job(job, response, transport, buyer_account="buyer", db=None):
     values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account)
-    with connect() as db:
-        if not db.execute("SELECT 1 FROM invoices WHERE id = %s", (job.invoice_id,)).fetchone():
+    with (nullcontext(db) if db is not None else connect()) as conn:
+        if not conn.execute("SELECT 1 FROM invoices WHERE id = %s", (job.invoice_id,)).fetchone():
             raise HTTPException(404, "Unknown invoice")
-        created = db.execute("""
+        existing = conn.execute(
+            "SELECT * FROM jobs WHERE request_id = %s AND buyer_account=%s",
+            (job.request_id, buyer_account),
+        ).fetchone()
+        if existing:
+            if any(existing[key] != value for key, value in values.items()):
+                raise HTTPException(409, "Request ID already used with different inputs")
+            response.status_code = 200
+            return existing
+        if buyer_account != "buyer":
+            _check_workspace_intake(conn, buyer_account, job.budget)
+        created = conn.execute("""
             INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, deadline_at)
             VALUES (%(buyer_account)s, %(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
                     %(scenario)s, %(transport)s, statement_timestamp() + %(deadline_seconds)s * interval '1 second')
             ON CONFLICT (buyer_account, request_id) DO NOTHING RETURNING *
         """, values).fetchone()
         if created:
-            event(db, created["id"], "Invoice extraction requested")
+            event(conn, created["id"], "Invoice extraction requested")
             if transport == "inbox":
                 from backend.exchange import invite
-                invite(db, created)
+                invite(conn, created)
             return created
 
         # A concurrent insert may only become visible in a new statement.
-        existing = db.execute("SELECT * FROM jobs WHERE request_id = %s AND buyer_account=%s",
-                              (job.request_id,buyer_account)).fetchone()
+        existing = conn.execute("SELECT * FROM jobs WHERE request_id = %s AND buyer_account=%s",
+                                (job.request_id, buyer_account)).fetchone()
         if any(existing[key] != value for key, value in values.items()):
             raise HTTPException(409, "Request ID already used with different inputs")
         response.status_code = 200
@@ -181,6 +215,9 @@ def snapshot(
                 (limit,),
             ).fetchall(),
             "accounts": db.execute("SELECT * FROM accounts WHERE id IN ('buyer','S01','S02','S03') ORDER BY id").fetchall(),
+            "reserved_total": db.execute(
+                "SELECT COALESCE(sum(reserved), 0) AS total FROM jobs WHERE buyer_account='buyer'"
+            ).fetchone()["total"],
             "ledger": db.execute(
                 """SELECT t.* FROM transfers t JOIN jobs j ON j.id=t.job_id
                    WHERE j.buyer_account='buyer' ORDER BY t.id DESC LIMIT %s""",

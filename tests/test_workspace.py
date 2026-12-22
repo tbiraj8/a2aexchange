@@ -142,12 +142,14 @@ def test_only_one_award_and_refund_restores_allowance(api, capacity, daily, lose
 
 @pytest.mark.parametrize("action", ["pause", "revoke", "expired", "cap"])
 def test_grant_rechecked_before_reservation(api, action):
-    owner, buyer, seller = setup(api, per_job=6 if action == "cap" else 10)
+    owner, buyer, seller = setup(api, per_job=10)
     jid = bid(api, buyer, seller)
     if action == "expired":
         with connect() as db:
             db.execute("UPDATE principals SET expires_at=now() WHERE account='a:buyer'")
-    elif action != "cap":
+    elif action == "cap":
+        assert api.put("/grant", headers=owner, json=dict(per_job=6, daily=10, sellers=None)).is_success
+    else:
         assert api.post("/registry/a:buyer/" + action, headers=owner).is_success
     assert respond(api, seller, jid, "decision", accept=True).is_success
     assert not ledger(jid)
@@ -156,6 +158,79 @@ def test_grant_rechecked_before_reservation(api, action):
             db.execute("SELECT state FROM jobs WHERE id=%s", (jid,)).fetchone()["state"]
             == "UNFUNDED"
         )
+
+
+def test_intake_blocks_paused_over_cap_and_exhausted_daily_buyers(api):
+    owner, buyer, seller = setup(api, daily=7, per_job=10)
+
+    def submit_job(budget=10, mid=None):
+        body = dict(
+            message=dict(
+                role="ROLE_USER",
+                messageId=mid or str(uuid4()),
+                parts=[dict(data=dict(budget=budget, deadline_seconds=30, invoice_id="demo-01"))],
+            ),
+            configuration={"returnImmediately": True},
+        )
+        return api.post("/message:send", headers=buyer, json=body)
+
+    assert api.post("/registry/a:buyer/pause", headers=owner).is_success
+    assert submit_job().status_code == 403
+    assert api.get("/agents/a:fourth/messages", headers=seller).json() == []
+    assert api.post("/registry/a:buyer/resume", headers=owner).is_success
+
+    assert api.put("/grant", headers=owner, json=dict(per_job=6, daily=7, sellers=None)).is_success
+    assert submit_job(budget=10).status_code == 403
+    assert api.get("/agents/a:fourth/messages", headers=seller).json() == []
+    assert api.put("/grant", headers=owner, json=dict(per_job=10, daily=7, sellers=None)).is_success
+
+    # Valid job uses the full 7-credit daily allowance on reservation.
+    mid = str(uuid4())
+    first = submit_job(budget=10, mid=mid)
+    assert first.status_code == 200, first.text
+    jid = first.json()["task"]["id"]
+    assert respond(api, seller, jid, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    # Idempotent replay still succeeds after daily cap is exhausted.
+    assert submit_job(budget=10, mid=mid).status_code == 200
+    # A new job is rejected before inviting sellers.
+    assert submit_job(budget=10).status_code == 403
+    assert api.get("/agents/a:fourth/messages", headers=seller).json() == []
+
+
+def test_workspace_reuses_single_db_connection_per_request(api, monkeypatch):
+    from backend import gateway
+
+    _, buyer, seller = setup(api)
+    calls = 0
+    real_connect = gateway.connect
+
+    def counting_connect():
+        nonlocal calls
+        calls += 1
+        return real_connect()
+
+    monkeypatch.setattr(gateway, "connect", counting_connect)
+
+    calls = 0
+    assert api.get("/workspace", headers=buyer).is_success
+    assert calls == 1
+
+    calls = 0
+    assert api.get("/seller/workspace", headers=seller).is_success
+    assert calls == 1
+
+    calls = 0
+    body = dict(
+        message=dict(
+            role="ROLE_USER",
+            messageId=str(uuid4()),
+            parts=[dict(data=dict(budget=10, deadline_seconds=30, invoice_id="demo-01"))],
+        ),
+        configuration={"returnImmediately": True},
+    )
+    assert api.post("/message:send", headers=buyer, json=body).is_success
+    assert calls == 1
 
 
 def test_suspended_stale_or_incompatible_sellers_do_not_receive_work(api):

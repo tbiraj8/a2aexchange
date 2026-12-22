@@ -1,0 +1,40 @@
+"""Offline comparison tests for candidate pricing rules."""
+
+from backend.pricing import PRICING_VERSIONS, compare_pricing
+
+
+def test_pricing_rules_on_competing_and_padded_quotes():
+    bids = [
+        {"id": "S01", "name": "Budget", "quote": 6, "eta": 45, "expired": False},
+        {"id": "S02", "name": "Standard", "quote": 8, "eta": 20, "expired": False},
+        {"id": "S03", "name": "Priority", "quote": 11, "eta": 8, "expired": False},
+    ]
+    result = compare_pricing(bids, budget=10, remaining=60, rate_card={"S01": 7})
+    assert set(result) == set(PRICING_VERSIONS)
+    assert result["counter.v1"]["price"] == 5
+    assert result["first_price.v1"]["price"] == 6
+    assert result["second_price.v1"]["price"] == 8
+    assert result["second_price.v1"]["single_source"] is False
+    assert result["rate_card.v1"]["price"] == 7
+
+
+def test_pricing_rules_handle_ties_single_source_and_expired_offers():
+    tied = [
+        {"id": "S02", "name": "Standard", "quote": 8, "eta": 20, "expired": False},
+        {"id": "S01", "name": "Budget", "quote": 8, "eta": 20, "expired": False},
+    ]
+    res = compare_pricing(tied, budget=9, remaining=30)
+    assert res["second_price.v1"]["seller"] == "S01"
+    assert res["second_price.v1"]["price"] == 8
+
+    single = [
+        {"id": "S01", "name": "Budget", "quote": 6, "eta": 20, "expired": True},
+        {"id": "S02", "name": "Standard", "quote": 8, "eta": 20, "expired": False},
+    ]
+    solo = compare_pricing(single, budget=10, remaining=30)
+    assert solo["second_price.v1"]["seller"] == "S02"
+    assert solo["second_price.v1"]["price"] == 8
+    assert solo["second_price.v1"]["single_source"] is True
+
+    none = compare_pricing(single, budget=7, remaining=30)
+    assert all(row["seller"] is None and row["price"] is None for row in none.values())

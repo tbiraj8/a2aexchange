@@ -68,6 +68,8 @@ Workspace seller results require exactly five fields. Send `schema_version` equa
 
 GET /jobs/{job_id}/receipt includes the unit, pricing and verification versions, creation, reservation, deadline and settlement timestamps, a SHA-256 fingerprint of the UTF-8 input and transfer IDs. To check the receipt checksum, remove `sha256`, serialize the remaining JSON with sorted keys, compact separators and literal UTF-8, then compute SHA-256. The checksum allows comparison across retries. It is unsigned and cannot authenticate an issuer.
 
+GET /.well-known/marketplace.json publishes read-only discovery metadata covering `simulated_credits`, verifier modes, canonicalization (`canon.v1`), onboarding conformance steps, and settlement rules.
+
 ## Public browser preview
 
 Visit [Workspaces](https://a2aexchange.net/demo#workspaces) for the synthetic preview. Post a job, inspect the receipt and switch **View as** to **Seller · Standard**. The preview shares the browser demo's per-tab state and its ledger. It uses scripted offers, a four-second cancellation window for the default job and simulated credits. Refresh to reset. The public preview never solicits a key, calls an extractor or connects to a workspace database.

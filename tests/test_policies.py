@@ -100,6 +100,13 @@ class CanonicalMatchingTests(unittest.TestCase):
         vendor_check = next(c for c in checks if c["field"] == "vendor")
         self.assertFalse(vendor_check["ok"])
         self.assertIn("conflicting legal suffix", vendor_check["reason"])
+        multi = verify_canonical(
+            dict(vendor="Acme LLC Corp", invoice_id="INV-1", total_cents=100),
+            dict(vendor="Acme Inc Corp", invoice_id="INV-1", total_cents=100),
+        )
+        multi_vendor = next(c for c in multi if c["field"] == "vendor")
+        self.assertFalse(multi_vendor["ok"])
+        self.assertIn("llc vs inc", multi_vendor["reason"])
 
 
 class InvariantVerifierTests(unittest.TestCase):

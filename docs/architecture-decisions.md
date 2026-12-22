@@ -15,8 +15,8 @@ Every job records (in R1 schema) `verifier_mode` and `verifier_version` (current
 | Mode | Use case | Inputs | Pass rule |
 | --- | --- | --- | --- |
 | `answer_key` (default) | Local demo, benchmarks, conformance runs | `expected` (held strictly separate from seller inputs) and `actual` | All required fields match (`verify()` for exact R0, `verify_canonical()` for `canon.v1`). |
-| `invariant` | Unseen production invoices without ground truth | `actual` only | Non-empty `vendor` and `invoice_id`, optional 3-letter uppercase `currency`, optional ISO `YYYY-MM-DD` `issue_date`, strict integer `total_cents >= 0`, and if `line_items` is present, strict integer non-negative amounts with `sum(line_items.amount_cents) + tax_cents == total_cents`. |
-| `consensus` / human review (R2) | High-value or ambiguous unseen invoices | Independent second submission or reviewer decision | Reserve remains held (`REVIEW_REQUIRED`) until explicit acceptance before review cutoff; rejection or timeout refunds once. |
+| `invariant` | Unseen production invoices without an independent answer key | `actual` only | Structural/arithmetic checks (non-empty `vendor` and `invoice_id`, optional ISO 4217 `currency` and `YYYY-MM-DD` `issue_date`, strict integer `total_cents >= 0`, and optional `sum(line_items.amount_cents) + tax_cents == total_cents`). **Passing invariants alone never releases credits:** every timely unseen submission routes to `REVIEW_REQUIRED` (R2-02) until a designated reviewer explicitly accepts before the review cutoff; rejection, failed invariants, or silence refunds once. |
+| `consensus` / human review (R2) | High-value or ambiguous unseen invoices | Independent second submission or reviewer decision | Reserve remains held (`REVIEW_REQUIRED`) until explicit acceptance before review cutoff; rejection or timeout refunds once. Invariants and second opinions only inform the reviewer. |
 
 **Isolation rule:** In `answer_key` mode, expected values are loaded only inside verification after seller delivery. They are never included in `prompts.payload` or seller responses.
 
@@ -26,20 +26,20 @@ Every job records (in R1 schema) `verifier_mode` and `verifier_version` (current
 
 ## 2. Negotiation rule and incentive analysis (`#9`)
 
-**Status:** Decision documented below. Local R0 keeps `counter = quote - 1` so saved benchmark results and walkthroughs stay reproducible; R1+ replaces it per the rule below.
+**Status:** Decision analysis documented below and offline comparison helper implemented in [backend/pricing.py](../backend/pricing.py) with tests in [tests/test_pricing.py](../tests/test_pricing.py). Local R0 keeps `counter = quote - 1` (`counter.v1`) so saved benchmark results and walkthroughs stay reproducible.
 
 ### Why `quote - 1` is gameable
 
 Under deterministic `counter = quote - 1`, a rational seller who knows the rule pads its initial quote to `floor + 1` rather than bidding its true reservation price. The single-credit counter produces no genuine price discovery.
 
-### Comparison and R1 decision
+### Candidate rules pending offline comparison
 
-| Option | Strategic behavior | Decision |
+| Option | Strategic behavior | Status |
 | --- | --- | --- |
-| `quote - 1` counter (R0) | Sellers pad quotes by +1 credit. Simple to narrate in the 90s demo. | Keep for **R0 local demo only**. |
-| Sealed-bid first-price | Sellers shade bids upward toward expected runner-up, still competitive with multiple sellers. | Simple fallback when capacity varies. |
-| Second-price (Vickrey) with buyer cap | Truthful bidding is weakly dominant when offers are independent, capped at buyer `budget`. | **Preferred R1 auction rule** for multi-seller spot jobs, paired with public reliability metadata (`verified_count`, `on_time_rate`, sample size, date window) derived from settled ledger history. |
-| Fixed rate-card + SLA tier | Eliminates bidding latency and matches real document extraction pricing (per page / complexity). | **Preferred R1 default** when fewer than two eligible sellers exist (single-source routing). |
+| `quote - 1` counter (`counter.v1`, R0) | Sellers pad quotes by +1 credit. Simple to narrate in the 90s demo. | Keep for **R0 local demo only**. |
+| Sealed-bid first-price (`first_price.v1`) | Sellers shade bids upward toward expected runner-up, still competitive with multiple sellers. | **Candidate** pending offline comparison. |
+| Second-price (Vickrey) with buyer cap (`second_price.v1`) | Truthful bidding is weakly dominant when offers are independent, capped at buyer `budget`. Evaluate only when `>= 2` eligible sellers compete. | **Candidate** pending offline comparison (paired with ledger-derived reliability metadata: `verified_count`, `on_time_rate`, sample size, date window). |
+| Fixed rate-card + SLA tier (`rate_card.v1`) | Eliminates bidding latency and matches real document extraction pricing (per page / complexity). | **Candidate** pending offline comparison, including single-source routing when fewer than two eligible sellers exist. |
 
 ### Reporting & audit rules
 
@@ -56,8 +56,8 @@ Under deterministic `counter = quote - 1`, a rational seller who knows the rule 
 ### Rules (`canon.v1`)
 
 1. **`vendor`** (`canonicalize_vendor`):
-   - Lowercase and trim whitespace.
-   - Replace `&` with ` and `, strip punctuation (keep ASCII alphanumeric and spaces), and collapse repeated whitespace.
+   - Unicode NFC-normalize (`unicodedata.normalize("NFC", value)`), lowercase, and trim whitespace.
+   - Replace `&` with ` and `, replace punctuation/underscores with spaces (preserving Unicode letters/digits), and collapse repeated whitespace.
    - Iteratively strip trailing legal suffixes: `llc`, `inc`, `ltd`, `corp`, `corporation`, `company`, `co`, `plc`, `lp`, `llp`.
    - Compare canonical strings for equality.
 2. **`invoice_id`** (`canonicalize_invoice_id`):
@@ -98,7 +98,7 @@ All surfaces must agree on:
 
 ## 5. Public gateway exposure & dynamic external onboarding (`#12`)
 
-**Status:** Design specification for R1a (closed pilot) and R1b (self-serve). Not yet enabled in `compose.agents.yaml` or `backend/gateway.py` so the lab remains strictly isolated inside `internal: true` Docker networks.
+**Status:** Design specification for R1a (closed pilot) and R1b (self-serve). Local workspace auth, intake checks, and read-only `GET /.well-known/marketplace.json` discovery metadata are implemented in `backend/gateway.py` and `backend/registry.py`. Public HTTPS exposure remains disabled in `compose.agents.yaml` and `compose.sandbox.yaml` so the lab stays strictly isolated.
 
 ### Phased rollout
 

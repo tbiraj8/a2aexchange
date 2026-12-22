@@ -133,10 +133,23 @@ def evaluate(study, labels):
     improvement = None
     if base and base[metric] and route["success"]:
         improvement = round(100 * (1 - route[metric] / base[metric]), 4)
+    if study.primary == "cost":
+        meets_target = bool(
+            base
+            and base["cost"] > 0
+            and route["success"] > 0
+            and route["cost"] * base["success"] * 10 <= base["cost"] * route["success"] * 9
+        )
+    else:
+        meets_target = bool(
+            base
+            and base["review"] > 0
+            and route["review"] * 10 <= base["review"] * 9
+        )
     passed = bool(
         enough
-        and improvement is not None
-        and route[metric] * 10 <= base[metric] * 9
+        and meets_target
+        and base
         and route["success"] >= base["success"]
         and route["timely"] >= base["timely"]
         and route["wrong"] == 0

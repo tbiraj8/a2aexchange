@@ -60,6 +60,7 @@ export type Snapshot = {
   accounts: { id: string; credits: number }[];
   sellers: Bid[];
   jobs: Job[];
+  reserved_total?: number;
   ledger: (Entry & { amount: number; source: string; destination: string })[];
   events: (Entry & { message: string })[];
 };
@@ -153,6 +154,7 @@ function App() {
       browserDemo && location.hash === "#workspaces" ? 4 : 0,
     ),
     [selected, select] = useState(""),
+    [fetchedJob, setFetchedJob] = useState<Job | null>(null),
     [invoice, setInvoice] = useState("demo-01");
   const [budget, setBudget] = useState("10"),
     [deadline, setDeadline] = useState("30"),
@@ -172,9 +174,13 @@ function App() {
       );
     setPage(index);
   }
-  const job = data.jobs.find((j) => j.id === selected) ?? data.jobs[0];
+  const job =
+    data.jobs.find((j) => j.id === selected) ??
+    (fetchedJob?.id === selected ? fetchedJob : undefined) ??
+    data.jobs[0];
   const active = !!job?.next_action;
-  const reserved = data.jobs.reduce((n, j) => n + j.reserved, 0);
+  const reserved =
+    data.reserved_total ?? data.jobs.reduce((n, j) => n + j.reserved, 0);
   const balance = (id: string) =>
     data.accounts.find((a) => a.id === id)?.credits ?? 0;
   async function refresh() {
@@ -247,6 +253,7 @@ function App() {
     }
   }
   function open(j: Job) {
+    setFetchedJob(j);
     select(j.id);
     setInvoice(j.invoice_id);
     setBudget(String(j.budget));
@@ -568,11 +575,20 @@ function App() {
                   : data.ledger.map((t) => (
                       <button
                         key={t.id}
-                        onClick={() => {
+                        onClick={async () => {
                           const target = data.jobs.find(
                             (j) => j.id === t.job_id,
                           );
-                          if (target) open(target);
+                          if (target) {
+                            open(target);
+                            return;
+                          }
+                          if (browserDemo) return;
+                          try {
+                            open(await api("jobs/" + t.job_id));
+                          } catch {
+                            setError("Could not load that job's details.");
+                          }
                         }}
                       >
                         <time>{new Date(t.at).toLocaleString()}</time>

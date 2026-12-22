@@ -143,10 +143,9 @@ def verify_canonical(expected, actual):
                     )
                     ok = canon_exp == canon_act and not suffix_conflict
                     if suffix_conflict:
-                        reason = (
-                            f"conflicting legal suffix "
-                            f"({exp_suffixes[-1]} vs {act_suffixes[-1]})"
-                        )
+                        exp_diff = ", ".join(sorted(exp_set - act_set))
+                        act_diff = ", ".join(sorted(act_set - exp_set))
+                        reason = f"conflicting legal suffix ({exp_diff} vs {act_diff})"
                     else:
                         reason = (
                             "exact match"

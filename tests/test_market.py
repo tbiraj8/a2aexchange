@@ -225,3 +225,20 @@ def test_ledger_cursor_direction_history_404_and_bigint_event_id():
         )
         assert client.get("/ledger", params={"before_id": MAX_BIGINT + 1}).status_code == 422
         assert client.get("/ledger", params={"after_id": MAX_BIGINT + 1}).status_code == 422
+
+
+def test_snapshot_reserved_total_includes_holds_outside_first_page():
+    from backend.main import snapshot
+
+    held_job = create("correct")
+    step(held_job, 0)
+    step(held_job, 1)
+    newer = create("correct")
+    step(newer, 0)
+    step(newer, 1)
+    step(newer, 21)
+
+    page = snapshot(limit=1)
+    assert [j["id"] for j in page["jobs"]] == [newer["id"]]
+    assert page["jobs"][0]["reserved"] == 0
+    assert page["reserved_total"] == 7
