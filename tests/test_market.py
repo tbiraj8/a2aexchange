@@ -122,3 +122,106 @@ def test_expiry_at_quote_cutoff():
     assert result["state"] == "UNMATCHED"
     assert all("Offer expired" in b["reason"] for b in result["bids"])
     assert not ledger(job["id"])
+
+
+def test_last_event_id_validation_and_empty_default():
+    from fastapi.testclient import TestClient
+    from backend.main import app
+
+    job = create("correct")
+    step(job, 0)
+    step(job, 1)
+    step(job, 21)
+    with TestClient(app) as client:
+        for bad in ["abc", "-1", "1.5"]:
+            assert client.get(
+                f"/jobs/{job['id']}/events", headers={"Last-Event-ID": bad}
+            ).status_code == 400
+        res = client.get(f"/jobs/{job['id']}/events", headers={"Last-Event-ID": ""})
+        assert res.status_code == 200
+        assert "id: " in res.text and "event: closed" in res.text
+
+
+def test_paginated_reads_honor_limits_and_cursors():
+    from fastapi.testclient import TestClient
+    from backend.main import app
+
+    jobs = [create("correct") for _ in range(3)]
+    for job in jobs:
+        step(job, 0)
+        step(job, 1)
+        step(job, 21)
+    with TestClient(app) as client:
+        first_page = client.get("/jobs", params={"limit": 2}).json()
+        assert len(first_page) == 2
+        second_page = client.get(
+            "/jobs", params={"limit": 2, "before_id": first_page[-1]["id"]}
+        ).json()
+        assert len(second_page) == 1
+        assert second_page[0]["id"] not in {j["id"] for j in first_page}
+
+        ledger_page_1 = client.get("/ledger", params={"limit": 2}).json()
+        assert len(ledger_page_1) == 2
+        ledger_page_2 = client.get(
+            "/ledger", params={"limit": 2, "before_id": ledger_page_1[-1]["id"]}
+        ).json()
+        assert len(ledger_page_2) == 2
+        assert not ({r["id"] for r in ledger_page_1} & {r["id"] for r in ledger_page_2})
+
+        snap = client.get("/snapshot", params={"limit": 2, "event_limit": 3}).json()
+        assert len(snap["jobs"]) == 2
+        assert len(snap["ledger"]) == 2
+        assert len(snap["events"]) == 3
+
+        assert client.get("/jobs", params={"limit": 0}).status_code == 422
+        assert client.get("/ledger", params={"limit": 201}).status_code == 422
+
+
+def test_ledger_cursor_direction_history_404_and_bigint_event_id():
+    from fastapi.testclient import TestClient
+    from uuid import uuid4
+    from backend.main import MAX_BIGINT, app
+
+    job = create("correct")
+    step(job, 0)
+    step(job, 1)
+    step(job, 21)
+    with TestClient(app) as client:
+        rows = client.get("/ledger", params={"job_id": str(job["id"])}).json()
+        assert len(rows) == 2
+        first_id, second_id = rows[0]["id"], rows[1]["id"]
+        assert first_id < second_id
+
+        after = client.get(
+            "/ledger", params={"job_id": str(job["id"]), "after_id": first_id}
+        ).json()
+        assert [r["id"] for r in after] == [second_id]
+
+        before = client.get(
+            "/ledger", params={"job_id": str(job["id"]), "before_id": second_id}
+        ).json()
+        assert [r["id"] for r in before] == [first_id]
+
+        assert (
+            client.get(
+                "/ledger", params={"before_id": second_id, "after_id": first_id}
+            ).status_code
+            == 400
+        )
+        assert client.get("/jobs", params={"before_id": str(uuid4())}).status_code == 404
+        assert (
+            client.get(
+                f"/jobs/{job['id']}/events",
+                headers={"Last-Event-ID": str(MAX_BIGINT + 1)},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.get(
+                f"/jobs/{job['id']}/events",
+                headers={"Last-Event-ID": "9" * 5000},
+            ).status_code
+            == 400
+        )
+        assert client.get("/ledger", params={"before_id": MAX_BIGINT + 1}).status_code == 422
+        assert client.get("/ledger", params={"after_id": MAX_BIGINT + 1}).status_code == 422

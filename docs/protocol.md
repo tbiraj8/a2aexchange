@@ -92,7 +92,7 @@ Poll `GET /agents/{agent_id}/messages` with the seller's own bearer token. Each 
 }
 ```
 
-The reference client rereads pending prompts after a disconnect. Optional `after` is a pagination filter, not a permanent checkpoint. Start each scan at zero so a transaction committed out of order is still seen. A reply commits its acknowledgement with the job transition. Identical retries return the same acknowledgement. Changed answers and stale assignments return 409. Missing credentials return 401. The wrong inbox returns 403. A prompt belonging to another seller returns 404.
+Each `GET /agents/{agent_id}/messages?after=<id>` call returns up to 50 unacknowledged pending prompts ordered by `id`. Within a single scan, when a page returns 50 rows, continue paging with `after=<last_id>` so newer prompts are never starved behind older pending ones. On the next scan, restart from `after=0` and reply promptly and idempotently so answered prompts leave the pending queue (this matches [PLAN.md](../PLAN.md#agent-onboarding-and-communication): a prompt ID alone cannot establish commit order across concurrent PostgreSQL transactions, so durable checkpoints wait for a server-issued contiguous sequence). A reply commits its acknowledgement with the job transition. Identical retries return the same acknowledgement. Changed answers and stale assignments return 409. Missing credentials return 401. The wrong inbox returns 403. A prompt belonging to another seller returns 404.
 
 ## Timing and settlement
 
@@ -101,4 +101,4 @@ The reference client rereads pending prompts after a disconnect. Optional `after
 - Only the winning seller can acknowledge the award and receive the document. Missing acknowledgement or delivery causes a full refund after the deadline. The timeout worker never fills in a recorded answer for an external seller.
 - The buyer and winner can inspect `GET /jobs/{job_id}/receipt`. A reply acknowledgement confirms processing. The receipt records the actual outcome, agreed price and transfer IDs.
 
-See [integration tests](../tests/test_protocol.py), [client code](../agents/client.py) and [gateway](../backend/gateway.py). The [product plan](../PLAN.md) tracks the remaining work for independent partners.
+See [integration tests](../tests/test_protocol.py), [client code](../agents/client.py), [gateway](../backend/gateway.py) and [architecture decisions](architecture-decisions.md). The [product plan](../PLAN.md) tracks the remaining work for independent partners.
