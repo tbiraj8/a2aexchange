@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   ArrowRight,
@@ -242,7 +242,7 @@ function Targets({
   busy,
 }: {
   data: Summary;
-  save: (path: string, body: object) => void;
+  save: (path: string, body: object) => Promise<boolean>;
   busy: boolean;
 }) {
   const grant = data.grant;
@@ -251,12 +251,14 @@ function Targets({
     daily: String(grant.daily),
   });
   const [limitsDirty, setLimitsDirty] = useState(false);
+  const limitsEdit = useRef(0);
   const [objectives, setObjectives] = useState({
     ack_ms: String(grant.ack_ms),
     refund_ms: String(grant.refund_ms),
     target_pct: String(grant.target_pct),
   });
   const [objectivesDirty, setObjectivesDirty] = useState(false);
+  const objectivesEdit = useRef(0);
   useEffect(() => {
     if (!limitsDirty)
       setLimits({
@@ -272,20 +274,27 @@ function Targets({
         target_pct: String(grant.target_pct),
       });
   }, [grant.ack_ms, grant.refund_ms, grant.target_pct, objectivesDirty]);
-  function submit(e: FormEvent<HTMLFormElement>, path: string) {
+  async function submit(e: FormEvent<HTMLFormElement>, path: string) {
     e.preventDefault();
     const values: Record<string, number> = {};
     new FormData(e.currentTarget).forEach((v, k) => (values[k] = Number(v)));
-    if (path === "operations/limits") setLimitsDirty(false);
-    if (path === "operations/objectives") setObjectivesDirty(false);
-    save(path, values);
+    const editVersion =
+      path === "operations/limits"
+        ? limitsEdit.current
+        : objectivesEdit.current;
+    if (await save(path, values)) {
+      if (path === "operations/limits" && limitsEdit.current === editVersion)
+        setLimitsDirty(false);
+      if (
+        path === "operations/objectives" &&
+        objectivesEdit.current === editVersion
+      )
+        setObjectivesDirty(false);
+    }
   }
   return (
     <div className="ops-split">
-      <form
-        className="card"
-        onSubmit={(e) => submit(e, "operations/limits")}
-      >
+      <form className="card" onSubmit={(e) => submit(e, "operations/limits")}>
         <h2>Buyer spending limits</h2>
         <p>
           {grant.account} · Simulated credits. Existing seller permissions stay
@@ -302,6 +311,7 @@ function Targets({
             max={2147483647}
             value={limits.per_job}
             onChange={(e) => {
+              limitsEdit.current += 1;
               setLimitsDirty(true);
               setLimits((s) => ({ ...s, per_job: e.target.value }));
             }}
@@ -318,6 +328,7 @@ function Targets({
             max={2147483647}
             value={limits.daily}
             onChange={(e) => {
+              limitsEdit.current += 1;
               setLimitsDirty(true);
               setLimits((s) => ({ ...s, daily: e.target.value }));
             }}
@@ -347,6 +358,7 @@ function Targets({
             required
             value={objectives.ack_ms}
             onChange={(e) => {
+              objectivesEdit.current += 1;
               setObjectivesDirty(true);
               setObjectives((s) => ({ ...s, ack_ms: e.target.value }));
             }}
@@ -363,6 +375,7 @@ function Targets({
             required
             value={objectives.refund_ms}
             onChange={(e) => {
+              objectivesEdit.current += 1;
               setObjectivesDirty(true);
               setObjectives((s) => ({ ...s, refund_ms: e.target.value }));
             }}
@@ -379,6 +392,7 @@ function Targets({
             required
             value={objectives.target_pct}
             onChange={(e) => {
+              objectivesEdit.current += 1;
               setObjectivesDirty(true);
               setObjectives((s) => ({ ...s, target_pct: e.target.value }));
             }}
@@ -433,11 +447,13 @@ export default function Operations({
           setError("");
         }
       } catch (e) {
-        if (e instanceof AuthError) stop = true;
         if (active) {
           setError((e as Error).message);
-          setData(undefined);
-          setDetail(undefined);
+          if (e instanceof AuthError) {
+            stop = true;
+            setData(undefined);
+            setDetail(undefined);
+          }
         }
       }
       if (active && !stop) timer = window.setTimeout(poll, 2000);
@@ -462,17 +478,25 @@ export default function Operations({
     if (id !== selected) setDetail(undefined);
     select(id);
   }
-  async function change(path: string, body?: object) {
+  async function change(path: string, body?: object): Promise<boolean> {
     setBusy(true);
     setFailed(false);
     setNotice("");
     try {
-      await request(token, path, body ? "PUT" : "POST", body);
+      const updated = await request(token, path, body ? "PUT" : "POST", body);
       setNotice("Changes saved.");
+      if (
+        updated &&
+        (path === "operations/limits" || path === "operations/objectives")
+      ) {
+        setData((d) => (d ? { ...d, grant: { ...d.grant, ...updated } } : d));
+      }
       refresh((v) => v + 1);
+      return true;
     } catch (e) {
       setFailed(true);
       setNotice((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }

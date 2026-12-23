@@ -200,10 +200,64 @@ try {
   await page.getByRole("button", { name: "Pause North" }).waitFor();
   await tab("Settings");
   await page.getByLabel("Daily (cr, UTC)").fill("75");
+  await page.route(
+    "**/api/operations/limits",
+    (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Temporary save failure" }),
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await page.getByText("Temporary save failure").waitFor();
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
+  const nextPoll = page.waitForResponse(
+    (r) => r.url().endsWith("/api/operations") && r.status() === 200,
+  );
+  await nextPoll;
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
+  await page.route(
+    "**/api/operations",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Temporary outage" }),
+      }),
+    { times: 1 },
+  );
+  await page.getByText("Temporary outage").waitFor();
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
   await page.getByRole("button", { name: "Save limits" }).click();
   await page.getByText("Changes saved.").waitFor();
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
   await page.getByLabel("Target compliance (%)").fill("97");
+  await page.route(
+    "**/api/operations/objectives",
+    (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Objectives save failure" }),
+      }),
+    { times: 1 },
+  );
   await page.getByRole("button", { name: "Save objectives" }).click();
+  await page.getByText("Objectives save failure").waitFor();
+  assert.equal(
+    await page.getByLabel("Target compliance (%)").inputValue(),
+    "97",
+  );
+  await page.getByRole("button", { name: "Save objectives" }).click();
+  await page.getByText("Changes saved.").waitFor();
   await tab("SLO & reliability");
   await page.getByText(/Target 97%/).waitFor();
   await tab("Ledger");
