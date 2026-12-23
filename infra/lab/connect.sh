@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Send only committed application files. Keep all service ports on the host loopback.
+# Install a trusted release archive or build from committed files. Keep all service ports on the host loopback.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${HOST:?Set HOST to the session Address}" "${SSH_KEY:?Set SSH_KEY to the local private key path}"
@@ -10,9 +10,18 @@ if ssh "${remote[@]}" 'test -f exchange/.owner-created'; then
   exec ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:5180:127.0.0.1:5180 "${remote[@]}"
 fi
 ssh "${remote[@]}" 'cloud-init status --wait && mkdir -p exchange'
-git archive HEAD Dockerfile .dockerignore backend agents/client.py tests/fixtures frontend compose.sandbox.yaml |
-  ssh "${remote[@]}" 'cd exchange && tar xf - &&
-    sudo env COMPOSE_PARALLEL_LIMIT=1 docker compose -f compose.sandbox.yaml up -d --build --wait'
+if [[ -n "${EXCHANGE_PACKAGE:-}" ]]; then
+  # Use the CI Linux AMD64 artifact for this Lightsail host.
+  ssh "${remote[@]}" 'cd exchange &&
+    tar -xzf - compose.yaml exchange.tar &&
+    sudo docker image load -i exchange.tar &&
+    sudo docker compose -f compose.yaml up -d --no-build --wait' < "$EXCHANGE_PACKAGE"
+else
+  git archive HEAD Dockerfile .dockerignore backend agents/client.py tests/fixtures frontend compose.sandbox.yaml compose.release.yaml |
+    ssh "${remote[@]}" 'cd exchange && tar xf - &&
+      sudo env COMPOSE_PARALLEL_LIMIT=1 docker compose -f compose.sandbox.yaml up -d --build --wait'
+fi
 echo "Open http://127.0.0.1:5180 and use the owner key only for local agent registration."
 exec ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:5180:127.0.0.1:5180 "${remote[@]}" \
-  'cd exchange && sudo docker compose -f compose.sandbox.yaml exec -T gateway python -m backend.registry demo && touch .owner-created && exec sleep infinity'
+  'cd exchange && file=compose.sandbox.yaml && { test ! -f compose.yaml || file=compose.yaml; } &&
+    sudo docker compose -f "$file" exec -T gateway python -m backend.registry demo && touch .owner-created && exec sleep infinity'

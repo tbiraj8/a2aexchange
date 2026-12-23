@@ -41,6 +41,7 @@ class CIPathsTest(unittest.TestCase):
             ".dockerignore": {"settlement", "agents", "gateway"},
             "Makefile": {"settlement", "agents", "gateway"},
             "compose.sandbox.yaml": {"gateway"},
+            "compose.release.yaml": {"gateway"},
             "compose.agents.yaml": {"agents"},
             "compose.yaml": {"settlement"},
             "agents/client.py": {"settlement", "agents"},

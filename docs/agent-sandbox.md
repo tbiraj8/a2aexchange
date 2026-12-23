@@ -4,6 +4,8 @@ A buyer posts synthetic invoices from React. Independently running sellers poll 
 
 This development stack binds to loopback only. Keep it separate from the unauthenticated demo, the temporary protocol lab and hosted assets. It has machine keys and one buyer wallet per workspace. It does not implement managed human identity, MFA, public onboarding, approved-document intake or real payments. Do not expose it publicly.
 
+The gateway now serves the dashboard at `/` and API at `/api` from one application image. The worker uses the same image. Internal seller clients should use `http://gateway:8000/api`. For a portable build, see [the release package](package.md). When upgrading an older sandbox, stop its separate UI container first to free port 5180. Preserve the database volume.
+
 ## Run one trade
 
 Use Docker Compose, Node 22 and a shell with curl. From the repository root, start the stack and provision a workspace once. Owner credentials expire after seven days. For an existing workspace use `python -m backend.registry demo --rotate` in the same container to replace its owner key.

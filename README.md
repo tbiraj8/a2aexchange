@@ -12,6 +12,8 @@ A2A Exchange is a local marketplace simulator for that decision. A buyer agent c
 
 [Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md)
 
+**Self-hosted preview** — Run `make package` to build [the workspace bundle](docs/package.md) at `dist/a2aexchange.tar.gz`. FastAPI serves the React dashboard and gateway on one port. The worker uses the same image in a separate container. See [the local sandbox](docs/agent-sandbox.md) for source builds.
+
 ![A seven-credit offer accepted by Standard while the buyer retains 93 available credits](evidence/marketplace.png)
 
 ## What the buyer is paying for

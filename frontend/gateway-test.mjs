@@ -6,7 +6,18 @@ import { once } from "node:events";
 const timeout = setTimeout(() => {
   throw new Error("Gateway smoke test timed out");
 }, 45000);
-const url = "http://127.0.0.1:5180";
+const url = `http://127.0.0.1:${process.env.EXCHANGE_PORT || 5180}`;
+const card = await fetch(url + "/api/.well-known/agent-card.json");
+assert.equal(card.status, 200);
+assert.equal((await card.json()).supportedInterfaces[0].url, url + "/api");
+assert.equal((await fetch(url + "/api/workspace")).status, 401);
+for (const path of [
+  "/api/missing",
+  "/tests/fixtures/answers.json",
+  "/backend/main.py",
+]) {
+  assert.equal((await fetch(url + path)).status, 404);
+}
 const name = "trial" + randomUUID().slice(0, 8);
 const owner = execFileSync(
   "docker",
@@ -15,7 +26,7 @@ const owner = execFileSync(
     "-p",
     process.env.COMPOSE_PROJECT_NAME || "a2a-pr23-check",
     "-f",
-    "compose.sandbox.yaml",
+    process.env.EXCHANGE_COMPOSE || "compose.sandbox.yaml",
     "exec",
     "-T",
     "gateway",
@@ -43,6 +54,7 @@ const seller = await register("seller", "North");
 function start(restart) {
   return spawn(process.execPath, ["agents/seller.mjs"], {
     env: {
+      EXCHANGE_URL: url + "/api",
       TOKEN: seller.token,
       AGENT_ID: seller.account,
       EXIT_AFTER_ACK: restart ? "0" : "1",

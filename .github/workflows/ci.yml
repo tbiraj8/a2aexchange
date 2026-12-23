@@ -133,6 +133,13 @@ jobs:
       - run: npm ci
         working-directory: frontend
       - run: make sandbox-test
+      - run: make package-test
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.release
+        with:
+          name: a2aexchange-linux-amd64
+          path: dist/a2aexchange.tar.gz
+          if-no-files-found: error
 
   result:
     name: Marketplace CI

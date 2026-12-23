@@ -30,3 +30,26 @@ sandbox-test:
 	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml down -v' EXIT; \
 	docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml up --build -d --wait; \
 	node frontend/gateway-test.mjs
+
+.PHONY: package package-test
+package:
+	@set -eu; mkdir -p dist/package; \
+	docker build --target package --iidfile dist/package.id .; \
+	id=$$(cat dist/package.id); image=a2aexchange:$${id#sha256:}; \
+	docker tag "$$id" "$$image"; \
+	docker image save -o dist/package/exchange.tar "$$image"; \
+	sed "s|a2aexchange:local|$$image|" compose.release.yaml > dist/package/compose.yaml; \
+	cp docs/package.md dist/package/README.md; \
+	cp agents/seller.mjs dist/package/seller.mjs; \
+	tar -czf dist/a2aexchange.tar.gz -C dist/package compose.yaml exchange.tar README.md seller.mjs; \
+	echo "Built dist/a2aexchange.tar.gz ($$image)"
+
+package-test: package
+	@set -eu; export COMPOSE_PROJECT_NAME=a2a-package-$$$$; \
+	mkdir -p dist/package-check; \
+	tar -xzf dist/a2aexchange.tar.gz -C dist/package-check; \
+	export EXCHANGE_COMPOSE=dist/package-check/compose.yaml; unset EXCHANGE_IMAGE; \
+	docker image load -i dist/package-check/exchange.tar; \
+	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f "$$EXCHANGE_COMPOSE" down -v' EXIT; \
+	docker compose -p "$$COMPOSE_PROJECT_NAME" -f "$$EXCHANGE_COMPOSE" up -d --no-build --wait; \
+	node frontend/gateway-test.mjs
