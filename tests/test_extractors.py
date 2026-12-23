@@ -144,3 +144,57 @@ def test_live_configuration_fails_before_any_requests(monkeypatch):
     monkeypatch.setenv("OPENAI_NANODOLLARS_PER_TOKEN", "100,200")
     assert configure("openai").rates == (100, 200)
     assert "private" not in repr(configure("openai"))
+
+
+def test_local_model_uses_loopback_schema_and_no_credentials(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODEL", "local:small")
+    monkeypatch.setenv("OLLAMA_API_KEY", "unused")
+
+    def handler(req):
+        assert str(req.url) == "http://127.0.0.1:11434/api/chat"
+        assert "authorization" not in req.headers and "unused" not in req.content.decode()
+        assert json.loads(req.content)["format"]["additionalProperties"] is False
+        return httpx.Response(200, json=dict(done=True, done_reason="stop",
+            message=dict(content=json.dumps(FIELDS)), prompt_eval_count=10, eval_count=5))
+
+    async def run_local():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await extract(client, configure("ollama"), "invoice", 30)
+
+    result = asyncio.run(run_local())
+    assert result.fields == ANSWERS["demo-01"] and result.tokens == (10, 5)
+
+
+def test_live_comparison_only_configures_ollama_on_request(monkeypatch):
+    from backend import compare_providers
+
+    names = []
+
+    async def fake_compare(client, providers, *args):
+        names.extend(p.name for p in providers)
+        return {"routed": {"failed": False}}
+
+    monkeypatch.setattr(compare_providers, "compare", fake_compare)
+    for prefix in ("OPENAI", "GEMINI"):
+        monkeypatch.setenv(prefix + "_MODEL", "test")
+        monkeypatch.setenv(prefix + "_API_KEY", "example")
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    monkeypatch.setattr(sys, "argv", ["compare", "--live"])
+    assert asyncio.run(main()) == 0
+    assert names == ["openai", "gemini"]
+    names.clear()
+    monkeypatch.setenv("OLLAMA_MODEL", "library/llama3.2:latest")
+    monkeypatch.setattr(sys, "argv", ["compare", "--live", "--ollama"])
+    assert asyncio.run(main()) == 0
+    assert names == ["openai", "gemini", "ollama"]
+
+
+def test_ollama_rejects_invalid_models_and_incomplete_responses(monkeypatch):
+    from backend.extractors import decode
+
+    for name in ("", "a" * 101, "/bad", "a//b", "a:", "../model", "a b"):
+        monkeypatch.setenv("OLLAMA_MODEL", name)
+        with pytest.raises(ValueError):
+            configure("ollama")
+    for data in (dict(done=False), dict(done=True, done_reason="length")):
+        assert decode("ollama", data) == ("incomplete", None)

@@ -12,7 +12,7 @@ A2A Exchange is a local marketplace simulator for that decision. A buyer agent c
 
 [Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md)
 
-**v0.2 developer preview** — Run `make preview` with Docker Compose and Make. Open the printed dashboard URL and follow the [Buyer quickstart](docs/agent-sandbox.md#one-command-preview) to post a synthetic invoice and inspect the receipt. Both reference sellers start automatically.
+**v0.2 developer preview** — Run `make preview` with Docker Compose and Make. Open the printed dashboard URL and follow the [Buyer quickstart](docs/agent-sandbox.md#one-command-preview) to post a synthetic invoice and inspect the receipt. Both reference sellers start automatically. [Workspace routing and review](docs/agent-sandbox.md#routing-and-review) supports five seller selection strategies, with Best Value as the default, and optional owner review before payment.
 
 **Experimental v0.3 Operations** — The Owner tab is optional. Use it for [seller performance, negotiation details, transfers and settings](docs/agent-sandbox.md#v03-operations). See the [release milestones](docs/developer-preview-plan.md#release-milestones).
 
@@ -32,13 +32,17 @@ In the [local demo](#run-locally), the sample invoice has a face value of **$17.
 
 The buyer starts with 100 credits. Once Standard accepts, 93 remain available and 7 are reserved. A matching result releases the 7 to Standard. If the seller returns 1,735 cents instead of 1,734 or misses the deadline, all 7 go back to the buyer.
 
+## Try an unfamiliar invoice
+
+In the authenticated local workspace, choose **Upload a redacted invoice**. The [upload guide](docs/agent-sandbox.md#private-invoice-intake) covers accepted formats, seller access, required review and deletion. Use the [example text file](tests/fixtures/redacted.txt) to test the recorded sellers without provider calls.
+
 ## Compare providers offline
 
 Open **Benchmarks** in the local or hosted demo. Set a per-invoice credit cap and deadline, then choose **Run comparison**. Inspect missed jobs by strategy or export the full JSON report. Try 11 credits and 30 seconds, then reduce the deadline to 15 seconds to see how often only one provider qualifies.
 
-The same ten synthetic invoices run through three direct strategies and cheapest-eligible routing. [Scripted profiles](tests/fixtures/provider_profiles.json) vary availability, estimates, errors and response times. Cost per success includes every attempted call, even when simulated credits are refunded. Latencies use nearest-rank percentiles over matched jobs, capped at the deadline. No real calls, retries, review fees or money are involved. The replay never changes jobs, balances or the ledger.
+The same ten synthetic invoices run through five routing strategies and three direct providers. Best Value is the default. Choose a focus strategy to change the summary and inspect individual attempts. Custom percentages must total 100. [Scripted profiles](tests/fixtures/provider_profiles.json) vary availability, estimates, errors and response times. Cost per success includes every attempted call, even when simulated credits are refunded. Latencies use nearest-rank percentiles over matched jobs, capped at the deadline. No real calls, retries, review fees or money are involved. The replay never changes jobs, balances or the ledger.
 
-[View the dashboard](evidence/benchmarks.png) · [Run the provider comparison CLI](docs/provider-comparison.md) · [Real provider evaluation criteria](PLAN.md#product-validation)
+[View the dashboard](evidence/strategy-benchmarks.png) · [Run the provider comparison CLI](docs/provider-comparison.md) · [Real provider evaluation criteria](PLAN.md#product-validation)
 
 To refresh the browser replay after changing the fixtures, run the following from the repository root with Python 3.10+ and Node 22.18+.
 

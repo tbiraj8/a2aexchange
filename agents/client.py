@@ -4,6 +4,7 @@ import asyncio
 from contextlib import closing
 import json
 import sqlite3
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 import os
@@ -60,6 +61,10 @@ def purchase(client):
         assert len(receipt["transfers"]) == 2
 
 
+def accepts_private_input():
+    return os.getenv("EXTRACTOR", "recorded") in ("recorded", "ollama") or os.getenv("ALLOW_UPLOADS") == "yes"
+
+
 def answer(prompt):
     data = prompt["payload"]
     if prompt["kind"] == "quote.request":
@@ -70,13 +75,22 @@ def answer(prompt):
         return dict(type="ack", assignment_id=data["assignment_id"])
     if prompt["kind"] != "input":
         raise ValueError("Unknown prompt")
-    if os.getenv("EXTRACTOR", "recorded") != "recorded":
+    extractor = os.getenv("EXTRACTOR", "recorded")
+    if extractor != "recorded":
+        if data.get("private_input") and not accepts_private_input():
+            return delivery(data["assignment_id"], {})
         return live_delivery(prompt)
-    vendor, invoice, total = data["document"].splitlines()
-    cents = int(Decimal(total.removeprefix("Total due USD ")) * 100)
+    match = re.fullmatch(
+        r"([^\n]{1,200})\nInvoice ([^\n]{1,120})\nTotal due USD ([0-9]{1,12}\.[0-9]{2})",
+        data["document"].strip(),
+    )
+    if not match:
+        return delivery(data["assignment_id"], {})
+    vendor, invoice, total = match.groups()
+    cents = int(Decimal(total) * 100)
     if os.getenv("WRONG_TOTAL") == "1":
         cents += 1
-    fields = dict(vendor=vendor, invoice_id=invoice.removeprefix("Invoice "), total_cents=cents)
+    fields = dict(vendor=vendor, invoice_id=invoice, total_cents=cents)
     return delivery(data["assignment_id"], fields)
 
 
@@ -120,7 +134,8 @@ def live_delivery(prompt):
             return None
         result = asyncio.run(execute(remaining))
         reply = delivery(assignment, result.fields or {})
-        journal.execute("UPDATE attempts SET reply=? WHERE id=?", (json.dumps(reply), assignment))
+        if not data.get("private_input"):
+            journal.execute("UPDATE attempts SET reply=? WHERE id=?", (json.dumps(reply), assignment))
         return reply
 
 
@@ -166,9 +181,9 @@ def serve(client, max_iterations=None):
     if os.getenv("EXTRACTOR", "recorded") != "recorded":
         from backend.extractors import configure
 
-        if os.environ["EXTRACTOR"] not in ("openai", "gemini") or not os.getenv("SELLER_JOURNAL"):
+        if os.environ["EXTRACTOR"] not in ("openai", "gemini", "ollama") or not os.getenv("SELLER_JOURNAL"):
             raise ValueError(
-                "Live sellers require openai or gemini and a persistent SELLER_JOURNAL"
+                "Live sellers require openai, gemini or ollama and a persistent SELLER_JOURNAL"
             )
         configure(os.environ["EXTRACTOR"])
     iterations = 0
@@ -185,6 +200,13 @@ def serve(client, max_iterations=None):
                 if prompt["kind"] == "input" and prompt["payload"].get("report_processing"):
                     if not report_processing(client, prompt):
                         continue
+                if (prompt["kind"] == "input" and prompt["payload"].get("private_input")
+                        and accepts_private_input()):
+                    data = prompt["payload"]
+                    response = client.get(f"/jobs/{prompt['job_id']}/input/{data['assignment_id']}")
+                    if response.status_code == 404:
+                        continue
+                    data["document"] = response.raise_for_status().json()["document"]
                 reply = answer(prompt)
                 if reply is None:
                     continue

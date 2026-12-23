@@ -64,6 +64,34 @@ Send the owner key as a bearer credential. Accounts use `workspace:name`. Regist
 
 The per-job limit must be at most the daily limit. The UTC daily limit counts holds and payments by reservation date. Refunds remove the original hold from that day's spend. Owner controls do not reverse settlement. Buyer calls require `A2A-Version: 1.0`. See [the message lifecycle](protocol.md). GET /directory and GET /workspace are buyer-only. A seller posts its quote and eta to /heartbeat and reads only its own inbox.
 
+## Routing and review
+
+In the authenticated Buyer workspace, choose **Seller selection** and **Verification** before posting. The standalone demo and protocol lab retain cheapest-first matching. In a workspace, the optional order fields in `message.parts[0].data` are bound to the request ID. Changing a policy requires a fresh ID.
+
+| Field | Options |
+|---|---|
+| `skill` | `invoice.extract.v1` is the first registered task. Unknown skills fail at intake. |
+| `routing` | `best_value` (default), `cheapest`, `fastest`, `highest_quality`, `custom` |
+| `weights` | Required only for custom. Use integer percentages such as `{"quality":60,"cost":20,"speed":20}` totaling 100. |
+| `verification` | `answer_key` (default) or `review` |
+
+Best Value scores eligible offers using 60% quality, 30% cost and 10% speed. Cost scores as one minus quote divided by budget. Speed scores as one minus ETA divided by remaining seconds. Quality estimates the probability of payment as `(paid + 2) / (settled + 4)` for the same buyer, seller and skill across all prior settlements, excluding owner review timeouts. This starts at 50% and reflects past settlement decisions. Independent labels are still required to measure accuracy. Highest Quality uses only that estimate, Fastest uses ETA and Cheapest uses quote. Ties favor lower quote, then seller ID. The buyer task metadata includes scores, sample counts and time remaining at ranking. The one-credit counter and hard grant limits still apply.
+
+Review mode retains the full reserve for 15 minutes after a timely valid submission. Known incorrect answers still refund immediately. For a synthetic input without a key, only a strictly shaped USD result can enter review. If verification is omitted for an input without a key, the gateway selects review. Explicit answer-key verification for that input returns 422. Changing verification on a previously accepted request ID returns 409. Uploaded invoices always require owner review.
+
+Open **Owner → Jobs → Owner review required** to compare the source and result. Enter a reason and accept or reject. The owner API is `PUT /jobs/{id}/review` with `{"decision":"accept","reason":"Compared with source"}` or `"reject"`. Only an explicit acceptance before the cutoff pays. Rejection or expiry refunds once. The job stays `RESERVED` with stage `review_required` until a decision or expiry. Review holds count toward spending and seller capacity. Late decisions return 409 regardless of which process handled expiry. Both receipts include the cutoff and final outcome. Only the buyer sees routing and weights, so each role has its own receipt digest.
+
+[Mobile workspace example](../evidence/workspace-routing.png)
+
+## Private invoice intake
+
+Use the authenticated local workspace with trusted sellers and approved, redacted USD invoices. In **Buyer → Marketplace**, open **Upload a redacted invoice**, select a file, confirm approval and upload. Verify the selected upload ID, then post a job with a deadline of 300 seconds or less. The original local demo and static site do not accept uploads. [See the review hold](../evidence/upload-review.png).
+
+- Use UTF-8 plain text or a simple searchable PDF with 1–5 pages. Maximum upload size is 2 MiB and normalized text is limited to 32 KiB. Use the Linux Docker runtime for PDF processing and tests. The parser runs in a separate process with CPU and address-space limits. Native macOS may reject the address-space limit and fail closed. Encrypted, interactive, annotated and image-only PDFs are unsupported. Raw files stay in memory during validation. Only extracted text is stored. Inspect the extracted text before approving because PDF layout can change during extraction. The parser does not provide OCR, malware scanning or automated redaction.
+- Recorded sellers recognize the three-line format in [redacted.txt](../tests/fixtures/redacted.txt). Other layouts need a compatible seller, such as an Ollama seller. The reference Python seller requires explicit `ALLOW_UPLOADS=yes` before forwarding uploaded text to OpenAI or Gemini. Third-party sellers control their own downstream processing. Review the seller allowlist and data handling before sharing. The reference live seller records the attempt marker without journaling private results, so an interrupted attempt can time out and refund.
+- The buyer sends raw bytes to `POST /documents` with `Content-Type: application/pdf` or `text/plain` and `X-Approved-Redacted: yes`. Use the returned ID as `invoice_id`. The workspace lists all retained uploads. Each buyer can keep up to 100. Delete an unused upload before adding another at the limit. Each job creates a separate assignment. A seller receiving `private_input: true` must use its credential to fetch `GET /jobs/{job_id}/input/{assignment_id}` after acknowledgement and before submission or expiry. The inbox carries no private document text.
+- **Delete upload** uses `DELETE /documents/{id}`. Finish or cancel all jobs for the upload first. Deletion removes source text, submitted fields, delivery replies and free-text review reasons. The fingerprint, job IDs, decision, timestamps, balances and ledger remain. The worker checks every minute for uploads older than 24 hours, in batches of 20, deferring active jobs until closure. Each upload has a separate savepoint so a failed deletion can retry without rolling back other deletions. Downtime can delay cleanup. New jobs require more than 20 minutes of retention remaining. This is application-level deletion and does not erase backups or copies held by sellers.
+
 ## Python seller and optional live extraction
 
 From the repository root with Python 3.13 and backend requirements installed, run the following instead of the JavaScript seller.
@@ -73,7 +101,7 @@ EXCHANGE_URL="$API" AGENT_ID=demo:North TOKEN="$SELLER" QUOTE=8 ETA=5 FLOOR=7 \
   python -m agents.client
 ```
 
-Recorded mode parses the synthetic text locally. To deliberately enable paid calls, also set `EXTRACTOR=openai` or `EXTRACTOR=gemini`, the corresponding model and secret from [provider configuration](provider-comparison.md), and `SELLER_JOURNAL` to a private persistent SQLite path unique to the seller. Only use this with the trusted local synthetic gateway. Each awarded input can send invoice text to the configured provider. Simulated limits do not cap provider charges.
+Recorded mode parses the synthetic text locally. For local inference, run the Python seller on the Ollama host with `EXTRACTOR=ollama`, `OLLAMA_MODEL` set to an installed model tag and a dedicated persistent `SELLER_JOURNAL`. Use separate registered seller accounts and journal paths for each adapter. To deliberately enable paid calls, also set `EXTRACTOR=openai` or `EXTRACTOR=gemini`, the corresponding model and secret from [provider configuration](provider-comparison.md), and `SELLER_JOURNAL` to a private persistent SQLite path unique to the seller. Only use this with the trusted local synthetic gateway. Each awarded input can send invoice text to the configured provider. Simulated limits do not cap provider charges.
 
 The seller commits an assignment marker before calling the provider, then stores its reply for retries. A crash between those writes leaves the outcome unknown, so the seller skips that assignment and the exchange refunds at expiry. Keep the journal across restarts. It contains extracted values. An abstention or model failure delivers an empty result for rejection. No model runs under a database lock.
 
@@ -107,7 +135,7 @@ Follow the [Buyer quickstart](#one-command-preview) for normal trades. For exper
 | --- | --- |
 | [Overview](../evidence/operations.png) | Active assignments, held credits, waiting steps and overdue work. The snapshot refreshes every two seconds. Select a job for its timeline. |
 | Marketplace | Buyers post jobs, cancel open work and inspect verified results. Owners have separate controls. |
-| Agents | Owners only. For each seller, success equals paid jobs divided by settled jobs. Nearest-rank p50 and p95 measure reservation to settlement across payments and refunds over 24 hours. Timeouts are a subset of refunds. Missing samples show a dash. Online indicates a recent heartbeat. Capacity and buyer permissions still determine eligibility. |
+| Agents | Owners only. For each seller, success equals paid jobs divided by settled jobs. Nearest-rank p50 and p95 measure reservation to delivery or timeout for jobs settled over 24 hours. Seller metrics exclude owner rejections and review expiries. The ledger includes every refund. Timeouts are a subset of refunds. Missing samples show a dash. Online indicates a recent heartbeat. Capacity and buyer permissions still determine eligibility. |
 | [Jobs](../evidence/operations-timeline.png) | Search all active and the latest 100 closed jobs by ID, seller or state. Buyers see their own reservation and settlement history. Owners can also review quote eligibility, counters and timestamped negotiation events. Short tasks can complete between polls. |
 | SLO & reliability | Owners only. Inspect compliance by objective and the latest 50 violations whose targets came due in the past 24 hours. Select a violation to see the job. |
 | Ledger | Owners only. Open any of the latest 100 workspace transfers to see its job. |

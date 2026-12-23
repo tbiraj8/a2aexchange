@@ -85,7 +85,11 @@ Stage only the requested paths and check `git diff --cached --check`. Leave comm
 
 If the owner has published the branch and authorized opening a PR, check for an existing PR again. Use the published head and target `main`. Include `Closes #<number>` only when the change resolves that issue. Leave approval and merging to the owner.
 
-### 7. Report results
+### 7. Run the internal PR review
+
+After opening an authorized PR, invoke the [project review skill in internal mode](../a2aexchange-pr-review/SKILL.md#internal-review-after-pr-creation) for its URL. Include the settlement benchmark, code review and CI status in the handoff. Keep findings in the conversation. Do not post comments or create issues from this step.
+
+### 8. Report results
 
 Return a concise summary with:
 - Issue addressed (number + URL)

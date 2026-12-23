@@ -3,9 +3,9 @@ import { test } from "node:test";
 import replay from "../src/replay.json" with { type: "json" };
 import { compare } from "../src/compare.ts";
 
-test("same inputs and limits for all four strategies, including failed costs", () => {
-  const report = compare(replay, 11, 30);
-  assert.deepEqual(report, compare(replay, 11, 30));
+test("same inputs and limits for all strategies, including failed costs", () => {
+  const report = compare(replay, 11, 30, "cheapest");
+  assert.deepEqual(report, compare(replay, 11, 30, "cheapest"));
   for (const row of report.rows) {
     assert.deepEqual(
       row.attempts.map((a) => a.invoice),
@@ -59,14 +59,14 @@ test("ties use seller ID even when later seller would succeed", () => {
   const data = structuredClone(replay);
   data.providers.reverse();
   for (const p of data.providers) p.quote = 8;
-  const [r] = compare(data, 8, 60).rows;
+  const [r] = compare(data, 8, 60, "cheapest").rows;
   assert.equal(r.attempts[2].provider, "Budget");
   assert.equal(r.attempts[2].outcome, "Mismatch");
 });
 
 test("a cheaper direct provider must also preserve quality and timeliness", () => {
   for (const budget of [10, 11]) {
-    const result = compare(replay, budget, 30);
+    const result = compare(replay, budget, 30, "cheapest");
     assert.equal(result.baseline, "Budget");
     assert.deepEqual(result.betterDirect, ["Standard"]);
   }
@@ -103,8 +103,8 @@ test("betterDirect excludes cheaper providers with more mismatches", () => {
       },
     ],
   };
-  const result = compare(data, 10, 30);
-  const routed = result.rows.find((r) => r.name === "A2A Exchange");
+  const result = compare(data, 10, 30, "cheapest");
+  const routed = result.rows.find((r) => r.name === "Cheapest");
   const std = result.rows.find((r) => r.name === "Standard");
   assert.equal(std.correct, 2);
   assert.equal(routed.correct, 2);
@@ -113,4 +113,40 @@ test("betterDirect excludes cheaper providers with more mismatches", () => {
   assert.ok(std.mismatches > routed.mismatches);
   assert.ok(std.costCents * routed.correct < routed.costCents * std.correct);
   assert.deepEqual(result.betterDirect, []);
+});
+
+test("all policies match the Python replay and direct attempts stay fixed", () => {
+  const r = compare(replay, 11, 30);
+  assert.deepEqual(
+    r.rows.map((row) => [row.name, row.correct]),
+    [
+      ["Best Value", 7],
+      ["Cheapest", 6],
+      ["Fastest", 9],
+      ["Highest Quality", 8],
+      ["Custom", 7],
+      ["Budget", 3],
+      ["Standard", 7],
+      ["Priority", 9],
+    ],
+  );
+  const custom = compare(replay, 11, 30, "custom", {
+    quality: 0,
+    speed: 100,
+    cost: 0,
+  });
+  assert.deepEqual(custom.rows[0].attempts, r.rows[2].attempts);
+  assert.deepEqual(custom.rows.slice(5), r.rows.slice(5));
+  assert.throws(() =>
+    compare(replay, 10, 30, "custom", { quality: 0, speed: 1, cost: 0 }),
+  );
+});
+
+test("incomplete custom weights cannot block fastest routing", () => {
+  const report = compare(replay, 11, 30, "fastest", {
+    quality: NaN,
+    cost: 30,
+    speed: 10,
+  });
+  assert.deepEqual(report, compare(replay, 11, 30, "fastest"));
 });

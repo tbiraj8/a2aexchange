@@ -96,3 +96,26 @@ def test_live_journal_closes_connection_sets_0600_and_skips_incomplete_attempt(
     assert not calls
     assert stat.S_IMODE(journal_path.stat().st_mode) == 0o600
     assert opened and all(conn.closed for conn in opened)
+
+
+def test_cloud_seller_declines_without_retrieving_private_text(monkeypatch, tmp_path):
+    monkeypatch.setattr(client, "AGENT", "seller")
+    monkeypatch.setenv("SELLER_JOURNAL", str(tmp_path / "attempts.sqlite"))
+    monkeypatch.setenv("EXTRACTOR", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setenv("GEMINI_MODEL", "test")
+    monkeypatch.delenv("ALLOW_UPLOADS", raising=False)
+    prompt = dict(kind="input", id=1, job_id="abc", payload=dict(private_input=True, assignment_id="xyz"))
+    monkeypatch.setattr(client, "poll_messages", lambda _: [prompt])
+    sent = []
+
+    def handler(req):
+        if req.method == "POST":
+            sent.append(req.content)
+            return httpx.Response(200, json={})
+        assert req.url.path == "/jobs/abc/receipt"
+        return httpx.Response(200, json={})
+
+    with httpx.Client(base_url="http://gateway", transport=httpx.MockTransport(handler)) as session:
+        client.serve(session, max_iterations=1)
+    assert len(sent) == 1 and b'"result":{}' in sent[0]

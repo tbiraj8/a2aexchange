@@ -47,7 +47,7 @@ function respond({ kind, payload }) {
     return { type: "decision", accept: payload.credits >= floor };
   if (kind === "award") return { type: "ack", assignment_id };
   if (kind !== "input") throw Error("Unsupported message");
-  const match = /^(.+)\nInvoice (.+)\nTotal due USD (\d+)\.(\d{2})$/.exec(
+  const match = /^(.{1,200})\nInvoice (.{1,120})\nTotal due USD (\d{1,12})\.(\d{2})$/.exec(
     payload.document,
   );
   return {
@@ -85,6 +85,12 @@ while (true) {
         if (p.kind === "input" && p.payload.report_processing) {
           if (!(await reportProcessing(path, p.payload.assignment_id))) continue;
         }
+        if (p.kind === "input" && p.payload.private_input) {
+          const response = await request(path + "/input/" + p.payload.assignment_id, null, 5000);
+          if (response.status === 404) continue;
+          if (!response.ok) throw Error("Input unavailable");
+          p.payload.document = (await response.json()).document;
+        }
         const reply = { prompt_id: p.id, ...respond(p) };
         const ack = await call(path + "/messages", reply);
         if (ack && reply.type === "ack" && process.env.EXIT_AFTER_ACK === "1")
@@ -96,7 +102,7 @@ while (true) {
             const again = await call(path + "/receipt");
             if (
               JSON.stringify(first) !== JSON.stringify(again) ||
-              again.transfers.length !== 2
+              again.transfers.length !== (again.state === "RESERVED" && again.review_until ? 1 : 2)
             )
               throw Error("Replay failed");
           }

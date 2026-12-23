@@ -97,6 +97,9 @@ type OwnerSummary = {
   }[];
 };
 type Detail = {
+  routing: string;
+  review_until?: string;
+  review?: { document: string; fields: Record<string, string | number> };
   id: string;
   state: string;
   reason: string | null;
@@ -114,6 +117,7 @@ type Detail = {
   events: { id: number; at: string; message: string }[];
 };
 const names: Record<string, string> = {
+  review_required: "Owner review required",
   quotes: "Collecting quotes",
   counter: "Counter pending",
   acknowledgement: "Awaiting acknowledgement",
@@ -168,21 +172,12 @@ function awardReason(detail: Detail) {
   if (!detail.bids) return "";
   const winner = detail.bids.find((b) => b.id === detail.seller);
   if (!winner) return "";
-  const samePrice = detail.bids.filter(
-    (b) =>
-      b.id !== winner.id && b.quote === winner.quote && b.reason === "Eligible",
-  );
-  const earlier = detail.bids.filter(
-    (b) => b.id !== winner.id && b.counter != null,
-  );
   const reason =
     detail.bids.length === 1
       ? "Only one seller submitted an offer."
-      : earlier.length
-        ? "Earlier counters did not produce an award. The remaining feasible offers were ranked by quote and seller ID."
-        : samePrice.length
-          ? "The lowest eligible quotes tied. Seller ID determined the order."
-          : "This was the lowest eligible quote within the buyer’s budget and remaining time.";
+      : "Feasible offers were ranked using " +
+        detail.routing.replaceAll("_", " ") +
+        ".";
   return (
     reason +
     (winner.counter != null
@@ -495,7 +490,7 @@ export default function Operations({
     setNotice("");
     try {
       const updated = await request(token, path, body ? "PUT" : "POST", body);
-      setNotice("Changes saved.");
+      setNotice(path.endsWith("/review") ? updated.reason : "Changes saved.");
       if (
         updated &&
         (path === "operations/limits" || path === "operations/objectives")
@@ -693,9 +688,10 @@ export default function Operations({
                       <Users /> Workspace agents
                     </h2>
                     <p>
-                      Last 24 hours · Success is paid jobs divided by settled
-                      jobs. Latency runs from reservation to settlement,
-                      including refunds. Timeouts are included in refunds.
+                      Last 24 hours · Success is the paid share of settled jobs,
+                      excluding owner rejections and review expiries. Latency
+                      runs from reservation to delivery or timeout. Delivery
+                      timeouts count as refunds.
                     </p>
                     <div className="scroll">
                       <table>
@@ -808,7 +804,71 @@ export default function Operations({
                       {jobList}
                     </section>
                     {detail ? (
-                      <Timeline detail={detail} />
+                      <div className="stack">
+                        {owner && detail.review && detail.review_until && (
+                          <form
+                            className="card"
+                            key={detail.id}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const form = new FormData(e.currentTarget);
+                              const button = (e.nativeEvent as SubmitEvent)
+                                .submitter as HTMLButtonElement | null;
+                              if (button)
+                                void change("jobs/" + detail.id + "/review", {
+                                  decision: button.value,
+                                  reason: form.get("reason"),
+                                });
+                            }}
+                          >
+                            <h2>Review delivery</h2>
+                            <p>
+                              Review ·{" "}
+                              <Remaining deadline={detail.review_until} /> ·{" "}
+                              {detail.price} cr held
+                            </p>
+                            <h3>Source invoice</h3>
+                            <p style={{ whiteSpace: "pre-wrap" }}>
+                              {detail.review.document}
+                            </p>
+                            <h3>Submitted fields</h3>
+                            {Object.entries(detail.review.fields).map(
+                              ([field, value]) => (
+                                <p key={field}>
+                                  {field} · {value}
+                                  {field === "total_cents" &&
+                                    typeof value === "number" &&
+                                    Number.isSafeInteger(value) &&
+                                    " (" +
+                                      (value / 100).toLocaleString("en-US", {
+                                        style: "currency",
+                                        currency: "USD",
+                                      }) +
+                                      ")"}
+                                </p>
+                              ),
+                            )}
+                            <label>
+                              Reason
+                              <input
+                                required
+                                name="reason"
+                                maxLength={500}
+                                pattern=".*\S.*"
+                              />
+                            </label>
+                            <div className="pair">
+                              <button disabled={busy} value="reject">
+                                Reject and refund
+                              </button>
+                              <button disabled={busy} value="accept">
+                                Accept and pay
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                        <Timeline detail={detail} />
+                      </div>
                     ) : (
                       <section className="card">
                         <h2>

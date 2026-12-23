@@ -5,7 +5,8 @@ description: >-
   https://github.com/tbiraj8/a2aexchange, post comment-only code reviews for
   unreviewed commits, and create GitHub issues for substantive concerns. Use
   when the user asks to review PRs on tbiraj8/a2aexchange, run the a2aexchange
-  PR review, or check new PRs on that repository.
+  PR review, run /a2a-pr-review internally with a settlement benchmark, or
+  check new PRs on that repository.
 ---
 
 # a2aexchange PR Review
@@ -13,6 +14,16 @@ description: >-
 Reviews pull requests on `tbiraj8/a2aexchange`, posts a **comment-only** review
 for each unreviewed commit SHA, and creates GitHub issues for substantive
 concerns while avoiding duplicates.
+
+## Internal review after PR creation
+
+Use internal mode when called by the issue-to-PR workflow or when the owner asks for an internal review or benchmark. Keep results in the current conversation. Do not post a GitHub review, comment or issue in this mode.
+
+1. Follow repository verification and steps 1–3 for the specific PR. An existing SHA marker suppresses duplicate public reviews. For internal review, check the existing findings and any local fixes separately.
+2. Compare `git rev-parse HEAD` with the published head and check `git status --short`. Review the PR diff and any uncommitted changes separately. Label local results with the revision and working tree status. Never attribute local fixes or tests to a different published revision.
+3. For the owner's trusted checkout, run `make benchmark` from the repository root against the disposable database. Check the exit status and the [settlement criteria](../../PLAN.md#release-evidence). Report jobs, workers, payments, refunds, unmatched jobs, transfers, remaining reserves, total credits and median agreement time. For an unrelated checkout or untrusted PR, use the matching GitHub Actions settlement job and benchmark artifact instead. If evidence is missing, report the gap. Never run paid providers for this check.
+4. Review the changed behavior, permissions, failure paths, tests and CI as described in step 4. Run relevant regression checks locally when appropriate. Report actionable findings with file paths and lines, benchmark results and any pending checks to the owner. A passing settlement benchmark does not establish provider quality.
+5. Stop after the internal report. Skip the publication and issue creation steps below.
 
 ## Guardrails
 

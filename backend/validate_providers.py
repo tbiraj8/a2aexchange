@@ -6,9 +6,10 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from backend.policies import ranked, verify
+from backend.policies import verify
+from backend.routing import Strategy, Weights, rank_offers
 
 
 class Strict(BaseModel):
@@ -40,9 +41,18 @@ class Case(Strict):
 
 
 class Study(Strict):
+    routing: Strategy = "best_value"
+    weights: Weights | None = None
     approved_held_out: bool
     primary: Literal["cost", "review"]
     cases: dict[str, Case] = Field(min_length=1)
+
+
+    @model_validator(mode="after")
+    def check_weights(self):
+        if (self.routing == "custom") != (self.weights is not None):
+            raise ValueError("Only custom routing requires weights")
+        return self
 
 
 def evaluate(study, labels):
@@ -52,6 +62,8 @@ def evaluate(study, labels):
     groups = {name: [] for name in names}
     routed = []
     spreads = []
+    history = {}
+    weights = study.weights.model_dump() if study.weights else None
     for key, case in study.cases.items():
         if sorted(case.attempts) != names:
             raise ValueError("Include all providers, including explicit missing attempts")
@@ -59,9 +71,10 @@ def evaluate(study, labels):
             dict(id=name, quote=a.quote, eta=a.eta, expired=False)
             for name, a in case.attempts.items()
         ]
-        eligible = ranked(offers, case.budget, case.deadline_seconds)
+        eligible = rank_offers(offers, case.budget, case.deadline_seconds, study.routing, history, weights)
         if len(eligible) >= 2:
-            spreads.append(eligible[-1]["quote"] - eligible[0]["quote"])
+            quotes = [bid["quote"] for bid in eligible]
+            spreads.append(max(quotes) - min(quotes))
         chosen = eligible[0]["id"] if eligible else None
         for name, attempt in case.attempts.items():
             if attempt.eta > case.deadline_seconds or attempt.quote > case.budget:
@@ -101,6 +114,9 @@ def evaluate(study, labels):
             groups[name].append(row)
             if name == chosen:
                 routed.append(row)
+                # Replay only the selected provider's settlement, never the hidden label.
+                paid, samples = history.get(name, (0, 0))
+                history[name] = (paid + int(attempt.released), samples + 1)
 
     def metrics(rows):
         totals = {
@@ -181,6 +197,9 @@ def evaluate(study, labels):
         and route["wrong"] == 0
     )
     return dict(
+        routing=study.routing,
+        weights=weights,
+        verdict="insufficient_evidence" if not enough else ("passed" if passed else "failed"),
         primary=study.primary,
         layouts=layouts,
         sufficient_data=enough,

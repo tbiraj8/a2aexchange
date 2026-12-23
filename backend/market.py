@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from psycopg.types.json import Jsonb
 
+from backend.tasks import TASKS
 from backend.policies import ANSWERS, RESPONSES, SELLERS, negotiate, ranked, verify
 
 
@@ -42,6 +43,11 @@ def advance(db, jid=None, simulated=None, *, exclude_ids=(), claimed=None):
     if claimed is not None:
         claimed.append(job["id"])
     now = clock(db, simulated)
+    if job["review_until"]:
+        if now < job["review_until"]:
+            return False
+        settle(db, job, simulated)
+        return True
     if now < job["next_action"] and now < job["deadline_at"]:
         return False
     jid = job["id"]
@@ -101,26 +107,48 @@ def close(db, jid, state, reason, bids):
     event(db, jid, reason)
 
 
-def settle(db, job, simulated, actual=None):
+def settle(db, job, simulated, actual=None, *, decision=None, reviewer=None, reason=None):
+    """The caller holds the job lock, including during review and expiry."""
+    if job["state"] != "RESERVED":
+        raise ValueError("Settlement requires an active reserve")
     db.execute("""SELECT id FROM accounts WHERE id IN (%s,%s)
                   ORDER BY id FOR NO KEY UPDATE""", (job["buyer_account"],job["seller"]))
-    key = job["invoice_id"]
-    if job["transport"] == "local":
-        actual = RESPONSES[key].copy()
-        if job["scenario"] == "wrong_total":
-            actual["total_cents"] += 1
-    expected = ANSWERS[key]
-    if job["buyer_account"] != "buyer":
-        expected = dict(expected, currency="USD", schema_version="invoice.extract.v1")
-    checks = verify(expected, actual)
-    if job["buyer_account"] != "buyer" and actual and set(actual) - set(expected):
-        checks.append(dict(field="schema", ok=False, expected=None, actual=None))
-    late = clock(db, simulated) >= job["deadline_at"]
-    if late:
-        checks = []
-    passed = bool(checks) and all(c["ok"] for c in checks)
+    if job["review_until"]:
+        expired = clock(db, simulated) >= job["review_until"]
+        if not expired and decision is None:
+            return
+        passed = not expired and decision == "accept"
+        checks = job["delivery"]
+        if expired:
+            reason = "Review expired"
+        else:
+            db.execute("UPDATE jobs SET reviewed_by=%s, review_reason=%s WHERE id=%s",
+                       (reviewer, reason, job["id"]))
+            reason = "Review accepted" if passed else "Review rejected"
+    else:
+        key = job["invoice_id"]
+        if job["transport"] == "local":
+            actual = RESPONSES[key].copy()
+            if job["scenario"] == "wrong_total":
+                actual["total_cents"] += 1
+        if job["buyer_account"] == "buyer":
+            checks = verify(ANSWERS[key], actual)
+        else:
+            checks = TASKS[job["skill"]].check(key, actual, job["verification"])
+        now = clock(db, simulated)
+        late = now >= job["deadline_at"]
+        if late:
+            checks = []
+        passed = bool(checks) and all(c["ok"] for c in checks)
+        if passed and job["verification"] == "review":
+            until = now + timedelta(seconds=TASKS[job["skill"]].review_seconds)
+            db.execute("""UPDATE jobs SET delivery=%s,review_until=%s,next_action=%s,
+                          reason='Review required' WHERE id=%s""",
+                       (Jsonb(checks), until, until, job["id"]))
+            event(db, job["id"], "Review required · credits remain reserved")
+            return
+        reason = "All fields verified" if passed else ("Delivery expired" if late else "Field mismatch")
     state = "PAID" if passed else "REFUNDED"
-    reason = "All fields verified" if passed else ("Delivery expired" if late else "Field mismatch")
     recipient = job["seller"] if passed else job["buyer_account"]
     db.execute("""UPDATE jobs SET state=%s,reserved=0,next_action=NULL,delivery=%s,
                   reason=%s WHERE id=%s""", (state, Jsonb(checks), reason, job["id"]))

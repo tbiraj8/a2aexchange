@@ -157,3 +157,34 @@ def test_excluded_offer_cannot_hide_a_timed_or_completed_attempt():
         study.cases["one"].attempts["a"] = attempt.model_copy(update={**excluded, **changes})
         with pytest.raises(ValueError, match="Excluded offers"):
             evaluate(study, {"one": label})
+
+
+def test_preselected_custom_strategy_respects_limits_and_cannot_pass_without_data():
+    label = Label.model_validate(ANSWERS["demo-01"])
+    common = dict(outcome="delivered", result=label.model_dump(), released=True,
+                  elapsed_ms=1000, review_seconds=0)
+    study = Study(approved_held_out=True, primary="cost", routing="custom",
+                  weights=dict(quality=0, cost=0, speed=100),
+                  cases={"one": dict(layout="a", budget=10, deadline_seconds=30,
+                        attempts={"slow":dict(**common, eta=20, quote=4, cost_micros=10),
+                                  "fast":dict(**common, eta=5, quote=8, cost_micros=20)})})
+    report = evaluate(study, {"one":label})
+    assert report["routed"]["cost"] == 20
+    assert report["verdict"] == "insufficient_evidence" and not report["passed"]
+
+
+def test_history_uses_only_previous_selected_outcomes_and_weights_require_custom():
+    import pytest
+
+    label = Label.model_validate(ANSWERS["demo-01"])
+    case = dict(layout="a", budget=10, deadline_seconds=30, attempts={
+        name: dict(quote=quote, eta=3, elapsed_ms=1000, outcome="delivered",
+                   result=label.model_dump(), released=False, cost_micros=quote, review_seconds=0)
+        for name, quote in [("a", 5), ("b", 6)]
+    })
+    params = dict(approved_held_out=False, primary="cost", cases={"one": case, "two": case})
+    with pytest.raises(ValueError):
+        Study(**params, weights=dict(speed=0, quality=100, cost=0))
+    report = evaluate(Study(**params), {"one": label, "two": label})
+    # A's refund lowers its score. B's unselected refund has no effect.
+    assert report["routed"]["cost"] == 11

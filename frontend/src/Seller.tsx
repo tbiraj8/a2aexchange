@@ -13,6 +13,7 @@ export type Summary = {
     state: string;
     reason: string;
     deadline_at: string;
+    review_until?: string;
     failed_fields: string[];
     transfers: number[];
   }[];
@@ -128,7 +129,7 @@ export function SellerView({
                 <strong>{j.state}</strong>
                 <span>{j.price} cr</span>
                 {j.state === "RESERVED" && (
-                  <Remaining deadline={j.deadline_at} />
+                  <Remaining deadline={j.review_until ?? j.deadline_at} />
                 )}
               </div>
               <p>

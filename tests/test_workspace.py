@@ -31,6 +31,7 @@ def api():
         yield session
         with connect() as db:
             db.execute("TRUNCATE jobs CASCADE")
+            db.execute("DELETE FROM invoices WHERE buyer_account IS NOT NULL")
             db.execute("DELETE FROM principals")
             db.execute("DELETE FROM accounts WHERE id LIKE '%:%'")
 
@@ -426,7 +427,14 @@ def test_receipt_digest_matches_redacted_terms_and_is_stable(api):
     assert respond(api, seller, jid, "decision", accept=True).is_success
     path = f"/jobs/{jid}/receipt"
     receipt = api.get(path, headers=buyer).json()
-    assert receipt == api.get(path, headers=seller).json()
+    seller_receipt = api.get(path, headers=seller).json()
+    assert "routing" not in seller_receipt and "weights" not in seller_receipt
+    assert receipt["routing"] == "best_value"
+    assert seller_receipt == api.get(path, headers=seller).json()
+    seller_digest = seller_receipt.pop("sha256")
+    assert seller_digest == hashlib.sha256(json.dumps(
+        seller_receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()).hexdigest()
     assert receipt["unit"] == "simulated_credits"
     assert receipt["price"] == 7 and receipt["verifier_version"] == "usd.v1"
     digest = receipt.pop("sha256")
@@ -573,3 +581,278 @@ def test_owner_changes_preserve_allowlist_and_historical_slo_targets(api):
     report = api.get("/operations", headers=owner).json()
     assert len(report["reliability"]["violations"]) == 2
     assert report["agents"][1]["timeouts"] == 1
+
+
+def policy_order(api, buyer, mid, **options):
+    data = dict(budget=10, deadline_seconds=30, invoice_id="demo-01")
+    data.update(options)
+    return api.post("/message:send", headers=buyer, json=dict(
+        message=dict(role="ROLE_USER", messageId=mid, parts=[dict(data=data)]),
+        configuration=dict(returnImmediately=True)))
+
+
+def test_policy_is_validated_and_bound_to_retries(api):
+    _, buyer, _ = setup(api)
+    mid = str(uuid4())
+    for invalid in [dict(skill="unknown"), dict(verification="auto"), dict(routing="custom"),
+                    dict(routing="custom", weights=dict(cost=True, speed=49, quality=50)),
+                    dict(routing="custom", weights=dict(cost=50, speed=49, quality=50))]:
+        assert policy_order(api, buyer, mid, **invalid).status_code == 422
+    options = dict(routing="custom", weights=dict(cost=10, speed=40, quality=50))
+    jid = policy_order(api, buyer, mid, **options).json()["task"]["id"]
+    assert policy_order(api, buyer, mid, **options).json()["task"]["id"] == jid
+    assert policy_order(api, buyer, mid, routing="fastest").status_code == 409
+    assert policy_order(api, buyer, mid, **options, verification="review").status_code == 409
+
+
+@pytest.mark.parametrize("decision", ["accept", "reject", "expire", "expired_reject", "wrong", "unkeyed"])
+def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeypatch):
+    options = {"verification": "review"}
+    if decision == "unkeyed":
+        from backend.tasks import ANSWERS
+        monkeypatch.delitem(ANSWERS, "demo-01")
+        options = {}
+        decision = "accept"
+    owner, buyer, seller = setup(api)
+    other, _, _ = setup(api, "b")
+    jid = policy_order(api, buyer, str(uuid4()), **options).json()["task"]["id"]
+    assert respond(api, seller, jid, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    assignment = api.get(f"/jobs/{jid}/receipt", headers=buyer).json()["assignment_id"]
+    assert respond(api, seller, jid, "ack", assignment_id=assignment).is_success
+    result = dict(invoice_id="INV-1001", vendor="Maple Wire", currency="USD",
+                  schema_version="invoice.extract.v1", total_cents=1734 + (decision == "wrong"))
+    assert respond(api, seller, jid, "delivery", assignment_id=assignment, result=result).is_success
+    url = f"/jobs/{jid}/review"
+    body = dict(decision="reject" if decision in ("reject", "expired_reject") else "accept", reason="Checked source")
+    if decision == "wrong":
+        assert api.put(url, headers=owner, json=body).status_code == 409
+    else:
+        meta = api.get("/tasks/" + jid, headers=buyer).json()["metadata"]
+        assert meta["routing"] == "best_value" and meta["stage"] == "review_required"
+        assert len(ledger(jid)) == 1
+        assert api.get("/workspace", headers=buyer).json()["held"] == 7
+        assert api.put(url, headers=buyer, json=body).status_code == 403
+        assert api.put(url, headers=seller, json=body).status_code == 403
+        assert api.put(url, headers=other, json=body).status_code == 404
+        path = "/operations/jobs/" + jid
+        assert api.get(path, headers=owner).json()["review"]["fields"] == result
+        assert "review" not in api.get(path, headers=buyer).json()
+        from backend.market import advance
+        with connect() as db:
+            assert not advance(db, jid)
+        if decision in ("expire", "expired_reject"):
+            with connect() as db:
+                db.execute("""UPDATE jobs SET review_until=now(),next_action=now()
+                              WHERE id=%s""", (jid,))
+            if decision == "expired_reject":
+                assert api.put(url, headers=owner, json=body).status_code == 409
+                assert len(ledger(jid)) == 2
+            with ThreadPoolExecutor(2) as pool:
+                worker_run = pool.submit(worker.run_worker, max_iterations=1)
+                assert api.put(url, headers=owner, json=body).status_code == 409
+                worker_run.result()
+            assert api.put(url, headers=owner, json=body).status_code == 409
+            from backend.routing import history
+            with connect() as db:
+                job = db.execute("SELECT * FROM jobs WHERE id=%s", (jid,)).fetchone()
+                assert history(db, job) == {}
+        else:
+            with ThreadPoolExecutor(2) as pool:
+                replies = list(pool.map(lambda _: api.put(url, headers=owner, json=body), range(2)))
+            assert all(r.is_success for r in replies)
+            assert api.put(url, headers=owner, json=dict(body, reason="Changed")).status_code == 409
+    agents = api.get("/operations", headers=owner).json()["agents"]
+    stats = next(a for a in agents if a["account"] == "a:fourth")
+    if decision in ("reject", "expire", "expired_reject"):
+        assert stats["settled"] == stats["refunds"] == 0 and stats["p95"] is None
+    if decision == "accept":
+        assert stats["paid"] == 1
+        with connect() as db:
+            delivery_ms = db.execute("""SELECT ceil(extract(epoch FROM p.replied_at-j.reserved_at)*1000) AS ms
+                FROM jobs j JOIN prompts p ON p.job_id=j.id WHERE j.id=%s AND p.kind='input'""",
+                (jid,)).fetchone()["ms"]
+        assert stats["p50"] == stats["p95"] == delivery_ms
+    entries = ledger(jid)
+    assert len(entries) == 2 and entries[0]["amount"] == entries[1]["amount"] == 7
+    assert entries[1]["destination"] == ("a:fourth" if decision == "accept" else "a:buyer")
+    wallet = api.get("/workspace", headers=buyer).json()
+    assert wallet["held"] == 0 and wallet["credits"] == (93 if decision == "accept" else 100)
+    assert wallet["credits"] + api.get("/seller/workspace", headers=seller).json()["credits"] == 100
+
+
+def test_best_value_learns_from_prior_refund_and_respects_cheapest_override(api):
+    owner, buyer, seller = setup(api, daily=100)
+    first = bid(api, buyer, seller)
+    assert respond(api, seller, first, "decision", accept=True).is_success
+    assignment = api.get(f"/jobs/{first}/receipt", headers=buyer).json()["assignment_id"]
+    assert respond(api, seller, first, "ack", assignment_id=assignment).is_success
+    assert respond(api, seller, first, "delivery", assignment_id=assignment, result={}).is_success
+    rival = register(api, owner, "rival")
+    beat(api, rival)
+    for policy, winner in [({}, "rival"), ({"routing": "cheapest"}, "fourth")]:
+        jid = policy_order(api, buyer, str(uuid4()), **policy).json()["task"]["id"]
+        assert respond(api, seller, jid, "offer", credits=8, eta=2).is_success
+        inbox = api.get("/agents/a:rival/messages", headers=rival).json()
+        prompt = next(p for p in inbox if p["job_id"] == jid)
+        assert api.post(f"/jobs/{jid}/messages", headers=rival, json=dict(
+            prompt_id=prompt["id"], type="offer", credits=9, eta=2)).is_success
+        token = rival if winner == "rival" else seller
+        inbox = api.get(f"/agents/a:{winner}/messages", headers=token).json()
+        assert any(p["job_id"] == jid and p["kind"] == "counter" for p in inbox)
+        assert api.post(f"/tasks/{jid}/cancel", headers=buyer).is_success
+
+
+def test_private_input_only_for_acknowledged_winner_and_deletion_preserves_receipt(api):
+    from backend.main import ROOT
+    from backend.documents import purge_due
+
+    owner, buyer, seller = setup(api)
+    _, outsider, rival = setup(api, "b")
+    raw = (ROOT / "tests/fixtures/redacted.txt").read_bytes()
+    headers = {**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"}
+    assert api.post("/documents", headers=buyer, content=raw).status_code == 422
+    assert api.post("/documents", headers=headers, content=b"bad\x00").status_code == 422
+    assert api.post("/documents", headers=headers, content=b"x" * 2097153).status_code == 413
+    key = api.post("/documents", headers=headers, content=raw).raise_for_status().json()["id"]
+    assert key not in api.get("/workspace", headers=outsider).text
+    assert "Copper" not in api.get("/workspace", headers=buyer).text
+    with TestClient(demo_app) as demo:
+        assert key not in demo.get("/invoices").text
+    assert policy_order(api, outsider, str(uuid4()), invoice_id=key).status_code == 404
+    jid = policy_order(api, buyer, str(uuid4()), invoice_id=key).json()["task"]["id"]
+    assert respond(api, seller, jid, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    path = f"/jobs/{jid}"
+    receipt = api.get(path + "/receipt", headers=seller).json()
+    assignment = receipt["assignment_id"]
+    source = path + "/input/" + assignment
+    assert receipt["verification"] == "review"
+    assert api.get(source, headers=seller).status_code == 404
+    assert respond(api, seller, jid, "ack", assignment_id=assignment).is_success
+    assert "Copper" not in api.get("/agents/a:fourth/messages", headers=seller).text
+    assert api.get(source, headers=rival).status_code == 404
+    assert api.get(path + "/input/" + str(uuid4()), headers=seller).status_code == 404
+    assert api.get(source, headers=seller).json()["document"] == raw.decode().strip()
+    assert api.delete("/documents/" + key, headers=buyer).status_code == 409
+    with connect() as db:
+        db.execute("UPDATE jobs SET deadline_at=created_at+interval '1 microsecond' WHERE id=%s", (jid,))
+        assert api.get(source, headers=seller).status_code == 200  # uncommitted change
+    assert api.get(source, headers=seller).status_code == 404
+    with connect() as db:
+        db.execute("UPDATE jobs SET deadline_at=created_at+interval '30 seconds' WHERE id=%s", (jid,))
+    fields = dict(schema_version="invoice.extract.v1", vendor="Copper Works",
+                  invoice_id="CW-012", currency="USD", total_cents=3105)
+    assert respond(api, seller, jid, "delivery", assignment_id=assignment, result=fields).is_success
+    assert api.get(source, headers=seller).status_code == 404
+    assert len(ledger(jid)) == 1
+    assert api.put(path + "/review", headers=owner,
+                   json=dict(decision="accept", reason="Matched")).json()["state"] == "PAID"
+    before = api.get(path + "/receipt", headers=buyer).json()
+    assert api.delete("/documents/" + key, headers=outsider).status_code == 404
+    assert api.delete("/documents/" + key, headers=buyer).is_success
+    assert api.get(path + "/receipt", headers=buyer).json() == before
+    assert "artifacts" not in api.get("/tasks/" + jid, headers=buyer).json()
+    assert len(ledger(jid)) == 2
+    assert policy_order(api, buyer, str(uuid4()), invoice_id=key).status_code == 404
+    with connect() as db:
+        assert "Copper" not in str(db.execute("SELECT * FROM prompts WHERE job_id=%s", (jid,)).fetchall())
+    other = api.post("/documents", headers=headers, content=raw).json()["id"]
+    with connect() as db:
+        db.execute("UPDATE invoices SET purge_at=now() WHERE id=%s", (other,))
+        purge_due(db)
+    assert other not in api.get("/workspace", headers=buyer).text
+
+
+def test_pdf_parsing_releases_connection_and_rechecks_token(api, monkeypatch):
+    from contextlib import contextmanager
+    from backend import documents, gateway
+    from test_documents import sample_pdf
+
+    owner, buyer, _ = setup(api)
+    opened = []
+    original = documents.extract_text
+
+    @contextmanager
+    def tracked():
+        with connect() as db:
+            opened.append(db)
+            yield db
+
+    def parse(data, mime):
+        assert opened and all(db.closed for db in opened)
+        return original(data, mime)
+
+    monkeypatch.setattr(gateway, "connect", tracked)
+    monkeypatch.setattr(documents, "extract_text", parse)
+    headers = {**buyer, "Content-Type": "application/pdf ; version=1", "X-Approved-Redacted": "yes"}
+    key = api.post("/documents", headers=headers, content=sample_pdf()).raise_for_status().json()["id"]
+    with connect() as db:
+        assert db.execute("SELECT document FROM invoices WHERE id=%s", (key,)).fetchone()["document"] == "Invoice ABC"
+
+    def revoke(data, mime):
+        assert api.post("/registry/a:buyer/revoke", headers=owner).is_success
+        return "Invoice"
+
+    monkeypatch.setattr(documents, "extract_text", revoke)
+    assert api.post("/documents", headers=headers, content=sample_pdf()).status_code == 401
+
+
+def test_upload_policy_and_retention_boundaries(api):
+    _, buyer, _ = setup(api)
+    headers = {**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"}
+    key = api.post("/documents", headers=headers, content=b"invoice").json()["id"]
+    mid = str(uuid4())
+    assert policy_order(api, buyer, mid, invoice_id=key, deadline_seconds=301).status_code == 422
+    assert policy_order(api, buyer, mid, invoice_id=key, verification="answer_key").status_code == 422
+    job = policy_order(api, buyer, mid, invoice_id=key).json()["task"]["id"]
+    assert policy_order(api, buyer, mid, invoice_id=key, verification="answer_key").status_code == 409
+    assert policy_order(api, buyer, mid, invoice_id=key, verification="review").json()["task"]["id"] == job
+    with connect() as db:
+        db.execute("UPDATE invoices SET purge_at=now()+interval '19 minutes' WHERE id=%s", (key,))
+    assert policy_order(api, buyer, str(uuid4()), invoice_id=key).status_code == 404
+
+
+def test_cleanup_isolates_failed_uploads_and_defers_active_jobs(api, monkeypatch):
+    from backend import documents
+
+    _, buyer, seller = setup(api, daily=100)
+    headers = {**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"}
+    keys = [api.post("/documents", headers=headers, content=b"invoice").json()["id"] for _ in range(4)]
+    first, held = [policy_order(api, buyer, str(uuid4()), invoice_id=k).json()["task"]["id"]
+                   for k in keys[:2]]
+    assert respond(api, seller, held, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, held, "decision", accept=True).is_success
+    original = documents.erase
+
+    def fail_one(db, account, key):
+        original(db, account, key)
+        if key == keys[2]:
+            db.execute("SELECT 1 / 0")
+
+    monkeypatch.setattr(documents, "erase", fail_one)
+    with connect() as db:
+        db.execute("UPDATE invoices SET purge_at=now() WHERE id=ANY(%s)", (keys,))
+        documents.purge_due(db)
+    with connect() as db:
+        remaining = db.execute("SELECT id FROM invoices WHERE buyer_account='a:buyer' AND document<>''").fetchall()
+        assert {row["id"] for row in remaining} == set(keys[:3])
+    assert not ledger(first) and len(ledger(held)) == 1
+
+
+def test_upload_limit_keeps_older_uploads_available(api):
+    from backend.documents import MAX_ACTIVE_UPLOADS
+
+    _, buyer, _ = setup(api)
+    with connect() as db:
+        db.execute("""INSERT INTO invoices(id,document,buyer_account,input_hash,purge_at)
+            SELECT 'upload-' || n,'text','a:buyer','hash',now()+interval '1 day'
+            FROM generate_series(1,%s) n""", (MAX_ACTIVE_UPLOADS - 1,))
+    headers = {**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"}
+    with ThreadPoolExecutor(2) as pool:
+        replies = pool.map(lambda _: api.post("/documents", headers=headers, content=b"text"), range(2))
+        assert sorted(r.status_code for r in replies) == [201, 409]
+    uploads = api.get("/workspace", headers=buyer).json()["uploads"]
+    assert len(uploads) == MAX_ACTIVE_UPLOADS
+    assert any(u["id"] == "upload-1" for u in uploads)
+    assert policy_order(api, buyer, str(uuid4()), invoice_id="upload-1").is_success

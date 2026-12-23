@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChartColumn, Download, Play, Search } from "lucide-react";
 import replay from "./replay.json";
-import { compare } from "./compare";
+import { compare, strategies, type Strategy } from "./compare";
 import "./benchmarks.css";
 
 const seconds = (value: number | null) => (value === null ? "—" : value + "s");
@@ -10,6 +10,8 @@ const cost = (value: number | null) =>
 
 export default function Benchmarks() {
   const [report, setReport] = useState(() => compare(replay, 11, 30));
+  const [focus, setFocus] = useState<Strategy>("best_value");
+  const [error, setError] = useState("");
   const [provider, setProvider] = useState(0);
   const [issues, setIssues] = useState(true);
   const selected = report.rows[provider];
@@ -28,13 +30,27 @@ export default function Benchmarks() {
         onSubmit={(e) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget);
-          setReport(
-            compare(
-              replay,
-              Number(form.get("budget")),
-              Number(form.get("deadline")),
-            ),
-          );
+          try {
+            setReport(
+              compare(
+                replay,
+                Number(form.get("budget")),
+                Number(form.get("deadline")),
+                focus,
+                focus === "custom"
+                  ? {
+                      quality: Number(form.get("quality")),
+                      cost: Number(form.get("cost")),
+                      speed: Number(form.get("speed")),
+                    }
+                  : report.weights.custom,
+              ),
+            );
+            setProvider(0);
+            setError("");
+          } catch (err) {
+            setError((err as Error).message);
+          }
         }}
       >
         <div>
@@ -72,19 +88,52 @@ export default function Benchmarks() {
             sec
           </div>
         </label>
+        <label>
+          Focus strategy
+          <select
+            name="strategy"
+            value={focus}
+            onChange={(e) => {
+              setFocus(e.target.value as Strategy);
+              setError("");
+            }}
+          >
+            {Object.entries(strategies).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {focus === "custom" &&
+          Object.entries(report.weights.custom).map(([key, v]) => (
+            <label key={key}>
+              {key[0].toUpperCase() + key.slice(1)} (%)
+              <input
+                className="num"
+                type="number"
+                name={key}
+                min="0"
+                max="100"
+                required
+                defaultValue={v}
+              />
+            </label>
+          ))}
         <button className="post">
           <Play />
           Run comparison
         </button>
+        {error && <p role="alert">{error}</p>}
       </form>
       <section className="card">
         <div className="bench-heading">
           <h2>
             <ChartColumn />
-            Results · {report.budget} cr / {report.deadlineSeconds}s
+            {routed.name} · {report.budget} cr / {report.deadlineSeconds}s
           </h2>
           <a
-            download={`synthetic-${report.budget}cr-${report.deadlineSeconds}s.json`}
+            download={`synthetic-${report.strategy}-${report.budget}cr-${report.deadlineSeconds}s.json`}
             href={
               "data:application/json;charset=utf-8," +
               encodeURIComponent(JSON.stringify(report, null, 2))
@@ -199,9 +248,14 @@ export default function Benchmarks() {
           <summary>How the comparison works</summary>
           <p>
             Each strategy gets the same invoices and limits. Direct runs
-            consider one seller. Routing picks the cheapest available quote
-            within budget whose estimate fits the deadline. Each seller accepts
-            one credit below its quote.
+            consider one seller. Each route learns only from its own prior
+            outcomes. Best Value weights quality at 60%, cost at 30% and speed
+            at 10%. Quality starts at 50% and uses (paid + 2) / (settled + 4).
+            Cost and speed measure the unused fractions of the budget and
+            deadline. Custom uses {report.weights.custom.quality}% quality,{" "}
+            {report.weights.custom.cost}% cost and {report.weights.custom.speed}
+            % speed. All routes filter on budget and ETA first. Each seller
+            accepts one credit below its quote.
           </p>
           <p>
             Success requires exact vendor, invoice ID and total before the
