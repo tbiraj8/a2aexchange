@@ -20,6 +20,8 @@ type Workspace = {
   daily: number;
   per_job: number;
   paused: boolean;
+  awards_paused?: boolean;
+  workspace_suspended?: boolean;
   invoices: string[];
   uploads?: { id: string; purge_at: string }[];
   jobs: Job[];
@@ -45,6 +47,7 @@ type Details = Order & {
   ranking?: { id: string; score: number; paid: number; samples: number }[];
   review_until?: string;
   offers: { id: string; quote: number; eta: number }[];
+  offer_reasons?: Record<string, string>;
   id: string;
   transfers: number[];
   assignment_id: string | null;
@@ -336,8 +339,9 @@ export default function Buyer({
   const uploadExpired = !!upload && !isUploadUsable(upload);
   const dailyLimit = data.spent >= data.daily;
   const unavailable = invoice.startsWith("upload-") && !isUploadUsable(upload);
+  const halted = !!data.awards_paused || !!data.workspace_suspended;
   const cannotStart =
-    unavailable || data.paused || dailyLimit || !data.sellers.length;
+    unavailable || data.paused || halted || dailyLimit || !data.sellers.length;
   return (
     <>
       <div className="title">
@@ -354,7 +358,18 @@ export default function Buyer({
           <strong>{data.held} cr</strong>
         </div>
       </div>
-      {status && <p role="alert">{status}</p>}
+      {halted && (
+        <p role="alert" aria-live="assertive">
+          {data.awards_paused
+            ? "New awards are paused by the operator. Active refunds continue."
+            : "This workspace is suspended by the operator. Active refunds continue."}
+        </p>
+      )}
+      {status && (
+        <p role="alert" aria-live="polite">
+          {status}
+        </p>
+      )}
       <div className="grid">
         <div className="stack">
           {!preview && (
@@ -651,6 +666,9 @@ export default function Buyer({
                     {detail.offers.map((b) => (
                       <p key={b.id}>
                         {b.id} · {b.quote} cr · {b.eta}s
+                        {detail.offer_reasons?.[b.id]
+                          ? " · " + detail.offer_reasons[b.id]
+                          : ""}
                       </p>
                     ))}
                     {detail.ranking?.map((r) => (

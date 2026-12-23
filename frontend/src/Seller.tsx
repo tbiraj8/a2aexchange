@@ -76,21 +76,57 @@ export default function Seller({ token }: { token: string }) {
       clearTimeout(timer);
     };
   }, [token]);
-  if (!summary) return <p role="status">{message}</p>;
+  if (!summary)
+    return (
+      <p role="status" aria-live="polite">
+        {message}
+      </p>
+    );
   return (
     <>
-      {message && <p role="alert">{message}</p>}
-      <SellerView summary={summary} />
+      {message && (
+        <p role="alert" aria-live="assertive">
+          {message}
+        </p>
+      )}
+      <SellerView summary={summary} token={token} />
     </>
   );
 }
 export function SellerView({
   summary,
+  token,
   preview = false,
 }: {
   summary: Summary;
+  token?: string;
   preview?: boolean;
 }) {
+  const [receiptError, setReceiptError] = useState("");
+  async function downloadReceipt(jobId: string) {
+    if (!token) return;
+    setReceiptError("");
+    try {
+      const response = await fetch(`/api/jobs/${jobId}/receipt`, {
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!response.ok) {
+        throw Error(`Unable to fetch receipt (${response.status}).`);
+      }
+      const text = await response.text();
+      const url = URL.createObjectURL(
+        new Blob([text], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `receipt-${jobId.slice(0, 8)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setReceiptError((error as Error).message);
+    }
+  }
   return (
     <>
       <div className="title">
@@ -128,6 +164,11 @@ export function SellerView({
             <History />
             Assignments and receipts
           </h2>
+          {receiptError && (
+            <p role="alert" aria-live="assertive">
+              {receiptError}
+            </p>
+          )}
           {!summary.jobs.length && (
             <p>
               {preview
@@ -152,6 +193,15 @@ export function SellerView({
               </p>
               <p>Job {j.id}</p>
               <p>Transfer IDs {j.transfers.join(", ")}</p>
+              {token && (
+                <button
+                  type="button"
+                  className="trade-action"
+                  onClick={() => void downloadReceipt(j.id)}
+                >
+                  Download receipt JSON
+                </button>
+              )}
             </div>
           ))}
         </section>

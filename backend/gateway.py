@@ -3,12 +3,14 @@
 import hashlib
 import json
 import os
+import re
+from datetime import datetime, timezone
 from secrets import compare_digest, token_urlsafe
 from typing import Annotated, Any, Literal, get_args
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response, Request, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.types.json import Jsonb
@@ -16,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 
 from starlette.concurrency import run_in_threadpool
 
-from backend import documents, operations
+from backend import controls, documents, operations
 from backend.activity import STAGE_SQL, activity
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
@@ -26,6 +28,21 @@ from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS
 from backend.main import JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
 
 app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
+_CORRELATION_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+@app.middleware("http")
+async def correlation_middleware(request: Request, call_next):
+    raw = request.headers.get("x-correlation-id", "").strip()
+    correlation_id = raw if _CORRELATION_RE.fullmatch(raw) else str(uuid4())
+    request.state.correlation_id = correlation_id
+    response = await call_next(request)
+    response.headers["X-Correlation-ID"] = correlation_id
+    return response
+
+
+def correlation_id(request: Request) -> str:
+    return getattr(request.state, "correlation_id", str(uuid4()))
 MEDIA = "application/a2a+json"
 MAX_RESULT_BYTES = 4096
 MAX_RESULT_KEYS = 16
@@ -71,6 +88,7 @@ def identity(
             (digest(auth.credentials),),
         ).fetchone()
         if row:
+            controls.enforce_rate_limit(db, row["account"])
             return row["account"]
     tokens = {name: os.getenv("TOKEN_" + name.upper(), "") for name in ["buyer", *NAMES]}
     configured = [v for v in tokens.values() if v]
@@ -78,6 +96,7 @@ def identity(
         raise HTTPException(503, "Duplicate agent credentials")
     for name, token in tokens.items():
         if auth and token and compare_digest(token.encode(), auth.credentials.encode()):
+            controls.enforce_rate_limit(db, name)
             return name
     raise HTTPException(401, "Agent credential required")
 
@@ -369,6 +388,7 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
                  for b in job["bids"] if "score" in b],
         next_action=job["next_action"].isoformat() if job["next_action"] else None,
         offers=[{k: b[k] for k in ("id", "quote", "eta")} for b in job["bids"]],
+        offer_reasons={b["id"]: b["reason"] for b in job["bids"] if "reason" in b},
         invoice_id=job["invoice_id"],
         budget=job["budget"],
         deadline_seconds=job["deadline_seconds"],
@@ -499,7 +519,13 @@ class Review(Strict):
 
 
 @app.put("/jobs/{job_id}/review")
-def review(job_id: UUID, body: Review, agent=Depends(identity), db=Depends(get_db)):
+def review(
+    job_id: UUID,
+    body: Review,
+    request: Request,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
     owner = principal(db, agent, "owner")
     job = db.execute(
         """SELECT j.* FROM jobs j JOIN principals p ON p.account=j.buyer_account
@@ -512,9 +538,22 @@ def review(job_id: UUID, body: Review, agent=Depends(identity), db=Depends(get_d
         raise HTTPException(422, "Invalid review reason")
     if not job["review_until"]:
         raise HTTPException(409, "No result pending review")
+    before_state = job["state"]
     if job["state"] == "RESERVED":
         settle(db, job, None, decision=body.decision, reviewer=agent, reason=body.reason)
         job = db.execute("SELECT * FROM jobs WHERE id=%s", (job_id,)).fetchone()
+        if job["state"] != before_state:
+            controls.record_audit(
+                db,
+                actor=agent,
+                workspace=owner["workspace"],
+                action=f"review.{job['state'].lower()}",
+                target=str(job_id),
+                before={"state": before_state},
+                after={"state": job["state"], "outcome_reason": job["reason"]},
+                reason=f"Review {body.decision}" if job["reason"] != "Review expired" else "Review expired",
+                correlation_id=correlation_id(request),
+            )
     # Returning the conflict response commits any expiry refund made above.
     if job["reason"] == "Review expired":
         return JSONResponse({"detail": "Review expired. Credits refunded."}, status_code=409)
@@ -537,7 +576,7 @@ class Limits(Strict):
 
 class Registration(Limits):
     name: str = Field(pattern=NAME)
-    role: Literal["buyer", "seller"]
+    role: Literal["buyer", "seller", "auditor"]
     per_job: PositiveInt32 = 10
     daily: PositiveInt32 = 100
     capacity: PositiveInt32 = 1
@@ -552,8 +591,43 @@ class Registration(Limits):
         return value
 
 
+class ReasonBody(Strict):
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def no_nul_reason(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("Invalid reason")
+        return value
+
+
+class RequiredReason(Strict):
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+    @field_validator("reason")
+    @classmethod
+    def no_nul_reason(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Invalid reason")
+        return value
+
+
+class AwardsControl(RequiredReason):
+    paused: StrictBool
+
+
+class SuspensionControl(RequiredReason):
+    suspended: StrictBool
+
+
 @app.post("/registry", status_code=201)
-def register(body: Registration, agent=Depends(identity), db=Depends(get_db)):
+def register(
+    body: Registration,
+    request: Request,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
     owner = principal(db, agent, "owner")
     if body.role == "buyer":
         if body.skill != SKILL:
@@ -564,13 +638,32 @@ def register(body: Registration, agent=Depends(identity), db=Depends(get_db)):
             (owner["workspace"],),
         ).fetchone():
             raise HTTPException(409, "Workspace already has a buyer wallet")
-    return provision(db, owner["workspace"], **body.model_dump())
+    created = provision(db, owner["workspace"], **body.model_dump())
+    controls.record_audit(
+        db,
+        actor=agent,
+        workspace=owner["workspace"],
+        action="principal.register",
+        target=created["account"],
+        after={
+            "role": body.role,
+            "per_job": body.per_job,
+            "daily": body.daily,
+            "capacity": body.capacity,
+            "skill": body.skill,
+            "hours": body.hours,
+        },
+        correlation_id=correlation_id(request),
+    )
+    return created
 
 
 @app.post("/registry/{account}/{action}")
 def manage(
     account: str,
     action: Literal["pause", "resume", "rotate", "revoke"],
+    request: Request,
+    body: ReasonBody | None = None,
     agent=Depends(identity),
     db=Depends(get_db),
 ):
@@ -578,12 +671,14 @@ def manage(
         raise HTTPException(422, "Invalid account")
     owner = principal(db, agent, "owner")
     target = db.execute(
-        """SELECT role, revoked FROM principals
-        WHERE account=%s AND workspace=%s AND role!='owner' FOR UPDATE""",
+        """SELECT role, revoked, paused FROM principals
+        WHERE account=%s AND workspace=%s AND role NOT IN ('owner','operator') FOR UPDATE""",
         (account, owner["workspace"]),
     ).fetchone()
     if not target:
         raise HTTPException(404, "Unknown agent")
+    reason = body.reason.strip() if body and body.reason else None
+    before = {"role": target["role"], "revoked": target["revoked"], "paused": target["paused"]}
     if action == "rotate":
         token = token_urlsafe(32)
         db.execute(
@@ -591,13 +686,38 @@ def manage(
             expires_at=clock_timestamp()+interval '24 hours' WHERE account=%s""",
             (digest(token), account),
         )
+        controls.record_audit(
+            db,
+            actor=agent,
+            workspace=owner["workspace"],
+            action="principal.rotate",
+            target=account,
+            before=before,
+            after={**before, "revoked": False},
+            reason=reason,
+            correlation_id=correlation_id(request),
+        )
         return dict(account=account, token=token)
     if action == "revoke":
         db.execute("UPDATE principals SET revoked=true WHERE account=%s", (account,))
+        after = {**before, "revoked": True}
     else:
+        paused = action == "pause"
         db.execute(
-            "UPDATE principals SET paused=%s WHERE account=%s", (action == "pause", account)
+            "UPDATE principals SET paused=%s WHERE account=%s", (paused, account)
         )
+        after = {**before, "paused": paused}
+    controls.record_audit(
+        db,
+        actor=agent,
+        workspace=owner["workspace"],
+        action=f"principal.{action}",
+        target=account,
+        before=before,
+        after=after,
+        reason=reason,
+        correlation_id=correlation_id(request),
+    )
     return dict(account=account, action=action)
 
 
@@ -606,15 +726,36 @@ class SpendingGrant(Limits):
 
 
 @app.put("/grant")
-def update_grant(body: SpendingGrant, agent=Depends(identity), db=Depends(get_db)):
+def update_grant(
+    body: SpendingGrant,
+    request: Request,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
     workspace = principal(db, agent, "owner")["workspace"]
-    allowed = None if body.sellers is None else [f"{workspace}:{name}" for name in body.sellers]
-    if not db.execute(
-        """UPDATE principals SET per_job=%s,daily=%s,allowed_sellers=%s
-        WHERE workspace=%s AND role='buyer'""",
-        (body.per_job, body.daily, allowed, workspace),
-    ).rowcount:
+    before = db.execute(
+        """SELECT account, per_job, daily, allowed_sellers
+           FROM principals WHERE workspace=%s AND role='buyer' FOR UPDATE""",
+        (workspace,),
+    ).fetchone()
+    if not before:
         raise HTTPException(404, "Register a buyer first")
+    allowed = None if body.sellers is None else [f"{workspace}:{name}" for name in body.sellers]
+    db.execute(
+        """UPDATE principals SET per_job=%s,daily=%s,allowed_sellers=%s
+        WHERE account=%s""",
+        (body.per_job, body.daily, allowed, before["account"]),
+    )
+    controls.record_audit(
+        db,
+        actor=agent,
+        workspace=workspace,
+        action="grant.update",
+        target=before["account"],
+        before={k: before[k] for k in ("per_job", "daily", "allowed_sellers")},
+        after={"per_job": body.per_job, "daily": body.daily, "allowed_sellers": allowed},
+        correlation_id=correlation_id(request),
+    )
     return body
 
 
@@ -664,6 +805,8 @@ def workspace(agent=Depends(buyer), db=Depends(get_db)):
         ORDER BY created_at DESC,id DESC LIMIT 50""",
         (agent,),
     ).fetchall()
+    global_state = controls.system_status(db)
+    ws_state = controls.workspace_status(db, grant["workspace"])
     return dict(
         account=agent,
         **balance,
@@ -671,6 +814,8 @@ def workspace(agent=Depends(buyer), db=Depends(get_db)):
         per_job=grant["per_job"],
         daily=grant["daily"],
         paused=grant["paused"],
+        awards_paused=global_state["awards_paused"],
+        workspace_suspended=ws_state["suspended"],
         jobs=jobs,
         sellers=discover(db, grant["workspace"]),
         invoices=[r["id"] for r in db.execute(
@@ -716,14 +861,116 @@ def seller_workspace(agent=Depends(identity), db=Depends(get_db)):
     )
 
 
+@app.get("/workspace/jobs")
+def workspace_jobs(
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before_id: UUID | None = None,
+    agent=Depends(buyer),
+    db=Depends(get_db),
+):
+    principal(db, agent, "buyer")
+    clauses = ["buyer_account=%s", "transport='inbox'"]
+    params: list[Any] = [agent]
+    if before_id is not None:
+        cursor = db.execute(
+            "SELECT created_at, id FROM jobs WHERE id=%s AND buyer_account=%s AND transport='inbox'",
+            (before_id, agent),
+        ).fetchone()
+        if not cursor:
+            raise HTTPException(404, "Unknown cursor job")
+        clauses.append("(created_at, id) < (%s, %s)")
+        params.extend([cursor["created_at"], cursor["id"]])
+    params.append(limit)
+    rows = db.execute(
+        f"""SELECT id,invoice_id,budget,deadline_seconds,state,seller,price,
+            reason,created_at FROM jobs WHERE {' AND '.join(clauses)}
+            ORDER BY created_at DESC,id DESC LIMIT %s""",
+        params,
+    ).fetchall()
+    return {
+        "jobs": rows,
+        "next_before_id": str(rows[-1]["id"]) if len(rows) == limit else None,
+    }
+
+
 @app.get("/operations")
 def operations_view(agent=Depends(identity), db=Depends(get_db)):
     return operations.overview(db, agent)
 
 
+@app.get("/operations/jobs")
+def operations_jobs(
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before_id: UUID | None = None,
+    state: Literal[
+        "OPEN", "RESERVED", "PAID", "REFUNDED", "UNMATCHED", "UNFUNDED", "CANCELED"
+    ] | None = None,
+    seller: str | None = Query(default=None, max_length=100),
+    q: str | None = Query(default=None, max_length=100),
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
+    if (seller and "\x00" in seller) or (q and "\x00" in q):
+        raise HTTPException(422, "Invalid filter")
+    return operations.list_jobs(db, agent, limit=limit, before_id=before_id, state=state, seller=seller, q=q)
+
+
 @app.get("/operations/jobs/{job_id}")
 def job_timeline(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
     return operations.timeline(db, agent, job_id)
+
+
+@app.get("/operations/audit")
+def operations_audit(
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before_id: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
+    return operations.list_audit(db, agent, limit=limit, before_id=before_id)
+
+
+@app.get("/operations/reconciliation")
+def operations_reconciliation(agent=Depends(identity), db=Depends(get_db)):
+    actor, _ = operations.reader(db, agent)
+    if actor["role"] not in ("owner", "auditor"):
+        raise HTTPException(403, "Owner or auditor required")
+    return controls.reconcile_workspace(db, actor["workspace"])
+
+
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+@app.get("/operations/statement")
+def operations_statement(
+    format: Literal["json", "csv"] = "json",
+    job_id: UUID | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
+    actor, grant = operations.reader(db, agent)
+    since_utc = _normalize_utc(since)
+    until_utc = _normalize_utc(until)
+    if since_utc is not None and until_utc is not None and since_utc > until_utc:
+        raise HTTPException(422, "since cannot be after until")
+    data = controls.statement(
+        db, actor["workspace"], grant["account"], job_id=job_id, since=since_utc, until=until_utc
+    )
+    if format == "csv":
+        return PlainTextResponse(
+            controls.statement_csv(data),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="statement-{actor["workspace"]}.csv"',
+                "Cache-Control": "no-store",
+            },
+        )
+    return data
 
 
 class Objectives(Strict):
@@ -733,27 +980,215 @@ class Objectives(Strict):
 
 
 @app.put("/operations/limits")
-def limits(body: Limits, agent=Depends(identity), db=Depends(get_db)):
+def limits(
+    body: Limits,
+    request: Request,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
     owner = principal(db, agent, "owner")
-    # Do not overwrite an existing seller allowlist when editing only the caps.
-    if not db.execute(
-        """UPDATE principals SET per_job=%s,daily=%s WHERE workspace=%s AND role='buyer'""",
-        (body.per_job, body.daily, owner["workspace"]),
-    ).rowcount:
+    before = db.execute(
+        """SELECT account, per_job, daily FROM principals
+           WHERE workspace=%s AND role='buyer' FOR UPDATE""",
+        (owner["workspace"],),
+    ).fetchone()
+    if not before:
         raise HTTPException(404, "Register a buyer first")
+    # Do not overwrite an existing seller allowlist when editing only the caps.
+    db.execute(
+        """UPDATE principals SET per_job=%s,daily=%s WHERE account=%s""",
+        (body.per_job, body.daily, before["account"]),
+    )
+    controls.record_audit(
+        db,
+        actor=agent,
+        workspace=owner["workspace"],
+        action="limits.update",
+        target=before["account"],
+        before={"per_job": before["per_job"], "daily": before["daily"]},
+        after={"per_job": body.per_job, "daily": body.daily},
+        correlation_id=correlation_id(request),
+    )
     return body
 
 
 @app.put("/operations/objectives")
-def objectives(body: Objectives, agent=Depends(identity), db=Depends(get_db)):
+def objectives(
+    body: Objectives,
+    request: Request,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
     owner = principal(db, agent, "owner")
-    if not db.execute(
-        """UPDATE principals SET ack_ms=%s,refund_ms=%s,target_pct=%s
-           WHERE workspace=%s AND role='buyer'""",
-        (body.ack_ms, body.refund_ms, body.target_pct, owner["workspace"]),
-    ).rowcount:
+    before = db.execute(
+        """SELECT account, ack_ms, refund_ms, target_pct FROM principals
+           WHERE workspace=%s AND role='buyer' FOR UPDATE""",
+        (owner["workspace"],),
+    ).fetchone()
+    if not before:
         raise HTTPException(404, "Register a buyer first")
+    db.execute(
+        """UPDATE principals SET ack_ms=%s,refund_ms=%s,target_pct=%s
+           WHERE account=%s""",
+        (body.ack_ms, body.refund_ms, body.target_pct, before["account"]),
+    )
+    controls.record_audit(
+        db,
+        actor=agent,
+        workspace=owner["workspace"],
+        action="objectives.update",
+        target=before["account"],
+        before={k: before[k] for k in ("ack_ms", "refund_ms", "target_pct")},
+        after={"ack_ms": body.ack_ms, "refund_ms": body.refund_ms, "target_pct": body.target_pct},
+        correlation_id=correlation_id(request),
+    )
     return body
+
+
+@app.get("/operator/overview")
+def operator_overview(agent=Depends(identity), db=Depends(get_db)):
+    db.rollback()
+    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    principal(db, agent, "operator")
+    global_state = controls.system_status(db)
+    reconciliation = controls.reconcile_all(db)
+    reconcile_by_ws = {r["workspace"]: r for r in reconciliation["workspaces"]}
+    workspaces = db.execute(
+        """SELECT p.workspace, p.account AS buyer_account, a.credits,
+                  COALESCE(wc.suspended, false) AS suspended, wc.reason AS suspended_reason,
+                  COALESCE(sum(j.reserved), 0) AS held,
+                  count(j.id) FILTER (WHERE j.state IN ('OPEN','RESERVED')) AS active_jobs,
+                  count(j.id) FILTER (WHERE j.state='PAID') AS paid,
+                  count(j.id) FILTER (WHERE j.state='REFUNDED') AS refunded,
+                  count(j.id) FILTER (WHERE j.state='UNMATCHED') AS unmatched,
+                  count(j.id) FILTER (WHERE j.state='UNFUNDED') AS unfunded,
+                  count(j.id) FILTER (WHERE j.state='RESERVED' AND j.review_until IS NULL
+                      AND j.deadline_at<=now()) AS overdue_jobs
+           FROM principals p
+           JOIN accounts a ON a.id=p.account
+           LEFT JOIN workspace_controls wc ON wc.workspace=p.workspace
+           LEFT JOIN jobs j ON j.buyer_account=p.account AND j.transport='inbox'
+           WHERE p.role='buyer'
+           GROUP BY p.workspace, p.account, a.credits, wc.suspended, wc.reason
+           ORDER BY p.workspace"""
+    ).fetchall()
+    for ws in workspaces:
+        rec = reconcile_by_ws.get(ws["workspace"], {"ok": True, "discrepancies": []})
+        ws["reconciled"] = rec["ok"]
+        ws["discrepancy_count"] = len(rec["discrepancies"])
+    return {
+        "controls": global_state,
+        "reconciled": reconciliation["ok"],
+        "workspaces": workspaces,
+    }
+
+
+@app.get("/operator/audit")
+def operator_audit(
+    workspace: str | None = Query(default=None, pattern=NAME),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before_id: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
+    principal(db, agent, "operator")
+    clauses = []
+    params: list[Any] = []
+    if workspace is not None:
+        clauses.append("workspace=%s")
+        params.append(workspace)
+    if before_id is not None:
+        clauses.append("id < %s")
+        params.append(before_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(limit)
+    rows = db.execute(
+        f"""SELECT id, at, actor, workspace, action, target, before_state, after_state,
+                   reason, correlation_id
+            FROM audit_events {where}
+            ORDER BY id DESC LIMIT %s""",
+        params,
+    ).fetchall()
+    return {
+        "events": rows,
+        "next_before_id": rows[-1]["id"] if len(rows) == limit else None,
+    }
+
+
+@app.get("/operator/reconciliation")
+def operator_reconciliation(agent=Depends(identity), db=Depends(get_db)):
+    db.rollback()
+    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    principal(db, agent, "operator")
+    return controls.reconcile_all(db)
+
+
+@app.put("/operator/awards")
+def operator_awards(
+    body: AwardsControl,
+    request: Request,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
+    principal(db, agent, "operator")
+    before = db.execute(
+        "SELECT awards_paused, paused_reason FROM system_controls WHERE id=1 FOR UPDATE"
+    ).fetchone()
+    db.execute(
+        """UPDATE system_controls
+           SET awards_paused=%s, paused_reason=%s, updated_by=%s, updated_at=clock_timestamp()
+           WHERE id=1""",
+        (body.paused, body.reason.strip(), agent),
+    )
+    controls.record_audit(
+        db,
+        actor=agent,
+        action="operator.awards_paused" if body.paused else "operator.awards_resumed",
+        target="system",
+        before=before,
+        after={"awards_paused": body.paused, "paused_reason": body.reason.strip()},
+        reason=body.reason.strip(),
+        correlation_id=correlation_id(request),
+    )
+    return controls.system_status(db)
+
+
+@app.put("/operator/workspaces/{workspace}/suspension")
+def operator_suspend(
+    workspace: str,
+    body: SuspensionControl,
+    request: Request,
+    agent=Depends(identity),
+    db=Depends(get_db),
+):
+    principal(db, agent, "operator")
+    if not re.fullmatch(NAME, workspace):
+        raise HTTPException(422, "Invalid workspace")
+    if not db.execute(
+        "SELECT 1 FROM principals WHERE workspace=%s LIMIT 1", (workspace,)
+    ).fetchone():
+        raise HTTPException(404, "Unknown workspace")
+    before = controls.workspace_status(db, workspace)
+    db.execute(
+        """INSERT INTO workspace_controls (workspace, suspended, reason, updated_by, updated_at)
+           VALUES (%s, %s, %s, %s, clock_timestamp())
+           ON CONFLICT (workspace) DO UPDATE
+           SET suspended=EXCLUDED.suspended, reason=EXCLUDED.reason,
+               updated_by=EXCLUDED.updated_by, updated_at=EXCLUDED.updated_at""",
+        (workspace, body.suspended, body.reason.strip(), agent),
+    )
+    controls.record_audit(
+        db,
+        actor=agent,
+        workspace=workspace,
+        action="operator.workspace_suspended" if body.suspended else "operator.workspace_restored",
+        target=workspace,
+        before={"suspended": before["suspended"], "reason": before["reason"]},
+        after={"suspended": body.suspended, "reason": body.reason.strip()},
+        reason=body.reason.strip(),
+        correlation_id=correlation_id(request),
+    )
+    return controls.workspace_status(db, workspace)
 
 
 class Processing(Strict):

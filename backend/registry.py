@@ -7,6 +7,8 @@ import secrets
 
 from fastapi import HTTPException
 
+from backend.controls import awards_block_reason, reconcile_workspace, record_audit
+
 SKILL = "invoice.extract.v1"
 NAME = r"^[A-Za-z][A-Za-z0-9_-]{0,39}$"
 
@@ -77,6 +79,21 @@ def award_permission(db, job, seller, price):
     ).fetchone()
     if not grant or price > grant["per_job"]:
         return "Spending grant unavailable"
+    blocked = awards_block_reason(db, grant["workspace"])
+    if blocked:
+        return blocked
+    reconciliation = reconcile_workspace(db, grant["workspace"])
+    if not reconciliation["ok"]:
+        record_audit(
+            db,
+            actor="system",
+            workspace=grant["workspace"],
+            action="reconciliation.blocked",
+            target=buyer,
+            after={"discrepancy_count": len(reconciliation["discrepancies"])},
+            reason="Accounting discrepancy detected before reservation",
+        )
+        return "Accounting discrepancy detected"
     if seller not in {row["id"] for row in discover(db, grant["workspace"], job["skill"])}:
         return "Seller unavailable"
     spent = db.execute(
@@ -93,20 +110,23 @@ def award_permission(db, job, seller, price):
 if __name__ == "__main__":
     from backend.main import connect, initialize
 
-    parser = argparse.ArgumentParser(description="Provision one sandbox workspace and its owner")
+    parser = argparse.ArgumentParser(description="Provision one sandbox workspace principal")
     parser.add_argument("workspace")
+    parser.add_argument("--role", choices=("owner", "operator", "auditor"), default="owner")
+    parser.add_argument("--name")
     parser.add_argument("--rotate", action="store_true")
     args = parser.parse_args()
     initialize()
+    principal_name = args.name or args.role
     with connect() as db:
         if args.rotate:
             owner = {"token": secrets.token_urlsafe(32)}
             if not db.execute(
                 """UPDATE principals SET token_hash=%s,expires_at=clock_timestamp()+interval '7 days'
-                WHERE workspace=%s AND role='owner'""",
-                (digest(owner["token"]), args.workspace),
+                WHERE workspace=%s AND role=%s AND account=%s""",
+                (digest(owner["token"]), args.workspace, args.role, f"{args.workspace}:{principal_name}"),
             ).rowcount:
-                parser.error("Unknown workspace")
+                parser.error("Unknown principal")
         else:
-            owner = provision(db, args.workspace, "owner", "owner", hours=168)
+            owner = provision(db, args.workspace, principal_name, args.role, hours=168)
     print(owner["token"])

@@ -8,6 +8,7 @@ from uuid import UUID
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from backend.controls import awards_block_reason, reconcile_workspace, record_audit
 from backend.market import event, SELLERS
 from backend.tasks import TASKS
 from psycopg.types.json import Jsonb
@@ -55,7 +56,8 @@ def initialize():
 
 @asynccontextmanager
 async def lifespan(app):
-    initialize()
+    if os.getenv("MIGRATE_ON_STARTUP", "1") != "0":
+        initialize()
     yield
 
 
@@ -86,13 +88,30 @@ def submit(job: JobRequest, response: Response):
 
 def _check_workspace_intake(db, buyer_account, budget):
     grant = db.execute(
-        """SELECT paused, revoked, expires_at, per_job, daily,
+        """SELECT workspace, paused, revoked, expires_at, per_job, daily,
                   NOT revoked AND expires_at > clock_timestamp() AS valid
            FROM principals WHERE account=%s AND role='buyer'""",
         (buyer_account,),
     ).fetchone()
     if not grant or not grant["valid"]:
         raise HTTPException(403, "Active workspace permission required")
+    blocked = awards_block_reason(db, grant["workspace"])
+    if blocked:
+        status = 503 if "paused by operator" in blocked else 403
+        raise HTTPException(status, blocked)
+    reconciliation = reconcile_workspace(db, grant["workspace"])
+    if not reconciliation["ok"]:
+        record_audit(
+            db,
+            actor="system",
+            workspace=grant["workspace"],
+            action="reconciliation.blocked",
+            target=buyer_account,
+            after={"discrepancy_count": len(reconciliation["discrepancies"])},
+            reason="Accounting discrepancy detected during intake",
+        )
+        db.commit()
+        raise HTTPException(503, "Accounting discrepancy detected")
     if grant["paused"]:
         raise HTTPException(403, "Buyer account is paused")
     if budget > grant["per_job"]:

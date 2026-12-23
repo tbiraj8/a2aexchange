@@ -27,10 +27,10 @@ def api():
         pytest.skip("Use make test")
     with TestClient(app) as session:
         with connect() as db:
-            db.execute("TRUNCATE jobs CASCADE")
+            db.execute("TRUNCATE jobs, rate_limits CASCADE")
         yield session
         with connect() as db:
-            db.execute("TRUNCATE jobs CASCADE")
+            db.execute("TRUNCATE jobs, rate_limits CASCADE")
             db.execute("DELETE FROM invoices WHERE buyer_account IS NOT NULL")
             db.execute("DELETE FROM principals")
             db.execute("DELETE FROM accounts WHERE id LIKE '%:%'")
