@@ -395,6 +395,16 @@ try {
     .waitFor();
   await page.getByText("total_cents · 3105 ($31.05)").waitFor();
   await page.getByLabel("Reason", { exact: true }).fill("Compared with source");
+  let submittedOnEnter = false;
+  const onReviewRequest = (req) => {
+    if (req.method() === "PUT" && req.url().includes("/review"))
+      submittedOnEnter = true;
+  };
+  page.on("request", onReviewRequest);
+  await page.getByLabel("Reason", { exact: true }).press("Enter");
+  await page.waitForTimeout(200);
+  page.off("request", onReviewRequest);
+  assert.equal(submittedOnEnter, false);
   await page.getByRole("button", { name: "Reject and refund" }).click();
   await page
     .locator(".trace")

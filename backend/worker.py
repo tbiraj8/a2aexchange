@@ -5,12 +5,11 @@ import time
 
 import psycopg
 
-from backend.documents import PURGE_BATCH_SIZE, purge_due
+from backend.documents import PURGE_BATCH_SIZE, TRANSIENT_DB_ERRORS, purge_due
 from backend.main import connect, initialize
 from backend.market import advance
 
 logger = logging.getLogger(__name__)
-TRANSIENT_DB_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 
 
 def _install_stop_handlers(stop_event: threading.Event):
@@ -73,12 +72,14 @@ def run_worker(
                             purge_backoff.pop(uid, None)
                         if now >= next_purge:
                             failed_uploads = []
-                            selected = 0
+                            skipped_uploads = []
+                            progressed = 0
                             try:
-                                selected = purge_due(
+                                progressed = purge_due(
                                     db,
                                     exclude_ids=tuple(purge_skip_until),
                                     failed_ids=failed_uploads,
+                                    skipped_ids=skipped_uploads,
                                 )
                             except TRANSIENT_DB_ERRORS:
                                 raise
@@ -93,9 +94,12 @@ def run_worker(
                                     purge_backoff[uid] = delay
                                     purge_seen[uid] = now
                                     purge_skip_until[uid] = now + delay
-                                if selected >= PURGE_BATCH_SIZE:
+                                if progressed >= PURGE_BATCH_SIZE:
                                     # Drain backlogs and step past poison batches immediately.
                                     next_purge = now
+                                elif skipped_uploads:
+                                    # Avoid spinning when expired rows are locked by other work.
+                                    next_purge = now + max(poll_interval, 1.0)
                                 else:
                                     next_purge = now + 60
                         skip_until = {jid: until for jid, until in skip_until.items() if until > now}

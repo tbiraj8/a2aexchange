@@ -189,7 +189,7 @@ export default function Buyer({
       if (file && (!file.size || file.size > 2097152))
         throw Error("Choose a nonempty file up to 2 MiB.");
       const normalizedMime =
-        file && (file.type === "application/pdf" || file.type === "text/plain")
+        file && file.type && file.type !== "application/octet-stream"
           ? file.type
           : file?.name.toLowerCase().endsWith(".pdf")
             ? "application/pdf"
@@ -417,7 +417,7 @@ export default function Buyer({
                 }}
                 disabled={!!pending || busy}
               >
-                {unavailable && (
+                {unavailable && !upload && (
                   <option value={invoice}>
                     Upload unavailable · choose another
                   </option>
@@ -425,6 +425,7 @@ export default function Buyer({
                 {data.uploads?.map((u) => (
                   <option key={u.id} value={u.id}>
                     Upload · {u.id.slice(7, 15)}
+                    {isUploadUsable(u) ? "" : " (expiring soon)"}
                   </option>
                 ))}
                 {data.invoices.map((i) => (

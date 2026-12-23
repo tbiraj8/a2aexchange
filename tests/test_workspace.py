@@ -861,12 +861,22 @@ def test_upload_limit_keeps_older_uploads_available(api):
 def test_nul_bytes_and_prestream_upload_checks(api):
     from backend.main import contains_nul
 
-    owner, buyer, _ = setup(api)
+    owner, buyer, seller = setup(api)
     assert not contains_nul({"note": r"\u0000"})
     assert contains_nul({"note": "a\x00b"})
     assert policy_order(api, buyer, str(uuid4()), invoice_id="a\x00b").status_code == 422
     assert api.delete("/documents/bad%00id", headers=buyer).status_code == 422
     assert api.post("/registry/a%00b/pause", headers=owner).status_code == 422
+    assert api.post(
+        "/registry",
+        headers=owner,
+        json=dict(name="BadSkill", role="seller", skill="invoice\x00extract"),
+    ).status_code == 422
+    with TestClient(demo_app) as demo:
+        assert demo.post(
+            "/jobs",
+            json=dict(request_id=str(uuid4()), invoice_id="demo\x0001", budget=10, deadline_seconds=30),
+        ).status_code == 422
     assert api.post(
         "/documents",
         headers={**buyer, "Content-Type": "image/png", "X-Approved-Redacted": "yes"},
@@ -877,3 +887,95 @@ def test_nul_bytes_and_prestream_upload_checks(api):
         headers={**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes", "Content-Length": "9999999"},
         content=b"tiny",
     ).status_code == 413
+    assert api.post(
+        "/documents",
+        headers={**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes", "Content-Length": "9" * 5000},
+        content=b"tiny",
+    ).status_code == 413
+    jid = bid(api, buyer, seller)
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    assignment = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
+    assert respond(api, seller, jid, "ack", assignment_id=assignment).is_success
+    assert respond(api, seller, jid, "delivery", assignment_id=assignment, result={"vendor": "a\x00b"}).status_code == 422
+    assert respond(api, seller, jid, "delivery", assignment_id=assignment, result={"vendor": r"\u0000"}).is_success
+
+
+def test_operations_caps_active_jobs_and_preserves_activity_total(api):
+    owner, buyer, _ = setup(api)
+    with connect() as db:
+        db.execute(
+            """INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds,
+                                 scenario, transport, skill, routing, verification, deadline_at, next_action)
+               SELECT 'a:buyer', gen_random_uuid(), 'demo-01', 10, 300,
+                      'correct', 'inbox', 'invoice.extract.v1', 'best_value', 'answer_key',
+                      now() + interval '5 minutes', now() + interval '5 minutes'
+               FROM generate_series(1, 101)"""
+        )
+    overview = api.get("/operations", headers=owner).raise_for_status().json()
+    assert len(overview["jobs"]) == 100
+    assert overview["activity"]["active_jobs"] == 101
+
+
+def test_sse_stream_limits_and_releases_slots_on_abort(monkeypatch):
+    import asyncio
+    from backend import main as demo_main
+    from fastapi import HTTPException
+
+    class _FakeCursor:
+        def __init__(self, row=None, rows=()):
+            self._row = row
+            self._rows = list(rows)
+
+        async def fetchone(self):
+            return self._row
+
+        async def fetchall(self):
+            return self._rows
+
+    class _FakeAsyncDB:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def execute(self, sql, params=()):
+            if "SELECT next_action" in sql:
+                return _FakeCursor(row={"next_action": None})
+            return _FakeCursor(rows=[])
+
+    class _FakeRequest:
+        headers = {}
+
+        async def is_disconnected(self):
+            return False
+
+    async def fake_connect(*args, **kwargs):
+        return _FakeAsyncDB()
+
+    async def run():
+        monkeypatch.setattr(demo_main, "_active_sse_streams", 0)
+        monkeypatch.setattr(demo_main.psycopg.AsyncConnection, "connect", fake_connect)
+        monkeypatch.setattr(demo_main, "MAX_SSE_STREAMS", 1)
+
+        # Pre-iteration disconnect before updates() executes must release the slot.
+        response = await demo_main.stream(uuid4(), _FakeRequest())
+        assert demo_main._active_sse_streams == 1
+
+        async def receive_disconnect():
+            return {"type": "http.disconnect"}
+
+        async def send_noop(message):
+            pass
+
+        await response({"type": "http"}, receive_disconnect, send_noop)
+        assert demo_main._active_sse_streams == 0
+
+        # Reaching MAX_SSE_STREAMS returns 503 with Retry-After.
+        demo_main._active_sse_streams = 1
+        with pytest.raises(HTTPException) as exc:
+            await demo_main.stream(uuid4(), _FakeRequest())
+        assert exc.value.status_code == 503
+        assert exc.value.headers["Retry-After"] == "5"
+
+    asyncio.run(run())

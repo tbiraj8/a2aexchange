@@ -32,7 +32,8 @@ def activity(db, buyer):
           WHERE j.buyer_account=%s AND j.transport='inbox'
             AND (j.state IN ('OPEN','RESERVED') OR t.at >= now()-interval '24 hours')
         )
-        SELECT count(*) FILTER (WHERE stage='review_required') AS review_required,
+        SELECT count(*) FILTER (WHERE stage<>'closed') AS active_jobs,
+               count(*) FILTER (WHERE stage='review_required') AS review_required,
                count(*) FILTER (WHERE stage='quotes') AS quotes,
                count(*) FILTER (WHERE stage='counter') AS counter,
                count(*) FILTER (WHERE stage='acknowledgement') AS acknowledgement,

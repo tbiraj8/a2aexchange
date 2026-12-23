@@ -205,12 +205,21 @@ def test_extractor_bounds_response_size(monkeypatch):
     from backend import extractors
 
     monkeypatch.setenv("OLLAMA_MODEL", "local:small")
+    chunks_read = 0
+
+    class _LargeStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            nonlocal chunks_read
+            for _ in range(100):
+                chunks_read += 1
+                yield b"a" * 32768
 
     def handler(req):
-        return httpx.Response(200, content=b"{" + b"a" * (extractors.MAX_RESPONSE_BYTES + 10) + b"}")
+        return httpx.Response(200, stream=_LargeStream())
 
     async def run_big():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await extract(client, configure("ollama"), "invoice", 30)
 
     assert asyncio.run(run_big()).status == "malformed"
+    assert chunks_read < 100

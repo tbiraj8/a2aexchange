@@ -292,6 +292,18 @@ def parse_last_event_id(raw: str | None) -> int:
     return parsed
 
 
+class _TrackedStreamingResponse(StreamingResponse):
+    def __init__(self, *args, on_close, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_close = on_close
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._on_close()
+
+
 @app.get("/jobs/{job_id}/events")
 async def stream(job_id: UUID, request: Request):
     import asyncio
@@ -307,9 +319,16 @@ async def stream(job_id: UUID, request: Request):
             headers={"Retry-After": "5"},
         )
     _active_sse_streams += 1
+    released = False
+
+    def release():
+        global _active_sse_streams
+        nonlocal released
+        if not released:
+            released = True
+            _active_sse_streams -= 1
 
     async def updates():
-        global _active_sse_streams
         cursor = start_cursor
         deadline = time.monotonic() + MAX_SSE_SECONDS
         try:
@@ -337,7 +356,15 @@ async def stream(job_id: UUID, request: Request):
                         return
                     await asyncio.sleep(0.5)
         finally:
-            _active_sse_streams -= 1
+            release()
 
-    return StreamingResponse(updates(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    try:
+        return _TrackedStreamingResponse(
+            updates(),
+            on_close=release,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    except BaseException:
+        release()
+        raise

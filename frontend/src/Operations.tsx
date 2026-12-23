@@ -625,7 +625,7 @@ export default function Operations({
                   <>
                     <div className="ops-metrics">
                       {[
-                        ["Active jobs", active.length],
+                        ["Active jobs", a.active_jobs ?? active.length],
                         ["Held credits", a.held],
                         ["Paid · 24h", a.paid],
                         ["Refunded · 24h", a.refunded],
@@ -783,7 +783,10 @@ export default function Operations({
                   <div className="ops-split">
                     <section className="card">
                       <h2>Active jobs and history</h2>
-                      <p>All active jobs and the latest 100 closed jobs.</p>
+                      <p>
+                        Up to 100 soonest active jobs and the latest 100 closed
+                        jobs.
+                      </p>
                       <div className="ops-filters">
                         <select
                           aria-label="Job view"

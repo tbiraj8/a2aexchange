@@ -97,7 +97,7 @@ def erase(db, buyer, key):
     db.execute("UPDATE invoices SET document='' WHERE id=%s", (key,))
 
 
-def purge_due(db, *, exclude_ids=(), failed_ids=None):
+def purge_due(db, *, exclude_ids=(), failed_ids=None, skipped_ids=None):
     params = []
     exclude_sql = ""
     if exclude_ids:
@@ -110,6 +110,7 @@ def purge_due(db, *, exclude_ids=(), failed_ids=None):
            ORDER BY purge_at,id LIMIT %s""",
         [*params, PURGE_BATCH_SIZE],
     ).fetchall()
+    progressed = 0
     for row in rows:
         try:
             # With autocommit=True (worker), each row commits and releases locks immediately.
@@ -123,8 +124,11 @@ def purge_due(db, *, exclude_ids=(), failed_ids=None):
                     (row["id"], row["buyer_account"]),
                 ).fetchone()
                 if not locked:
+                    if skipped_ids is not None:
+                        skipped_ids.append(row["id"])
                     continue
                 erase(db, row["buyer_account"], row["id"])
+                progressed += 1
         except TRANSIENT_DB_ERRORS:
             raise
         except Exception:
@@ -132,5 +136,6 @@ def purge_due(db, *, exclude_ids=(), failed_ids=None):
                 raise
             if failed_ids is not None:
                 failed_ids.append(row["id"])
+                progressed += 1
             logger.exception("Upload cleanup failed for %s", row["id"])
-    return len(rows)
+    return progressed

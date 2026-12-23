@@ -273,8 +273,10 @@ async def upload(request: Request, credentials=Depends(upload_credentials)):
     if mime not in ("application/pdf", "text/plain"):
         raise HTTPException(415, "Expected a PDF or UTF-8 text")
     declared = request.headers.get("content-length", "").strip()
-    if declared.isascii() and declared.isdigit() and int(declared) > documents.MAX_UPLOAD:
-        raise HTTPException(413, "Upload exceeds 2 MiB")
+    if declared.isascii() and declared.isdigit():
+        significant = declared.lstrip("0") or "0"
+        if len(significant) > 19 or int(significant) > documents.MAX_UPLOAD:
+            raise HTTPException(413, "Upload exceeds 2 MiB")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > documents.MAX_UPLOAD:
@@ -447,8 +449,10 @@ def respond(
     if not job or not prompt:
         raise HTTPException(404, "Unknown prompt")
     payload = body.model_dump(mode="json")
-    if len(json.dumps(payload)) > 8192 or contains_nul(payload):
+    if len(json.dumps(payload)) > 8192:
         raise HTTPException(422, "Reply too large")
+    if contains_nul(payload):
+        raise HTTPException(422, "Reply contains invalid characters")
     if prompt["reply"] is None:
         handle(db, job, prompt, payload)
         db.execute("UPDATE prompts SET reply=%s,replied_at=clock_timestamp() WHERE id=%s", (Jsonb(payload), prompt["id"]))
@@ -539,6 +543,13 @@ class Registration(Limits):
     capacity: PositiveInt32 = 1
     skill: str = Field(default=SKILL, min_length=1, max_length=80)
     hours: int = Field(default=24, strict=True, ge=1, le=168)
+
+    @field_validator("skill")
+    @classmethod
+    def no_nul_skill(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Invalid skill")
+        return value
 
 
 @app.post("/registry", status_code=201)
