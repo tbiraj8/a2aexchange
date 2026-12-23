@@ -14,9 +14,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
+from backend import operations
+from backend.activity import STAGE_SQL, activity
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
-from backend.market import close
+from backend.market import close, event
 from backend.main import JobRequest, PositiveInt32, connect, create_job, lifespan
 
 app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
@@ -246,7 +248,8 @@ def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
 @app.get("/tasks/{job_id}")
 def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     job = db.execute(
-        "SELECT * FROM jobs WHERE id=%s AND transport='inbox' AND buyer_account=%s",
+        f"""SELECT j.*, {STAGE_SQL} AS stage FROM jobs j
+            WHERE j.id=%s AND j.transport='inbox' AND j.buyer_account=%s""",
         (job_id, agent),
     ).fetchone()
     if not job:
@@ -254,6 +257,8 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     response = task(job)
     response["metadata"].update(
         deadline=job["deadline_at"].isoformat(),
+        stage=job["stage"],
+        next_action=job["next_action"].isoformat() if job["next_action"] else None,
         offers=[{k: b[k] for k in ("id", "quote", "eta", "reason")} for b in job["bids"]],
         invoice_id=job["invoice_id"],
         budget=job["budget"],
@@ -339,7 +344,7 @@ def respond(
         raise HTTPException(422, "Reply too large")
     if prompt["reply"] is None:
         handle(db, job, prompt, payload)
-        db.execute("UPDATE prompts SET reply=%s WHERE id=%s", (Jsonb(payload), prompt["id"]))
+        db.execute("UPDATE prompts SET reply=%s,replied_at=clock_timestamp() WHERE id=%s", (Jsonb(payload), prompt["id"]))
     elif json.dumps(prompt["reply"], sort_keys=True) != json.dumps(payload, sort_keys=True):
         raise HTTPException(409, "Prompt already answered differently")
     return {"acknowledged": prompt["id"], "job_id": job_id}
@@ -470,6 +475,12 @@ def directory(agent=Depends(buyer), db=Depends(get_db)):
     return discover(db, principal(db, agent, "buyer")["workspace"])
 
 
+@app.get("/workspace/activity")
+def workspace_activity(agent=Depends(buyer), db=Depends(get_db)):
+    principal(db, agent, "buyer")
+    return activity(db, agent)
+
+
 @app.get("/workspace")
 def workspace(agent=Depends(buyer), db=Depends(get_db)):
     db.rollback()
@@ -534,3 +545,76 @@ def seller_workspace(agent=Depends(identity), db=Depends(get_db)):
         prompts=prompts,
         jobs=jobs,
     )
+
+
+@app.get("/operations")
+def operations_view(agent=Depends(identity), db=Depends(get_db)):
+    return operations.overview(db, agent)
+
+
+@app.get("/operations/jobs/{job_id}")
+def job_timeline(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
+    return operations.timeline(db, agent, job_id)
+
+
+class Limits(Strict):
+    per_job: PositiveInt32
+    daily: PositiveInt32
+
+
+class Objectives(Strict):
+    ack_ms: int = Field(strict=True, ge=1, le=300000)
+    refund_ms: int = Field(strict=True, ge=1, le=300000)
+    target_pct: int = Field(strict=True, ge=1, le=100)
+
+
+@app.put("/operations/limits")
+def limits(body: Limits, agent=Depends(identity), db=Depends(get_db)):
+    owner = principal(db, agent, "owner")
+    # Do not overwrite an existing seller allowlist when editing only the caps.
+    if not db.execute(
+        """UPDATE principals SET per_job=%s,daily=%s WHERE workspace=%s AND role='buyer'""",
+        (body.per_job, body.daily, owner["workspace"]),
+    ).rowcount:
+        raise HTTPException(404, "Register a buyer first")
+    return body
+
+
+@app.put("/operations/objectives")
+def objectives(body: Objectives, agent=Depends(identity), db=Depends(get_db)):
+    owner = principal(db, agent, "owner")
+    if not db.execute(
+        """UPDATE principals SET ack_ms=%s,refund_ms=%s,target_pct=%s
+           WHERE workspace=%s AND role='buyer'""",
+        (body.ack_ms, body.refund_ms, body.target_pct, owner["workspace"]),
+    ).rowcount:
+        raise HTTPException(404, "Register a buyer first")
+    return body
+
+
+class Processing(Strict):
+    assignment_id: UUID
+
+
+@app.post("/jobs/{job_id}/processing")
+def processing(job_id: UUID, body: Processing, agent=Depends(identity), db=Depends(get_db)):
+    job = db.execute(
+        """SELECT state,processing_at,deadline_at FROM jobs
+           WHERE id=%s AND seller=%s AND assignment_id=%s AND transport='inbox' FOR UPDATE""",
+        (job_id, agent, body.assignment_id),
+    ).fetchone()
+    if not job:
+        raise HTTPException(404, "Unknown assignment")
+    principal(db, agent, "seller")
+    if job["processing_at"] is not None:
+        return {"processing_at": job["processing_at"]}
+    started = db.execute(
+        """UPDATE jobs SET processing_at=clock_timestamp()
+           WHERE id=%s AND state='RESERVED' AND deadline_at>clock_timestamp()
+           AND EXISTS (SELECT 1 FROM prompts WHERE job_id=%s AND recipient=%s AND kind='input')
+           RETURNING processing_at""", (job_id, job_id, agent),
+    ).fetchone()
+    if not started:
+        raise HTTPException(409, "Acknowledge an active award first")
+    event(db, job_id, f"{agent} → Exchange · processing")
+    return started

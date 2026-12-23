@@ -24,7 +24,21 @@ type Workspace = {
   jobs: Job[];
   sellers: { id: string; quote: number; eta: number; capacity: number }[];
 };
+const stages = {
+  quotes: "Waiting for seller quotes",
+  counter: "Waiting for a seller to accept or decline the counteroffer",
+  acknowledgement: "Waiting for the selected seller to acknowledge the award",
+  delivery: "Award acknowledged. Waiting for the seller’s result",
+  processing: "Seller reports processing the assigned invoice",
+  worker_due:
+    "The response window closed. Waiting for the exchange to continue matching",
+  refund_due:
+    "Delivery deadline passed. Waiting for the exchange to refund the reserve",
+  closed: "Settlement updated. Refreshing the receipt",
+};
 type Details = Order & {
+  stage?: keyof typeof stages;
+  next_action?: string;
   deadline: string;
   offers: { id: string; quote: number; eta: number; reason: string }[];
   id: string;
@@ -45,7 +59,9 @@ export default function Buyer({
   token,
   logout,
   preview,
+  visible = true,
 }: {
+  visible?: boolean;
   token?: string;
   logout: () => void;
   preview?: (path: string, body?: object) => unknown;
@@ -92,6 +108,7 @@ export default function Buyer({
     return response.json();
   }
   useEffect(() => {
+    if (!visible) return;
     let active = true;
     let timer: number;
     async function refresh() {
@@ -121,7 +138,7 @@ export default function Buyer({
       active = false;
       clearTimeout(timer);
     };
-  }, [selected, token]);
+  }, [selected, token, visible]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -301,10 +318,21 @@ export default function Buyer({
                     {detail.price && "· " + detail.price + " cr"}
                   </span>
                 </div>
-                <p>{detail.reason ?? "Waiting for the next agent response."}</p>
+                <p>
+                  {detail.reason ??
+                    (detail.stage && stages[detail.stage]) ??
+                    "Waiting for the next agent response."}
+                </p>
                 {["OPEN", "RESERVED"].includes(detail.state) && (
                   <p>
-                    <Remaining deadline={detail.deadline} />
+                    {detail.next_action &&
+                      detail.next_action !== detail.deadline && (
+                        <>
+                          Response window ·{" "}
+                          <Remaining deadline={detail.next_action} /> ·{" "}
+                        </>
+                      )}
+                    Job deadline · <Remaining deadline={detail.deadline} />
                   </p>
                 )}
                 {detail.state === "OPEN" && (

@@ -65,8 +65,14 @@ while (true) {
       for (const p of page) {
         if (p.id <= after) continue;
         after = p.id;
-        const reply = { prompt_id: p.id, ...respond(p) };
         const path = "/jobs/" + p.job_id;
+        if (p.kind === "input" && p.payload.report_processing) {
+          const progress = await call(path + "/processing", {
+            assignment_id: p.payload.assignment_id,
+          });
+          if (!progress) continue;
+        }
+        const reply = { prompt_id: p.id, ...respond(p) };
         const ack = await call(path + "/messages", reply);
         if (ack && reply.type === "ack" && process.env.EXIT_AFTER_ACK === "1")
           process.exit(0);

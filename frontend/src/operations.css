@@ -1,0 +1,252 @@
+.gateway .ops-nav {
+  height: auto;
+  gap: 18px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #dddfea;
+}
+.ops-nav button {
+  padding: 17px 2px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ops-nav button svg {
+  width: 16px;
+  height: 16px;
+}
+.ops {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ops .title {
+  margin: 28px 0 4px;
+}
+.ops .title p {
+  margin-top: 3px;
+}
+.ops .live {
+  font-size: 12px;
+}
+.ops-bench {
+  margin-top: 24px;
+}
+.ops-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: #282247;
+  border-radius: 18px;
+  padding: 24px 10px;
+  color: #fff;
+}
+.ops-metrics div {
+  padding: 0 20px;
+  border-left: 1px solid #51496c;
+  min-width: 0;
+}
+.ops-metrics div:first-child {
+  border: 0;
+}
+.ops-metrics span {
+  font-size: 13px;
+  color: #dbd8ff;
+}
+.ops-metrics strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 26px;
+  letter-spacing: -0.7px;
+}
+.ops-split {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+}
+.ops .card {
+  min-width: 0;
+}
+.ops .line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 10px;
+  padding: 15px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  text-align: left;
+}
+.ops .line svg {
+  height: 15px;
+  color: var(--purple);
+}
+.ops small {
+  display: block;
+  font-size: 12px;
+  color: #62657b;
+  margin-top: 3px;
+}
+.ops .job-list {
+  max-height: 530px;
+  overflow: auto;
+}
+.ops button.line:hover,
+.ops .chosen {
+  background: #f2efff;
+  color: #4e35ba;
+}
+.ops .urgent {
+  color: #b32439;
+}
+.ops .good {
+  color: #126443;
+}
+.ops .quiet {
+  padding: 30px 14px;
+  text-align: center;
+  background: #f7f8fb;
+  border-radius: 10px;
+  margin: 18px 0 6px;
+}
+.ops .scroll {
+  overflow: auto;
+  margin-top: 20px;
+}
+.ops table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ops th,
+.ops td {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ops th {
+  background: #f6f7fb;
+  color: #555970;
+  font-weight: 600;
+}
+.ops td .trade-action {
+  margin: 0;
+  font-size: 12px;
+}
+.ops .tag {
+  border-radius: 20px;
+  background: #eff0f6;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.ops .Online,
+.ops .Active {
+  background: #e2f8ee;
+  color: #176245;
+}
+.ops .Paused {
+  background: #fff3cd;
+  color: #7c5300;
+}
+.ops .trace {
+  list-style: none;
+  padding: 0;
+  margin: 22px 0 0 6px;
+}
+.ops .trace li {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  border-left: 2px solid #e7e4fa;
+  padding: 0 0 16px 19px;
+  font-size: 13px;
+}
+.ops .trace li:before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: -5px;
+  width: 8px;
+  height: 8px;
+  background: #7960ec;
+  border-radius: 50%;
+}
+.ops .trace li:last-child {
+  border-color: transparent;
+}
+.ops .trace time {
+  font-size: 12px;
+  color: #63677e;
+}
+.ops .decision {
+  margin-top: 15px;
+  background: #f2efff;
+  border-radius: 12px;
+  padding: 15px;
+  color: #4a34b0;
+}
+.ops-filters {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.ops-filters select,
+.ops-filters input.num {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+}
+.ops-filters select {
+  max-width: 130px;
+}
+.ops [role="status"] {
+  color: #176245;
+}
+@media (max-width: 940px) {
+  .gateway .ops-nav {
+    gap: 0 14px;
+  }
+  .ops-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ops-metrics div {
+    padding: 0 10px;
+  }
+  .ops-metrics strong {
+    font-size: 21px;
+  }
+}
+@media (max-width: 620px) {
+  .ops-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 0;
+    padding: 16px 8px;
+  }
+  .ops-metrics div:nth-child(odd) {
+    border: 0;
+  }
+  .ops-metrics div:last-child {
+    grid-column: span 2;
+  }
+  .ops .title {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .gateway .ops-nav button {
+    font-size: 12px;
+    padding: 10px 0 7px;
+  }
+  .ops-nav button svg {
+    display: none;
+  }
+  .ops .card {
+    padding: 16px;
+  }
+  .ops .line {
+    font-size: 12px;
+  }
+  .ops .job-list {
+    max-height: 300px;
+  }
+}

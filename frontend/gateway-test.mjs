@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { once } from "node:events";
 const timeout = setTimeout(() => {
   throw new Error("Gateway smoke test timed out");
-}, 45000);
+}, 75000);
 const url = `http://127.0.0.1:${process.env.EXCHANGE_PORT || 5180}`;
 const card = await fetch(url + "/api/.well-known/agent-card.json");
 assert.equal(card.status, 200);
@@ -123,6 +123,22 @@ try {
   assert.deepEqual((await retried).postDataJSON(), submitted);
   await page.getByText("RESERVED", { exact: true }).first().waitFor();
   assert.equal((await exit)[0], 0);
+  await page.getByText(/Award acknowledged. Waiting for the seller/).waitFor();
+  if (process.env.STAGE_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.STAGE_SCREENSHOT,
+      fullPage: true,
+    });
+  const tab = (name) =>
+    page
+      .getByRole("navigation")
+      .getByRole("button", { name, exact: true })
+      .click();
+  await tab("Overview");
+  await page.locator(".ops .job-list").getByText("Awaiting result").waitFor();
+  if (process.env.OPS_SCREENSHOT)
+    await page.screenshot({ path: "evidence/operations.png", fullPage: true });
+  await tab("Marketplace");
   child = start(true);
   const replay = once(child.stdout, "data");
   await page.getByText("PAID", { exact: true }).first().waitFor();
@@ -171,6 +187,47 @@ try {
   if (process.env.GATEWAY_SCREENSHOT) {
     await page.setViewportSize({ width: 1120, height: 650 });
     await page.screenshot({ path: "evidence/seller.png", fullPage: true });
+  }
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await page.getByLabel("Workspace role").selectOption("Owner");
+  await page.getByLabel("Owner key").fill(owner);
+  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByRole("heading", { name: "Active assignments" }).waitFor();
+  await tab("Agents");
+  await page.getByText("100.0%").waitFor();
+  await page.getByRole("button", { name: "Pause North" }).click();
+  await page.getByRole("button", { name: "Resume North" }).click();
+  await page.getByRole("button", { name: "Pause North" }).waitFor();
+  await tab("Settings");
+  await page.getByLabel("Daily (cr, UTC)").fill("75");
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await page.getByText("Changes saved.").waitFor();
+  await page.getByLabel("Target compliance (%)").fill("97");
+  await page.getByRole("button", { name: "Save objectives" }).click();
+  await tab("SLO & reliability");
+  await page.getByText(/Target 97%/).waitFor();
+  await tab("Ledger");
+  await page.getByRole("button", { name: /SETTLE/ }).click();
+  await page
+    .locator(".trace")
+    .getByText(/processing/)
+    .waitFor();
+  await page
+    .locator(".trace")
+    .getByText(/All fields verified/)
+    .waitFor();
+  assert.equal(await page.getByText(/Maple Wire/).count(), 0);
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  if (process.env.OPS_SCREENSHOT) {
+    await page.setViewportSize({ width: 1240, height: 850 });
+    await page.screenshot({
+      path: "evidence/operations-timeline.png",
+      fullPage: true,
+    });
   }
   console.log(
     "Buyer posted from React. Independent seller restarted after ACK, delivered twice, settled once. Buyer 93, reserve 0.",

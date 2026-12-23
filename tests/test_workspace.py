@@ -430,3 +430,120 @@ def test_receipt_digest_matches_redacted_terms_and_is_stable(api):
     canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     assert digest == hashlib.sha256(canonical.encode()).hexdigest()
     assert "document" not in receipt and "Maple Wire" not in canonical
+
+
+def test_activity_tracks_handoffs_and_refund_lag_for_this_buyer_only(api):
+    _, buyer, seller = setup(api)
+    _, other, _ = setup(api, "b")
+    path = "/workspace/activity"
+    assert api.get(path).status_code == 401
+    assert api.get(path, headers=seller).status_code == 403
+    empty = api.get(path, headers=other).json()
+    assert empty["settlement_p95_ms"] is None and empty["refund_due"] == 0
+    jid = send(api, buyer)
+
+    def stage(expected):
+        metadata = api.get(f"/tasks/{jid}", headers=buyer).json()["metadata"]
+        assert metadata["stage"] == expected
+        report = api.get(path, headers=buyer).json()
+        if expected != "closed":
+            assert report[expected] == 1 and metadata["next_action"]
+        else:
+            assert metadata["next_action"] is None
+        assert api.get(path, headers=other).json() == empty
+        return report
+
+    stage("quotes")
+    assert respond(api, seller, jid, "offer", credits=8, eta=2).is_success
+    stage("counter")
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    assert stage("acknowledgement")["held"] == 7
+    assignment = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
+    assert respond(api, seller, jid, "ack", assignment_id=assignment).is_success
+    stage("delivery")
+    with connect() as db:
+        db.execute(
+            """UPDATE jobs SET created_at=now()-interval '40 seconds',
+               deadline_at=now()-interval '3 seconds',next_action=now()-interval '3 seconds'
+               WHERE id=%s""", (jid,)
+        )
+    due = stage("refund_due")
+    assert due["held"] == 7
+    assert due["refund_samples"] == 1 and due["refunds_within_2s"] == 0
+    worker.run_worker(max_iterations=1)
+    report = stage("closed")
+    assert report["held"] == report["paid"] == report["refund_due"] == 0
+    assert report["refunded"] == report["expired"] == 1
+    assert report["refund_samples"] == 1 and report["refunds_within_2s"] == 0
+    assert report["expiry_refund_p95_ms"] >= 3000
+    assert report["settlement_p95_ms"] >= 40000
+    assert len(ledger(jid)) == 2
+
+
+def test_operations_roles_isolation_progress_and_metrics(api):
+    owner, buyer, seller = setup(api)
+    other, _, _ = setup(api, "b")
+    assert api.get("/operations", headers=seller).status_code == 403
+    assert api.get("/operations").status_code == 401
+    assert api.get("/operations", headers=other).json()["jobs"] == []
+    jid = bid(api, buyer, seller)
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    path = f"/operations/jobs/{jid}"
+    assert api.get(path, headers=other).status_code == 404
+    assert api.get(path, headers=seller).status_code == 403
+    assignment = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
+    progress = f"/jobs/{jid}/processing"
+    data = {"assignment_id": assignment}
+    assert api.post(progress, headers=buyer, json=data).status_code == 404
+    assert api.post(progress, headers=seller, json=data).status_code == 409
+    assert respond(api, seller, jid, "ack", **data).is_success
+    assert api.post(progress, headers=seller, json={"assignment_id": str(uuid4())}).status_code == 404
+    first = api.post(progress, headers=seller, json=data)
+    assert first.is_success and first.json() == api.post(progress, headers=seller, json=data).json()
+    assert api.get("/operations", headers=owner).json()["jobs"][0]["stage"] == "processing"
+    assert respond(api, seller, jid, "delivery", result={}, **data).is_success
+    timeline = api.get(path, headers=buyer).json()
+    assert timeline["state"] == "REFUNDED"
+    assert sum("processing" in e["message"] for e in timeline["events"]) == 1
+    assert timeline["bids"][0]["counter"] == 7
+    result = api.get("/operations", headers=owner)
+    assert all(t not in result.text for t in ("token_hash", "Maple Wire", "INV-1001", "payload"))
+    report = result.json()
+    assert len(report["transfers"]) == 2
+    stats = report["agents"][1]
+    assert stats["refunds"] == stats["settled"] == 1
+    assert stats["timeouts"] == stats["paid"] == 0
+    assert stats["p50"] == stats["p95"] and stats["p50"] > 0
+    assert api.get("/operations", headers=other).json()["transfers"] == []
+
+
+def test_owner_changes_preserve_allowlist_and_historical_slo_targets(api):
+    owner, buyer, seller = setup(api)
+    assert api.put("/grant", headers=owner, json=dict(per_job=10,daily=10,sellers=["fourth"])).is_success
+    for url, body in [
+        ("/operations/limits", dict(per_job=11, daily=22)),
+        ("/operations/objectives", dict(ack_ms=100, refund_ms=250, target_pct=95)),
+    ]:
+        assert api.put(url, headers=buyer, json=body).status_code == 403
+        assert api.put(url, headers=owner, json=body).is_success
+    with connect() as db:
+        assert db.execute("SELECT allowed_sellers FROM principals WHERE account='a:buyer'").fetchone()["allowed_sellers"] == ["a:fourth"]
+    jid = bid(api, buyer, seller)
+    assert respond(api, seller, jid, "decision", accept=True).is_success
+    assert api.put("/operations/objectives", headers=owner,
+                   json=dict(ack_ms=3000, refund_ms=9000, target_pct=99)).is_success
+    with connect() as db:
+        db.execute("UPDATE prompts SET sent_at=now()-interval '5 seconds' WHERE job_id=%s AND kind='award'", (jid,))
+        db.execute("""UPDATE jobs SET created_at=now()-interval '35 seconds',
+            deadline_at=now()-interval '1 second',next_action=now()-interval '1 second'
+            WHERE id=%s""", (jid,))
+    report = api.get("/operations", headers=buyer).json()
+    assert report["grant"]["ack_ms"] == 3000
+    missed = report["reliability"]["violations"]
+    assert {(m["metric"], m["limit_ms"], m["target_pct"]) for m in missed} == {
+        ("ack",100,95), ("refund",250,95)
+    }
+    worker.run_worker(max_iterations=1)
+    report = api.get("/operations", headers=buyer).json()
+    assert len(report["reliability"]["violations"]) == 2
+    assert report["agents"][1]["timeouts"] == 1

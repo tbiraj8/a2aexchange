@@ -94,3 +94,5 @@ GET /.well-known/marketplace.json publishes read-only discovery metadata for the
 ## Public browser preview
 
 Visit [Workspaces](https://a2aexchange.net/demo#workspaces) for the synthetic preview. Post a job, inspect the receipt and switch **View as** to **Seller · Standard**. The preview shares the browser demo's per-tab state and its ledger. It uses scripted offers, a four-second cancellation window for the default job and simulated credits. Refresh to reset. The public preview never solicits a key, calls an extractor or connects to a workspace database.
+
+See [job stages and service objectives](marketplace-audit.md#who-owes-the-next-action) to interpret `make preview-status`, the buyer activity endpoint and refund timing.

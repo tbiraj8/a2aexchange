@@ -47,6 +47,10 @@ def trade(outcome):
     assert receipt["state"] == outcome, receipt["reason"]
     assert receipt["seller"] == "preview:Python" and receipt["price"] == 7
     assert len(receipt["transfers"]) == 2
+    timeline = request(f"/operations/jobs/{job}", owner=True)
+    assert timeline["processing_at"] is not None
+    assert sum("processing" in e["message"] for e in timeline["events"]) == 1
+    assert [b["quote"] for b in timeline["bids"]] == [8, 10]
     after = request("/workspace")
     assert (after["credits"], after["held"]) == (93, 0)
     print(f"{outcome} 7 credits, two offers, two transfers, buyer 93, held 0")
@@ -55,6 +59,10 @@ def trade(outcome):
 def check_restart():
     wallet = request("/workspace")
     assert (wallet["per_job"], wallet["daily"], wallet["credits"], wallet["held"]) == (8, 25, 93, 0)
+    activity = request("/workspace/activity")
+    assert activity["paid"] == activity["refunded"] == 1
+    assert activity["settlement_p95_ms"] > 0
+    assert activity["expired"] == activity["refund_due"] == 0
     assert wallet["sellers"] == []
     assert [job["state"] for job in wallet["jobs"]] == ["REFUNDED", "PAID"]
     for job in wallet["jobs"]:

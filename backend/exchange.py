@@ -142,7 +142,12 @@ def handle(db, job, prompt, reply):
         bid["reason"] = "Accepted"
         if reserve(db, job, bid, now):
             assignment = uuid4()
-            db.execute("UPDATE jobs SET assignment_id=%s WHERE id=%s", (assignment, job["id"]))
+            db.execute(
+                """UPDATE jobs SET assignment_id=%s, (ack_ms, refund_ms, target_pct) =
+                   (SELECT ack_ms, refund_ms, target_pct FROM principals WHERE account=buyer_account)
+                   WHERE id=%s""",
+                (assignment, job["id"]),
+            )
             ask(
                 db,
                 job,
@@ -165,6 +170,7 @@ def handle(db, job, prompt, reply):
             job["deadline_at"],
             assignment_id=reply["assignment_id"],
             document=document,
+            **({"report_processing": True} if job["buyer_account"] != "buyer" else {}),
         )
     else:
         settle(db, job, None, reply["result"])

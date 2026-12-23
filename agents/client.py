@@ -164,6 +164,14 @@ def serve(client, max_iterations=None):
                 ).raise_for_status()
                 heartbeat_at = time.monotonic() + 30
             for prompt in poll_messages(client):
+                if prompt["kind"] == "input" and prompt["payload"].get("report_processing"):
+                    progress = client.post(
+                        f"/jobs/{prompt['job_id']}/processing",
+                        json={"assignment_id": prompt["payload"]["assignment_id"]},
+                    )
+                    if progress.status_code == 409:
+                        continue
+                    progress.raise_for_status()
                 reply = answer(prompt)
                 if reply is None:
                     continue

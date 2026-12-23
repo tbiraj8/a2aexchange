@@ -6,6 +6,7 @@ import secrets
 import sys
 import time
 
+from backend.activity import activity
 from backend.main import connect
 from backend.registry import digest, discover, provision
 
@@ -98,6 +99,22 @@ def status(wait):
             lines.append(f"{name}: {state or 'active'}")
         if not pending or time.monotonic() >= deadline:
             print("\n".join(lines))
+            if not wait:
+                with connect() as db:
+                    work = activity(db, "preview:buyer")
+                print("Waiting for sellers: {quotes} quotes, {counter} decisions, "
+                      "{acknowledgement} acknowledgements, {delivery} deliveries "
+                      "({processing} processing)".format(**work))
+                print("Worker due: {worker_due} matching steps, {refund_due} refunds. "
+                      "Held: {held} cr".format(**work))
+                print("Last 24h: {paid} paid, {refunded} refunded, {expired} expired".format(**work))
+                if work["refund_samples"]:
+                    print("Fixed diagnostic · expired holds refunded within 2s: "
+                          "{refunds_within_2s}/{refund_samples}".format(**work))
+                for label, key in (("Submission to settlement", "settlement_p95_ms"),
+                                   ("Expiry to refund", "expiry_refund_p95_ms")):
+                    if work[key] is not None:
+                        print(f"{label} p95: {work[key]} ms")
             if wait and pending:
                 raise SystemExit("Missing seller heartbeat. Check make preview-status.")
             return
