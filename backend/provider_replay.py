@@ -27,7 +27,7 @@ class RecordedExtractor:
 
 def score(extractor: Extractor, invoice_id, document):
     fields, elapsed = extractor.extract(invoice_id, document)
-    failures = [] if fields is None else [
+    failures = ["missing"] if fields is None else [
         check["field"] for check in verify(ANSWERS[invoice_id], fields) if not check["ok"]
     ]
     return dict(elapsed=elapsed, failures=failures)

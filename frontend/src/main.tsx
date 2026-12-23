@@ -1,5 +1,6 @@
 import WorkspacePreview from "./WorkspacePreview";
 import { browserDemo, simulate } from "./browser-demo";
+import { createLookupTracker } from "./job-lookup";
 import { useState, useEffect, useRef, FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -60,6 +61,7 @@ export type Snapshot = {
   accounts: { id: string; credits: number }[];
   sellers: Bid[];
   jobs: Job[];
+  reserved_total?: number;
   ledger: (Entry & { amount: number; source: string; destination: string })[];
   events: (Entry & { message: string })[];
 };
@@ -153,6 +155,7 @@ function App() {
       browserDemo && location.hash === "#workspaces" ? 4 : 0,
     ),
     [selected, select] = useState(""),
+    [fetchedJob, setFetchedJob] = useState<Job | null>(null),
     [invoice, setInvoice] = useState("demo-01");
   const [budget, setBudget] = useState("10"),
     [deadline, setDeadline] = useState("30"),
@@ -162,7 +165,10 @@ function App() {
     [online, setOnline] = useState(false);
   const [now, setNow] = useState(Date.now());
   const pending = useRef({ body: "", id: "" }),
-    seq = useRef(0);
+    seq = useRef(0),
+    trackerRef = useRef<ReturnType<typeof createLookupTracker> | null>(null);
+  if (!trackerRef.current) trackerRef.current = createLookupTracker();
+  const tracker = trackerRef.current;
   function navigate(index: number) {
     if (browserDemo)
       history.replaceState(
@@ -172,9 +178,13 @@ function App() {
       );
     setPage(index);
   }
-  const job = data.jobs.find((j) => j.id === selected) ?? data.jobs[0];
+  const job =
+    data.jobs.find((j) => j.id === selected) ??
+    (fetchedJob?.id === selected ? fetchedJob : undefined) ??
+    data.jobs[0];
   const active = !!job?.next_action;
-  const reserved = data.jobs.reduce((n, j) => n + j.reserved, 0);
+  const reserved =
+    data.reserved_total ?? data.jobs.reduce((n, j) => n + j.reserved, 0);
   const balance = (id: string) =>
     data.accounts.find((a) => a.id === id)?.credits ?? 0;
   async function refresh() {
@@ -184,6 +194,20 @@ function App() {
       if (request === seq.current) {
         setData(value);
         setOnline(true);
+        const current = tracker.selectedId;
+        if (current && value.jobs.some((j: Job) => j.id === current)) {
+          setFetchedJob(null);
+        } else if (current && !browserDemo) {
+          const poll = tracker.beginPoll(current);
+          try {
+            const latest = await api("jobs/" + current);
+            if (tracker.shouldApplyPoll(poll)) {
+              setFetchedJob(latest);
+            }
+          } catch {
+            // Keep existing job view visible while offline; next poll retries.
+          }
+        }
       }
     } catch {
       if (request === seq.current) setOnline(false);
@@ -238,6 +262,8 @@ function App() {
         request_id: pending.current.id,
       });
       pending.current.body = "";
+      tracker.select(result.id);
+      setFetchedJob(null);
       select(result.id);
       await refresh();
     } catch {
@@ -247,7 +273,10 @@ function App() {
     }
   }
   function open(j: Job) {
+    tracker.select(j.id);
+    setFetchedJob(j);
     select(j.id);
+    setError("");
     setInvoice(j.invoice_id);
     setBudget(String(j.budget));
     setDeadline(String(j.deadline_seconds));
@@ -552,6 +581,7 @@ function App() {
               </div>
             ) : (
               <section className="card list">
+                {error && <p role="alert">{error}</p>}
                 {page === 1
                   ? data.jobs.map((j) => (
                       <button key={j.id} onClick={() => open(j)}>
@@ -568,11 +598,23 @@ function App() {
                   : data.ledger.map((t) => (
                       <button
                         key={t.id}
-                        onClick={() => {
+                        onClick={async () => {
                           const target = data.jobs.find(
                             (j) => j.id === t.job_id,
                           );
-                          if (target) open(target);
+                          if (target) {
+                            open(target);
+                            return;
+                          }
+                          if (browserDemo) return;
+                          const lookup = tracker.beginClick();
+                          try {
+                            const loaded = await api("jobs/" + t.job_id);
+                            if (tracker.shouldApplyClick(lookup)) open(loaded);
+                          } catch {
+                            if (tracker.shouldApplyClick(lookup))
+                              setError("Could not load that job's details.");
+                          }
                         }}
                       >
                         <time>{new Date(t.at).toLocaleString()}</time>

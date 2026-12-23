@@ -175,7 +175,8 @@ def test_missing_or_unsupported_a2a_version_returns_400(api):
     [
         {"blob": "x" * 5000},
         {f"k{i}": i for i in range(17)},
-        {"a": {"b": {"c": 1}}},
+        {"a": {"b": {"c": {"d": 1}}}},
+        {"line_items": [{"amount_cents": 1}] * 51},
     ],
 )
 def test_oversized_or_deep_delivery_result_rejected(api, bad_result):
@@ -184,3 +185,55 @@ def test_oversized_or_deep_delivery_result_rejected(api, bad_result):
     assert reply(api, "S02", award, type="ack", assignment_id=key).is_success
     work, = inbox(api, "S02")
     assert reply(api, "S02", work, type="delivery", assignment_id=key, result=bad_result).status_code == 422
+
+
+def test_delivery_schema_accepts_invariant_line_items_and_marketplace_metadata(api):
+    from backend.gateway import Delivery
+    from backend.policies import verify_invariant
+
+    payload = {
+        "vendor": "Maple Wire",
+        "invoice_id": "INV-1001",
+        "currency": "USD",
+        "issue_date": "2026-12-22",
+        "line_items": [{"amount_cents": 1000}, {"amount_cents": 500}],
+        "tax_cents": 234,
+        "total_cents": 1734,
+    }
+    delivery = Delivery(
+        type="delivery",
+        prompt_id=1,
+        assignment_id=uuid4(),
+        result=payload,
+    )
+    assert all(c["ok"] for c in verify_invariant(delivery.result))
+    meta = api.get("/.well-known/marketplace.json").raise_for_status().json()
+    assert meta["unit"] == "simulated_credits"
+    assert meta["verifier_modes"] == ["answer_key"]
+    assert meta["verifier_versions"] == ["legacy.v1", "usd.v1"]
+    assert "canonicalization_version" not in meta
+    assert meta["settlement"]["outcomes"] == [
+        "PAID",
+        "REFUNDED",
+        "UNMATCHED",
+        "UNFUNDED",
+        "CANCELED",
+    ]
+    assert meta["roadmap"]["verifier_modes"] == ["invariant"]
+    assert meta["roadmap"]["canonicalization_version"] == "canon.v1"
+    assert meta["roadmap"]["unseen_invoice_outcome"] == "REVIEW_REQUIRED"
+    assert meta["onboarding"]["public_registration"] is False
+    # Verify advertised intake rejects unknown invoices rather than routing to review.
+    unknown = api.post(
+        "/message:send",
+        headers={"Authorization": "Bearer demo-buyer", "A2A-Version": "1.0", "Content-Type": "application/a2a+json"},
+        json=dict(
+            message=dict(
+                role="ROLE_USER",
+                messageId=str(uuid4()),
+                parts=[dict(data=dict(invoice_id="unseen-invoice", budget=10, deadline_seconds=30))],
+            ),
+            configuration=dict(returnImmediately=True),
+        ),
+    )
+    assert unknown.status_code == 404

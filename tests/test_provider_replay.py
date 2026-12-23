@@ -22,3 +22,13 @@ def test_extractor_receives_document_and_id_only():
 
     result = score(EmptyExtractor(), "demo-01", "input")
     assert set(result["failures"]) == {"vendor", "invoice_id", "total_cents"}
+
+
+def test_missing_fields_with_elapsed_time_fails_score():
+    class AbstainingExtractor:
+        def extract(self, invoice_id, document):
+            return None, 3
+
+    result = score(AbstainingExtractor(), "demo-01", "input")
+    assert result["elapsed"] == 3
+    assert result["failures"] == ["missing"]

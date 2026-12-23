@@ -23,7 +23,8 @@ app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
 MEDIA = "application/a2a+json"
 MAX_RESULT_BYTES = 4096
 MAX_RESULT_KEYS = 16
-MAX_RESULT_DEPTH = 2
+MAX_RESULT_DEPTH = 3
+MAX_LIST_ITEMS = 50
 
 
 def validate_result_bounds(value: Any, depth: int = 1, key_count: list[int] | None = None):
@@ -41,23 +42,30 @@ def validate_result_bounds(value: Any, depth: int = 1, key_count: list[int] | No
             if isinstance(item, (dict, list)):
                 validate_result_bounds(item, depth + 1, key_count)
     elif isinstance(value, list):
+        if len(value) > MAX_LIST_ITEMS:
+            raise ValueError(f"Delivery result list exceeds max items of {MAX_LIST_ITEMS}")
         for item in value:
             if isinstance(item, (dict, list)):
                 validate_result_bounds(item, depth + 1, key_count)
 
 
+def get_db():
+    with connect() as db:
+        yield db
+
+
 def identity(
     auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    db=Depends(get_db),
 ):
     if auth:
-        with connect() as db:
-            row = db.execute(
-                """SELECT account FROM principals WHERE token_hash=%s
-                AND NOT revoked AND expires_at>clock_timestamp()""",
-                (digest(auth.credentials),),
-            ).fetchone()
-            if row:
-                return row["account"]
+        row = db.execute(
+            """SELECT account FROM principals WHERE token_hash=%s
+            AND NOT revoked AND expires_at>clock_timestamp()""",
+            (digest(auth.credentials),),
+        ).fetchone()
+        if row:
+            return row["account"]
     tokens = {name: os.getenv("TOKEN_" + name.upper(), "") for name in ["buyer", *NAMES]}
     configured = [v for v in tokens.values() if v]
     if len(set(configured)) != len(configured):
@@ -68,10 +76,13 @@ def identity(
     raise HTTPException(401, "Agent credential required")
 
 
-def buyer(agent=Depends(identity), a2a_version: Annotated[str | None, Header()] = None):
+def buyer(
+    agent=Depends(identity),
+    a2a_version: Annotated[str | None, Header()] = None,
+    db=Depends(get_db),
+):
     if agent != "buyer":
-        with connect() as db:
-            principal(db, agent, "buyer")
+        principal(db, agent, "buyer")
     if a2a_version != "1.0":
         raise HTTPException(400, "Only A2A 1.0 is supported")
     return agent
@@ -103,6 +114,40 @@ def card():
                 "tags": ["invoice", "synthetic"],
             }
         ],
+    }
+
+
+@app.get("/.well-known/marketplace.json")
+def marketplace():
+    return {
+        "schema_version": "marketplace.v1",
+        "skill": SKILL,
+        "unit": "simulated_credits",
+        "pricing_version": "counter.v1",
+        "verifier_modes": ["answer_key"],
+        "verifier_versions": ["legacy.v1", "usd.v1"],
+        "agent_card": "/.well-known/agent-card.json",
+        "auth": {"scheme": "Bearer", "storage": "sha256_hashed_at_rest"},
+        "onboarding": {
+            "public_registration": False,
+            "conformance_steps": [
+                "offer_decision_ack_delivery_paid",
+                "idempotent_replay_and_409_conflict",
+                "invalid_delivery_full_refund",
+                "missed_deadline_single_refund",
+                "inbox_and_answer_key_isolation",
+            ],
+        },
+        "settlement": {
+            "idempotency": "request_id_per_buyer_account",
+            "late_or_invalid_outcome": "full_refund",
+            "outcomes": ["PAID", "REFUNDED", "UNMATCHED", "UNFUNDED", "CANCELED"],
+        },
+        "roadmap": {
+            "verifier_modes": ["invariant"],
+            "canonicalization_version": "canon.v1",
+            "unseen_invoice_outcome": "REVIEW_REQUIRED",
+        },
     }
 
 
@@ -168,54 +213,53 @@ def task(job):
 
 
 @app.post("/message:send")
-def send(body: Send, agent=Depends(buyer)):
+def send(body: Send, agent=Depends(buyer), db=Depends(get_db)):
     message = body.message
     job = create_job(
         JobRequest(request_id=message.messageId, **message.parts[0].data.model_dump()),
         Response(),
         "inbox",
         agent,
+        db=db,
     )
     return JSONResponse({"task": task(job)}, media_type=MEDIA)
 
 
 @app.post("/tasks/{job_id}/cancel")
-def cancel(job_id: UUID, agent=Depends(buyer)):
-    with connect() as db:
-        job = db.execute(
-            """SELECT * FROM jobs WHERE id=%s AND transport='inbox'
-            AND buyer_account=%s FOR UPDATE""",
-            (job_id, agent),
-        ).fetchone()
-        if not job:
-            raise HTTPException(404, "Unknown task")
-        if job["state"] == "OPEN":
-            reason = "Canceled before reservation"
-            close(db, job_id, "CANCELED", reason, job["bids"])
-            job.update(state="CANCELED", reason=reason)
-        elif job["state"] != "CANCELED":
-            raise HTTPException(409, "Job is no longer open")
-        return task(job)
+def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
+    job = db.execute(
+        """SELECT * FROM jobs WHERE id=%s AND transport='inbox'
+        AND buyer_account=%s FOR UPDATE""",
+        (job_id, agent),
+    ).fetchone()
+    if not job:
+        raise HTTPException(404, "Unknown task")
+    if job["state"] == "OPEN":
+        reason = "Canceled before reservation"
+        close(db, job_id, "CANCELED", reason, job["bids"])
+        job.update(state="CANCELED", reason=reason)
+    elif job["state"] != "CANCELED":
+        raise HTTPException(409, "Job is no longer open")
+    return task(job)
 
 
 @app.get("/tasks/{job_id}")
-def get_task(job_id: UUID, agent=Depends(buyer)):
-    with connect() as db:
-        job = db.execute(
-            "SELECT * FROM jobs WHERE id=%s AND transport='inbox' AND buyer_account=%s",
-            (job_id, agent),
-        ).fetchone()
-        if not job:
-            raise HTTPException(404, "Unknown task")
-        response = task(job)
-        response["metadata"].update(
-            deadline=job["deadline_at"].isoformat(),
-            offers=[{k: b[k] for k in ("id", "quote", "eta", "reason")} for b in job["bids"]],
-            invoice_id=job["invoice_id"],
-            budget=job["budget"],
-            deadline_seconds=job["deadline_seconds"],
-        )
-        return JSONResponse(response, media_type=MEDIA)
+def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
+    job = db.execute(
+        "SELECT * FROM jobs WHERE id=%s AND transport='inbox' AND buyer_account=%s",
+        (job_id, agent),
+    ).fetchone()
+    if not job:
+        raise HTTPException(404, "Unknown task")
+    response = task(job)
+    response["metadata"].update(
+        deadline=job["deadline_at"].isoformat(),
+        offers=[{k: b[k] for k in ("id", "quote", "eta", "reason")} for b in job["bids"]],
+        invoice_id=job["invoice_id"],
+        budget=job["budget"],
+        deadline_seconds=job["deadline_seconds"],
+    )
+    return JSONResponse(response, media_type=MEDIA)
 
 
 @app.get("/agents/{agent_id}/messages")
@@ -223,20 +267,20 @@ def inbox(
     agent_id: str,
     after: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0,
     agent=Depends(identity),
+    db=Depends(get_db),
 ):
     if agent != agent_id:
         raise HTTPException(403, "Private seller inbox")
-    with connect() as db:
-        if agent not in NAMES:
-            principal(db, agent, "seller")
-        return db.execute(
-            """SELECT p.id,p.job_id,p.kind,p.payload,p.expires_at
-            FROM prompts p JOIN jobs j ON j.id=p.job_id
-            WHERE p.recipient=%s AND p.reply IS NULL AND p.id>%s
-            AND p.expires_at>clock_timestamp() AND j.next_action IS NOT NULL
-            ORDER BY p.id LIMIT 50""",
-            (agent, after),
-        ).fetchall()
+    if agent not in NAMES:
+        principal(db, agent, "seller")
+    return db.execute(
+        """SELECT p.id,p.job_id,p.kind,p.payload,p.expires_at
+        FROM prompts p JOIN jobs j ON j.id=p.job_id
+        WHERE p.recipient=%s AND p.reply IS NULL AND p.id>%s
+        AND p.expires_at>clock_timestamp() AND j.next_action IS NOT NULL
+        ORDER BY p.id LIMIT 50""",
+        (agent, after),
+    ).fetchall()
 
 
 class Reply(Strict):
@@ -279,55 +323,54 @@ def respond(
     job_id: UUID,
     body: Annotated[Offer | Decision | Ack | Delivery, Field(discriminator="type")],
     agent=Depends(identity),
+    db=Depends(get_db),
 ):
-    with connect() as db:
-        job = db.execute(
-            "SELECT * FROM jobs WHERE id=%s AND transport='inbox' FOR UPDATE", (job_id,)
-        ).fetchone()
-        prompt = db.execute(
-            "SELECT * FROM prompts WHERE id=%s AND job_id=%s AND recipient=%s",
-            (body.prompt_id, job_id, agent),
-        ).fetchone()
-        if not job or not prompt:
-            raise HTTPException(404, "Unknown prompt")
-        payload = body.model_dump(mode="json")
-        if len(json.dumps(payload)) > 8192 or "\\u0000" in json.dumps(payload):
-            raise HTTPException(422, "Reply too large")
-        if prompt["reply"] is None:
-            handle(db, job, prompt, payload)
-            db.execute("UPDATE prompts SET reply=%s WHERE id=%s", (Jsonb(payload), prompt["id"]))
-        elif json.dumps(prompt["reply"], sort_keys=True) != json.dumps(payload, sort_keys=True):
-            raise HTTPException(409, "Prompt already answered differently")
-        return {"acknowledged": prompt["id"], "job_id": job_id}
+    job = db.execute(
+        "SELECT * FROM jobs WHERE id=%s AND transport='inbox' FOR UPDATE", (job_id,)
+    ).fetchone()
+    prompt = db.execute(
+        "SELECT * FROM prompts WHERE id=%s AND job_id=%s AND recipient=%s",
+        (body.prompt_id, job_id, agent),
+    ).fetchone()
+    if not job or not prompt:
+        raise HTTPException(404, "Unknown prompt")
+    payload = body.model_dump(mode="json")
+    if len(json.dumps(payload)) > 8192 or "\\u0000" in json.dumps(payload):
+        raise HTTPException(422, "Reply too large")
+    if prompt["reply"] is None:
+        handle(db, job, prompt, payload)
+        db.execute("UPDATE prompts SET reply=%s WHERE id=%s", (Jsonb(payload), prompt["id"]))
+    elif json.dumps(prompt["reply"], sort_keys=True) != json.dumps(payload, sort_keys=True):
+        raise HTTPException(409, "Prompt already answered differently")
+    return {"acknowledged": prompt["id"], "job_id": job_id}
 
 
 @app.get("/jobs/{job_id}/receipt")
-def receipt(job_id: UUID, agent=Depends(identity)):
-    with connect() as db:
-        result = db.execute(
-            """SELECT j.id,j.assignment_id,j.seller,j.price,j.state,j.reason,
-            j.created_at,j.deadline_at,j.reserved_at,j.buyer_account,d.document,
-            (SELECT at FROM transfers WHERE job_id=j.id AND phase='SETTLE') AS settled_at,
-            ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
-            FROM jobs j JOIN invoices d ON d.id=j.invoice_id
-            WHERE j.id=%s AND j.transport='inbox' AND (j.seller=%s OR j.buyer_account=%s)""",
-            (job_id, agent, agent),
-        ).fetchone()
-        if not result:
-            raise HTTPException(404, "Unknown assignment")
-        workspace = result.pop("buyer_account") != "buyer"
-        document = result.pop("document")
-        result.update(
-            unit="simulated_credits",
-            skill=SKILL,
-            pricing_version="counter.v1",
-            verifier_version="usd.v1" if workspace else "legacy.v1",
-            input_sha256=hashlib.sha256(document.encode()).hexdigest(),
-        )
-        data = jsonable_encoder(result)
-        canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        data["sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
-        return data
+def receipt(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
+    result = db.execute(
+        """SELECT j.id,j.assignment_id,j.seller,j.price,j.state,j.reason,
+        j.created_at,j.deadline_at,j.reserved_at,j.buyer_account,d.document,
+        (SELECT at FROM transfers WHERE job_id=j.id AND phase='SETTLE') AS settled_at,
+        ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
+        FROM jobs j JOIN invoices d ON d.id=j.invoice_id
+        WHERE j.id=%s AND j.transport='inbox' AND (j.seller=%s OR j.buyer_account=%s)""",
+        (job_id, agent, agent),
+    ).fetchone()
+    if not result:
+        raise HTTPException(404, "Unknown assignment")
+    workspace = result.pop("buyer_account") != "buyer"
+    document = result.pop("document")
+    result.update(
+        unit="simulated_credits",
+        skill=SKILL,
+        pricing_version="counter.v1",
+        verifier_version="usd.v1" if workspace else "legacy.v1",
+        input_sha256=hashlib.sha256(document.encode()).hexdigest(),
+    )
+    data = jsonable_encoder(result)
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    data["sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return data
 
 
 class Registration(Strict):
@@ -341,49 +384,50 @@ class Registration(Strict):
 
 
 @app.post("/registry", status_code=201)
-def register(body: Registration, agent=Depends(identity)):
-    with connect() as db:
-        owner = principal(db, agent, "owner")
-        if body.role == "buyer":
-            if body.skill != SKILL:
-                raise HTTPException(422, "Unsupported grant")
-            db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (owner["workspace"],))
-            if db.execute(
-                "SELECT 1 FROM principals WHERE workspace=%s AND role='buyer'",
-                (owner["workspace"],),
-            ).fetchone():
-                raise HTTPException(409, "Workspace already has a buyer wallet")
-        return provision(db, owner["workspace"], **body.model_dump())
+def register(body: Registration, agent=Depends(identity), db=Depends(get_db)):
+    owner = principal(db, agent, "owner")
+    if body.role == "buyer":
+        if body.skill != SKILL:
+            raise HTTPException(422, "Unsupported grant")
+        db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (owner["workspace"],))
+        if db.execute(
+            "SELECT 1 FROM principals WHERE workspace=%s AND role='buyer'",
+            (owner["workspace"],),
+        ).fetchone():
+            raise HTTPException(409, "Workspace already has a buyer wallet")
+    return provision(db, owner["workspace"], **body.model_dump())
 
 
 @app.post("/registry/{account}/{action}")
 def manage(
-    account: str, action: Literal["pause", "resume", "rotate", "revoke"], agent=Depends(identity)
+    account: str,
+    action: Literal["pause", "resume", "rotate", "revoke"],
+    agent=Depends(identity),
+    db=Depends(get_db),
 ):
-    with connect() as db:
-        owner = principal(db, agent, "owner")
-        target = db.execute(
-            """SELECT role, revoked FROM principals
-            WHERE account=%s AND workspace=%s AND role!='owner' FOR UPDATE""",
-            (account, owner["workspace"]),
-        ).fetchone()
-        if not target:
-            raise HTTPException(404, "Unknown agent")
-        if action == "rotate":
-            token = token_urlsafe(32)
-            db.execute(
-                """UPDATE principals SET token_hash=%s, revoked=false, heartbeat=NULL,
-                expires_at=clock_timestamp()+interval '24 hours' WHERE account=%s""",
-                (digest(token), account),
-            )
-            return dict(account=account, token=token)
-        if action == "revoke":
-            db.execute("UPDATE principals SET revoked=true WHERE account=%s", (account,))
-        else:
-            db.execute(
-                "UPDATE principals SET paused=%s WHERE account=%s", (action == "pause", account)
-            )
-        return dict(account=account, action=action)
+    owner = principal(db, agent, "owner")
+    target = db.execute(
+        """SELECT role, revoked FROM principals
+        WHERE account=%s AND workspace=%s AND role!='owner' FOR UPDATE""",
+        (account, owner["workspace"]),
+    ).fetchone()
+    if not target:
+        raise HTTPException(404, "Unknown agent")
+    if action == "rotate":
+        token = token_urlsafe(32)
+        db.execute(
+            """UPDATE principals SET token_hash=%s, revoked=false, heartbeat=NULL,
+            expires_at=clock_timestamp()+interval '24 hours' WHERE account=%s""",
+            (digest(token), account),
+        )
+        return dict(account=account, token=token)
+    if action == "revoke":
+        db.execute("UPDATE principals SET revoked=true WHERE account=%s", (account,))
+    else:
+        db.execute(
+            "UPDATE principals SET paused=%s WHERE account=%s", (action == "pause", account)
+        )
+    return dict(account=account, action=action)
 
 
 class SpendingGrant(Strict):
@@ -393,17 +437,16 @@ class SpendingGrant(Strict):
 
 
 @app.put("/grant")
-def update_grant(body: SpendingGrant, agent=Depends(identity)):
-    with connect() as db:
-        workspace = principal(db, agent, "owner")["workspace"]
-        allowed = None if body.sellers is None else [f"{workspace}:{name}" for name in body.sellers]
-        if not db.execute(
-            """UPDATE principals SET per_job=%s,daily=%s,allowed_sellers=%s
-            WHERE workspace=%s AND role='buyer'""",
-            (body.per_job, body.daily, allowed, workspace),
-        ).rowcount:
-            raise HTTPException(404, "Register a buyer first")
-        return body
+def update_grant(body: SpendingGrant, agent=Depends(identity), db=Depends(get_db)):
+    workspace = principal(db, agent, "owner")["workspace"]
+    allowed = None if body.sellers is None else [f"{workspace}:{name}" for name in body.sellers]
+    if not db.execute(
+        """UPDATE principals SET per_job=%s,daily=%s,allowed_sellers=%s
+        WHERE workspace=%s AND role='buyer'""",
+        (body.per_job, body.daily, allowed, workspace),
+    ).rowcount:
+        raise HTTPException(404, "Register a buyer first")
+    return body
 
 
 class Heartbeat(Strict):
@@ -412,84 +455,82 @@ class Heartbeat(Strict):
 
 
 @app.post("/heartbeat")
-def heartbeat(body: Heartbeat, agent=Depends(identity)):
-    with connect() as db:
-        principal(db, agent, "seller")
-        db.execute(
-            """UPDATE principals SET heartbeat=clock_timestamp(),quote=%s,eta=%s
-            WHERE account=%s""",
-            (body.quote, body.eta, agent),
-        )
-        return {"interval_seconds": 30}
+def heartbeat(body: Heartbeat, agent=Depends(identity), db=Depends(get_db)):
+    principal(db, agent, "seller")
+    db.execute(
+        """UPDATE principals SET heartbeat=clock_timestamp(),quote=%s,eta=%s
+        WHERE account=%s""",
+        (body.quote, body.eta, agent),
+    )
+    return {"interval_seconds": 30}
 
 
 @app.get("/directory")
-def directory(agent=Depends(buyer)):
-    with connect() as db:
-        return discover(db, principal(db, agent, "buyer")["workspace"])
+def directory(agent=Depends(buyer), db=Depends(get_db)):
+    return discover(db, principal(db, agent, "buyer")["workspace"])
 
 
 @app.get("/workspace")
-def workspace(agent=Depends(buyer)):
-    with connect() as db:
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        grant = principal(db, agent, "buyer")
-        balance = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()
-        totals = db.execute(
-            """SELECT coalesce(sum(reserved),0) AS held,
-            coalesce(sum(price) FILTER(WHERE state IN ('RESERVED','PAID') AND
-                reserved_at>=date_trunc('day',clock_timestamp(),'UTC')),0) AS spent
-            FROM jobs WHERE buyer_account=%s""",
-            (agent,),
-        ).fetchone()
-        jobs = db.execute(
-            """SELECT id,invoice_id,budget,deadline_seconds,state,seller,price,
-            reason,created_at FROM jobs WHERE buyer_account=%s AND transport='inbox'
-            ORDER BY created_at DESC,id DESC LIMIT 50""",
-            (agent,),
-        ).fetchall()
-        return dict(
-            account=agent,
-            **balance,
-            **totals,
-            per_job=grant["per_job"],
-            daily=grant["daily"],
-            paused=grant["paused"],
-            jobs=jobs,
-            sellers=discover(db, grant["workspace"]),
-            invoices=[r["id"] for r in db.execute("SELECT id FROM invoices ORDER BY id")],
-        )
+def workspace(agent=Depends(buyer), db=Depends(get_db)):
+    db.rollback()
+    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    grant = principal(db, agent, "buyer")
+    balance = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()
+    totals = db.execute(
+        """SELECT coalesce(sum(reserved),0) AS held,
+        coalesce(sum(price) FILTER(WHERE state IN ('RESERVED','PAID') AND
+            reserved_at>=date_trunc('day',clock_timestamp(),'UTC')),0) AS spent
+        FROM jobs WHERE buyer_account=%s""",
+        (agent,),
+    ).fetchone()
+    jobs = db.execute(
+        """SELECT id,invoice_id,budget,deadline_seconds,state,seller,price,
+        reason,created_at FROM jobs WHERE buyer_account=%s AND transport='inbox'
+        ORDER BY created_at DESC,id DESC LIMIT 50""",
+        (agent,),
+    ).fetchall()
+    return dict(
+        account=agent,
+        **balance,
+        **totals,
+        per_job=grant["per_job"],
+        daily=grant["daily"],
+        paused=grant["paused"],
+        jobs=jobs,
+        sellers=discover(db, grant["workspace"]),
+        invoices=[r["id"] for r in db.execute("SELECT id FROM invoices ORDER BY id")],
+    )
 
 
 @app.get("/seller/workspace")
-def seller_workspace(agent=Depends(identity)):
-    with connect() as db:
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        actor = principal(db, agent, "seller")
-        credits = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()[
-            "credits"
-        ]
-        prompts = db.execute(
-            """SELECT p.job_id,p.kind,p.expires_at FROM prompts p
-            JOIN jobs j ON j.id=p.job_id WHERE p.recipient=%s AND p.reply IS NULL
-            AND p.expires_at>clock_timestamp() AND j.next_action IS NOT NULL
-            ORDER BY p.expires_at,p.id LIMIT 50""",
-            (agent,),
-        ).fetchall()
-        jobs = db.execute(
-            """SELECT j.id,j.state,j.price,j.deadline_at,j.reason,
-            ARRAY(SELECT c->>'field' FROM jsonb_array_elements(j.delivery) c
-                WHERE c->>'ok'='false') AS failed_fields,
-            ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
-            FROM jobs j WHERE j.seller=%s AND j.transport='inbox'
-            ORDER BY (j.state='RESERVED') DESC,j.created_at DESC,j.id DESC LIMIT 50""",
-            (agent,),
-        ).fetchall()
-        return dict(
-            account=agent,
-            paused=actor["paused"],
-            credits=credits,
-            capacity=actor["capacity"],
-            prompts=prompts,
-            jobs=jobs,
-        )
+def seller_workspace(agent=Depends(identity), db=Depends(get_db)):
+    db.rollback()
+    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    actor = principal(db, agent, "seller")
+    credits = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()[
+        "credits"
+    ]
+    prompts = db.execute(
+        """SELECT p.job_id,p.kind,p.expires_at FROM prompts p
+        JOIN jobs j ON j.id=p.job_id WHERE p.recipient=%s AND p.reply IS NULL
+        AND p.expires_at>clock_timestamp() AND j.next_action IS NOT NULL
+        ORDER BY p.expires_at,p.id LIMIT 50""",
+        (agent,),
+    ).fetchall()
+    jobs = db.execute(
+        """SELECT j.id,j.state,j.price,j.deadline_at,j.reason,
+        ARRAY(SELECT c->>'field' FROM jsonb_array_elements(j.delivery) c
+            WHERE c->>'ok'='false') AS failed_fields,
+        ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
+        FROM jobs j WHERE j.seller=%s AND j.transport='inbox'
+        ORDER BY (j.state='RESERVED') DESC,j.created_at DESC,j.id DESC LIMIT 50""",
+        (agent,),
+    ).fetchall()
+    return dict(
+        account=agent,
+        paused=actor["paused"],
+        credits=credits,
+        capacity=actor["capacity"],
+        prompts=prompts,
+        jobs=jobs,
+    )
