@@ -1,5 +1,6 @@
 import WorkspacePreview from "./WorkspacePreview";
 import { browserDemo, simulate } from "./browser-demo";
+import { createLookupTracker } from "./job-lookup";
 import { useState, useEffect, useRef, FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -165,9 +166,9 @@ function App() {
   const [now, setNow] = useState(Date.now());
   const pending = useRef({ body: "", id: "" }),
     seq = useRef(0),
-    lookupSeq = useRef(0),
-    selectedRef = useRef("");
-  selectedRef.current = selected;
+    trackerRef = useRef<ReturnType<typeof createLookupTracker> | null>(null);
+  if (!trackerRef.current) trackerRef.current = createLookupTracker();
+  const tracker = trackerRef.current;
   function navigate(index: number) {
     if (browserDemo)
       history.replaceState(
@@ -193,14 +194,14 @@ function App() {
       if (request === seq.current) {
         setData(value);
         setOnline(true);
-        const current = selectedRef.current;
+        const current = tracker.selectedId;
         if (current && value.jobs.some((j: Job) => j.id === current)) {
           setFetchedJob(null);
         } else if (current && !browserDemo) {
-          const lookup = ++lookupSeq.current;
+          const poll = tracker.beginPoll(current);
           try {
             const latest = await api("jobs/" + current);
-            if (lookup === lookupSeq.current && selectedRef.current === current) {
+            if (tracker.shouldApplyPoll(poll)) {
               setFetchedJob(latest);
             }
           } catch {
@@ -261,8 +262,7 @@ function App() {
         request_id: pending.current.id,
       });
       pending.current.body = "";
-      lookupSeq.current += 1;
-      selectedRef.current = result.id;
+      tracker.select(result.id);
       setFetchedJob(null);
       select(result.id);
       await refresh();
@@ -273,8 +273,7 @@ function App() {
     }
   }
   function open(j: Job) {
-    lookupSeq.current += 1;
-    selectedRef.current = j.id;
+    tracker.select(j.id);
     setFetchedJob(j);
     select(j.id);
     setError("");
@@ -608,12 +607,12 @@ function App() {
                             return;
                           }
                           if (browserDemo) return;
-                          const lookup = ++lookupSeq.current;
+                          const lookup = tracker.beginClick();
                           try {
                             const loaded = await api("jobs/" + t.job_id);
-                            if (lookup === lookupSeq.current) open(loaded);
+                            if (tracker.shouldApplyClick(lookup)) open(loaded);
                           } catch {
-                            if (lookup === lookupSeq.current)
+                            if (tracker.shouldApplyClick(lookup))
                               setError("Could not load that job's details.");
                           }
                         }}
