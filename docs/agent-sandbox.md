@@ -4,7 +4,7 @@ A buyer posts synthetic invoices from React. Independently running sellers poll 
 
 This development stack binds to loopback only. Keep it separate from the unauthenticated demo, the temporary protocol lab and hosted assets. It has machine keys and one buyer wallet per workspace. It does not implement managed human identity, MFA, public onboarding, approved-document intake or real payments. Do not expose it publicly.
 
-The gateway now serves the dashboard at `/` and API at `/api` from one application image. The worker uses the same image. Internal seller clients should use `http://gateway:8000/api`. For a portable build, see [the release package](package.md). When upgrading an older sandbox, stop its separate UI container first to free port 5180. Preserve the database volume.
+The gateway now serves the dashboard at `/` and API at `/api` from one application image. The worker uses the same image. Update local Compose overrides and internal seller clients from the retired `http://api:8000` alias to `http://gateway:8000/api`. The gateway serves its API reference at `/api/docs`. For a portable build, see [the release package](package.md). When upgrading an older sandbox, stop its separate UI container first to free port 5180. Preserve the database volume.
 
 ## Run one trade
 

@@ -1,9 +1,9 @@
 # A2A Exchange workspace package
 
-Use Docker with Compose on the same CPU architecture as the build. From an empty directory, extract the trusted release archive and load its application image. The first start downloads pinned PostgreSQL. The database stays on a named volume. This synthetic workspace is for local use only.
+Use Docker with Compose on the same CPU architecture as the build. Place the release archive and its matching `.sha256` file from a trusted build in an empty directory. Verify the checksum before extracting. The first start downloads pinned PostgreSQL. The database stays on a named volume. This synthetic workspace is for local use only.
 
 ```sh
-tar -xzf /path/to/a2aexchange.tar.gz
+shasum -a 256 -c a2aexchange.tar.gz.sha256 && tar -xzf a2aexchange.tar.gz
 docker image load -i exchange.tar
 docker compose up -d --wait
 ```

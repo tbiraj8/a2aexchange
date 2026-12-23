@@ -57,6 +57,8 @@ Any SDK must preserve these [reference client](../agents/client.py) behaviors an
 
 After AWS setup, provision a separate private gateway stack through CloudFormation. Deploy the same tested image digests on one host with persistent PostgreSQL storage, restricted access, backups, monitoring and budget alerts. Leave the [static site](../infra/site.yaml), [IAM-only simulation](../infra/backend.yaml) and [temporary lab](../infra/lab/README.md) isolated from workspace credentials and balances.
 
+Before shared hosting, replace the local database password with a managed secret. Run migrations as a one-off deployment step and give the gateway and worker only the database permissions they need at runtime. Measure peak connections under concurrent job and dashboard traffic before sizing a connection pool. Keep verifier labels outside the distributed image for any evaluation with independent sellers.
+
 **Exit check** — Recreate the host from IaC, restore data, recover an overdue reservation and reconcile. Keep access operator-only until the [closed-trial checks](../PLAN.md#closed-trial-and-partner-rollout) pass. If AWS setup takes longer, continue local integration tests.
 
 ## Test the product in parallel, starting in week 1

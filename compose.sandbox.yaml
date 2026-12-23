@@ -12,13 +12,16 @@ services:
     build:
       context: .
       target: package
-    image: ${COMPOSE_PROJECT_NAME}-exchange:local
+    image: ${COMPOSE_PROJECT_NAME:-a2a-sandbox}-exchange:local
     pull_policy: build
   worker:
     extends:
       file: compose.release.yaml
       service: worker
-    image: ${COMPOSE_PROJECT_NAME}-exchange:local
+    image: ${COMPOSE_PROJECT_NAME:-a2a-sandbox}-exchange:local
     pull_policy: never
+    depends_on:
+      gateway:
+        condition: service_healthy
 volumes:
   state:

@@ -132,13 +132,21 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
+      - name: Check default sandbox image names
+        run: |
+          unset COMPOSE_PROJECT_NAME
+          docker compose --env-file /dev/null -f compose.sandbox.yaml config --format json |
+            jq -e '[.services.gateway.image, .services.worker.image] == ["a2a-sandbox-exchange:local", "a2a-sandbox-exchange:local"]'
       - run: make sandbox-test
       - run: make package-test
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: inputs.release
         with:
           name: a2aexchange-linux-amd64
-          path: dist/a2aexchange.tar.gz
+          retention-days: 7
+          path: |
+            dist/a2aexchange.tar.gz
+            dist/a2aexchange.tar.gz.sha256
           if-no-files-found: error
 
   result:

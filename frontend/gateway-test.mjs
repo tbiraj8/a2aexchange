@@ -2,6 +2,7 @@ import { chromium } from "playwright";
 import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { join, dirname } from "node:path";
 import { once } from "node:events";
 const timeout = setTimeout(() => {
   throw new Error("Gateway smoke test timed out");
@@ -51,8 +52,11 @@ async function register(role, agent) {
 }
 const buyer = await register("buyer", "buyer");
 const seller = await register("seller", "North");
+const sellerScript = process.env.EXCHANGE_COMPOSE
+  ? join(dirname(process.env.EXCHANGE_COMPOSE), "seller.mjs")
+  : "agents/seller.mjs";
 function start(restart) {
-  return spawn(process.execPath, ["agents/seller.mjs"], {
+  return spawn(process.execPath, [sellerScript], {
     env: {
       EXCHANGE_URL: url + "/api",
       TOKEN: seller.token,

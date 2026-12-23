@@ -11,17 +11,24 @@ if ssh "${remote[@]}" 'test -f exchange/.owner-created'; then
 fi
 ssh "${remote[@]}" 'cloud-init status --wait && mkdir -p exchange'
 if [[ -n "${EXCHANGE_PACKAGE:-}" ]]; then
-  # Use the CI Linux AMD64 artifact for this Lightsail host.
+  file=compose.yaml
+  # Check the trusted CI digest before sending any archive bytes to the lab.
+  read -r expected _ < "$EXCHANGE_PACKAGE.sha256"
+  actual=$(shasum -a 256 < "$EXCHANGE_PACKAGE")
+  if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "${actual%% *}" != "$expected" ]]; then
+    echo "Package checksum mismatch" >&2
+    exit 1
+  fi
   ssh "${remote[@]}" 'cd exchange &&
     tar -xzf - compose.yaml exchange.tar &&
-    sudo docker image load -i exchange.tar &&
+    sudo docker image load -i exchange.tar && rm exchange.tar &&
     sudo docker compose -f compose.yaml up -d --no-build --wait' < "$EXCHANGE_PACKAGE"
 else
+  file=compose.sandbox.yaml
   git archive HEAD Dockerfile .dockerignore backend agents/client.py tests/fixtures frontend compose.sandbox.yaml compose.release.yaml |
     ssh "${remote[@]}" 'cd exchange && tar xf - &&
       sudo env COMPOSE_PARALLEL_LIMIT=1 docker compose -f compose.sandbox.yaml up -d --build --wait'
 fi
 echo "Open http://127.0.0.1:5180 and use the owner key only for local agent registration."
 exec ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:5180:127.0.0.1:5180 "${remote[@]}" \
-  'cd exchange && file=compose.sandbox.yaml && { test ! -f compose.yaml || file=compose.yaml; } &&
-    sudo docker compose -f "$file" exec -T gateway python -m backend.registry demo && touch .owner-created && exec sleep infinity'
+  "cd exchange && sudo docker compose -f $file exec -T gateway python -m backend.registry demo && touch .owner-created && exec sleep infinity"

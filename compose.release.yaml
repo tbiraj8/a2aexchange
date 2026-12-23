@@ -22,6 +22,7 @@ services:
       retries: 30
   gateway:
     <<: *backend
+    restart: "on-failure:3"
     environment:
       <<: *database
       GATEWAY_URL: http://127.0.0.1:${EXCHANGE_PORT:-5180}/api
