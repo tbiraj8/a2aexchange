@@ -30,3 +30,31 @@ sandbox-test:
 	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml down -v' EXIT; \
 	docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml up --build -d --wait; \
 	node frontend/gateway-test.mjs
+
+.PHONY: package package-test
+package:
+	@set -eu; mkdir -p dist; \
+	stage=$$(mktemp -d dist/build.XXXXXXXX); \
+	trap 'rm -rf "$$stage"' EXIT; \
+	docker build --target package --iidfile "$$stage/image.id" .; \
+	id=$$(cat "$$stage/image.id"); image=a2aexchange:$${id#sha256:}; \
+	docker tag "$$id" "$$image"; \
+	docker image save -o $$stage/exchange.tar "$$image"; \
+	sed "s|a2aexchange:local|$$image|" compose.release.yaml > $$stage/compose.yaml; \
+	cp docs/package.md $$stage/README.md; \
+	cp agents/seller.mjs $$stage/seller.mjs; \
+	tar -czf dist/a2aexchange.tar.gz -C "$$stage" compose.yaml exchange.tar README.md seller.mjs; \
+	(cd dist && shasum -a 256 a2aexchange.tar.gz > a2aexchange.tar.gz.sha256); \
+	echo "Built dist/a2aexchange.tar.gz ($$image)"
+
+package-test: package
+	@set -eu; export COMPOSE_PROJECT_NAME=a2a-package-$$$$; \
+	(cd dist && shasum -a 256 -c a2aexchange.tar.gz.sha256); \
+	stage=$$(mktemp -d dist/check.XXXXXXXX); \
+	trap 'rm -rf "$$stage"' EXIT; \
+	tar -xzf dist/a2aexchange.tar.gz -C "$$stage"; \
+	export EXCHANGE_COMPOSE="$$stage/compose.yaml"; unset EXCHANGE_IMAGE; \
+	docker image load -i "$$stage/exchange.tar"; \
+	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f "$$EXCHANGE_COMPOSE" down -v; rm -rf "$$stage"' EXIT; \
+	docker compose -p "$$COMPOSE_PROJECT_NAME" -f "$$EXCHANGE_COMPOSE" up -d --no-build --wait; \
+	node frontend/gateway-test.mjs

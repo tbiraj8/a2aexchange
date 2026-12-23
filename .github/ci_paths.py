@@ -42,6 +42,8 @@ def select_checks(paths):
         if frontend or backend or fixtures or docker or path in {
             "agents/seller.mjs",
             "compose.sandbox.yaml",
+            "compose.release.yaml",
+            "docs/package.md",
         }:
             selected.add("gateway")
     return selected

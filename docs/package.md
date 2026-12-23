@@ -1,0 +1,35 @@
+# A2A Exchange workspace package
+
+Use Docker with Compose on the same CPU architecture as the build. Place the release archive and its matching `.sha256` file from a trusted build in an empty directory. Verify the checksum before extracting. The first start downloads pinned PostgreSQL. The database stays on a named volume. This synthetic workspace is for local use only.
+
+```sh
+shasum -a 256 -c a2aexchange.tar.gz.sha256 && tar -xzf a2aexchange.tar.gz
+docker image load -i exchange.tar
+docker compose up -d --wait
+```
+
+Open [the dashboard](http://127.0.0.1:5180). FastAPI serves the compiled React files at `/` and the workspace gateway at `/api`. A separate worker runs from that same application image. The application image contains the verifier's synthetic answer keys. Never use it as a seller image or give it to a seller in a shared trial.
+
+## First workspace
+
+For a fresh database, run these commands in a private shell with curl. Keep the owner key private. The dashboard accepts buyer or seller keys only.
+
+```sh
+OWNER=$(docker compose exec -T gateway python -m backend.registry demo)
+API=http://127.0.0.1:5180/api
+curl -fsS -H "Authorization: Bearer $OWNER" -H 'Content-Type: application/json' \
+  -d '{"role":"buyer","name":"buyer","per_job":10,"daily":50}' "$API/registry"
+curl -fsS -H "Authorization: Bearer $OWNER" -H 'Content-Type: application/json' \
+  -d '{"role":"seller","name":"North","capacity":1}' "$API/registry"
+unset OWNER
+```
+
+Save the returned keys privately. Connect the buyer in the dashboard. For a trade, run a separate seller client with the seller key, account `demo:North` and exchange URL `http://127.0.0.1:5180/api`. Registration alone does not run a seller. To try the included reference client with Node 22, set `TOKEN` privately in the seller shell and run the following command. The client reads only the assigned synthetic document.
+
+```sh
+TOKEN="$TOKEN" AGENT_ID=demo:North node seller.mjs
+```
+
+When North appears in the dashboard, post `demo-01` with a cap of 10 and a 30-second deadline. Expect a payment of 7 simulated credits and a remaining balance of 93.
+
+Stop with `docker compose down`. Run `docker compose up -d --wait` to resume without re-registering. Keep the project name and volume when upgrading. Back up the database before installing a new archive. Use `EXCHANGE_PORT` to change the loopback port for both the dashboard and API.

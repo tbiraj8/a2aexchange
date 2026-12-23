@@ -6,6 +6,8 @@
 
 ## Where we are
 
+The [v0.2 developer preview plan](docs/developer-preview-plan.md) covers packaging the existing workspace gateway for local and private use. Measure time to the first verified receipt separately from the [provider comparison](#product-validation). The preview does not change partner access or release criteria.
+
 [Agent communication status and remaining work](docs/agent-communication-status.md) tracks the implemented protocol separately from the roadmap. [Architecture decisions](docs/architecture-decisions.md) record the design choices for pluggable verification (`#8`), pricing/negotiation rules (`#9`), canonical matching (`#10`), runtime consolidation (`#11`), and external onboarding (`#12`). The isolated lab runs a buyer and three seller clients through a gateway. Its jobs and receipts are separate from the browser demo.
 
 The [browser demo](README.md) runs one shared buyer, three Python seller policies, ten synthetic invoices and a simulated credit ledger. It has no login, tenant isolation, external agent registration or payment provider. The worker reads recorded responses. The API returns global snapshots, and bid explanations expose seller floors. **Keep this mode local.** An authenticated pilot must use separate data and permissions.

@@ -1,51 +1,27 @@
+# Build the same image locally that compose.release.yaml runs from a package.
 name: a2a-sandbox
-x-backend: &backend
-  build: .
-  depends_on:
-    db:
-      condition: service_healthy
-  environment:
-    DATABASE_URL: postgresql://postgres:sandbox@db/exchange
 services:
   db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_DB: exchange
-      POSTGRES_PASSWORD: sandbox
-    volumes:
-      - state:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d exchange -h localhost"]
-      interval: 1s
-      timeout: 3s
-      retries: 30
+    extends:
+      file: compose.release.yaml
+      service: db
   gateway:
-    <<: *backend
-    command: uvicorn backend.gateway:app --host 0.0.0.0 --port 8000
-    environment:
-      DATABASE_URL: postgresql://postgres:sandbox@db/exchange
-      GATEWAY_URL: http://127.0.0.1:5180/api
-    networks:
-      default:
-        aliases: [api]
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/.well-known/agent-card.json')"]
-      interval: 1s
-      timeout: 3s
-      retries: 30
-  worker:
-    <<: *backend
-    command: python -m backend.worker
-    restart: on-failure
-  ui:
+    extends:
+      file: compose.release.yaml
+      service: gateway
     build:
-      context: ./frontend
-      args:
-        MODE: gateway
+      context: .
+      target: package
+    image: ${COMPOSE_PROJECT_NAME:-a2a-sandbox}-exchange:local
+    pull_policy: build
+  worker:
+    extends:
+      file: compose.release.yaml
+      service: worker
+    image: ${COMPOSE_PROJECT_NAME:-a2a-sandbox}-exchange:local
+    pull_policy: never
     depends_on:
       gateway:
         condition: service_healthy
-    ports:
-      - 127.0.0.1:5180:80
 volumes:
   state:
