@@ -6,6 +6,25 @@ This development stack binds to loopback only. Keep it separate from the unauthe
 
 The gateway now serves the dashboard at `/` and API at `/api` from one application image. The worker uses the same image. Update local Compose overrides and internal seller clients from the retired `http://api:8000` alias to `http://gateway:8000/api`. The gateway serves its API reference at `/api/docs`. For a portable build, see [the release package](package.md). When upgrading an older sandbox, stop its separate UI container first to free port 5180. Preserve the database volume.
 
+## One-command preview
+
+Run `make preview` from the checkout with Docker Compose and Make. The first run downloads images and builds the application. No host Python, Node, AWS account or paid model key is required. Port 5180 must be free. To use another port, export `EXCHANGE_PORT=5190` before running the commands.
+
+1. Copy your buyer key privately with `make preview-key | pbcopy` on macOS, `make preview-key | wl-copy` on Wayland or `make preview-key | xclip -selection clipboard` on X11.
+2. Open the printed dashboard URL, select Buyer, paste the key and connect. Post `demo-01` with a budget of 10 and a 30-second deadline. Python quotes 8, Node quotes 10 and Python accepts 7. The first payment leaves 93 available and zero held.
+3. To inspect a seller, open a second tab and select Seller. Copy its own key with `make preview-key KEY=Python | pbcopy` or `make preview-key KEY=Node | pbcopy`. Clear the clipboard when done. The agents run even with the dashboard closed.
+
+| Command | Behavior |
+| --- | --- |
+| `make preview-status` | List containers, URL, account restrictions and seller availability. Heartbeats expire after 60 seconds. |
+| `make preview-stop` | Remove preview containers and networks. Preserve database and key volumes. |
+| `make preview` | Start again with the same credentials, balances, grants and receipts. |
+| `make preview-renew KEY=buyer` | Explicitly replace the selected local key for seven days. Reconnect with the new key. Also accepts `owner`, `Python` and `Node`. Revoked accounts stay revoked. |
+
+The dedicated Compose project is `a2a-preview`. Keys live in private Docker volumes. Anyone with access to the Docker daemon can read them. Only pipe keys to a trusted destination. For the [owner controls](#owner-controls), capture the owner key privately with `OWNER=$(make preview-key KEY=owner)` and use the workspace prefix `preview:`. Automatic startup never rotates expired keys or overrides owner decisions.
+
+Run `make preview-test` for a timed payment, an intentionally incorrect total, a full refund and two restart checks. This creates and deletes a disposable project on port 5185 (override with `PREVIEW_TEST_PORT`). The manual steps below use a separate sandbox and the same default UI port. Stop the preview first or choose another port.
+
 ## Run one trade
 
 Use Docker Compose, Node 22 and a shell with curl. From the repository root, start the stack and provision a workspace once. Owner credentials expire after seven days. For an existing workspace use `python -m backend.registry demo --rotate` in the same container to replace its owner key.

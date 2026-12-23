@@ -13,8 +13,9 @@ COPY frontend/src ./src
 RUN npm run build -- --mode gateway
 
 FROM runtime AS package
-COPY tests/fixtures/invoices.json tests/fixtures/answers.json tests/fixtures/responses.json tests/fixtures/
-COPY --from=dashboard /ui/dist ./dashboard
+COPY --chown=app:app tests/fixtures/invoices.json tests/fixtures/answers.json tests/fixtures/responses.json tests/fixtures/
+COPY --from=dashboard --chown=app:app /ui/dist ./dashboard
+RUN install -d -m 700 -o app -g app /home/app/operator /home/app/python /home/app/node
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "backend.package_app:app", "--host", "0.0.0.0", "--port", "8000"]

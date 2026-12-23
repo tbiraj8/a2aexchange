@@ -2,7 +2,7 @@
 
 **Goal** — Let one developer run a synthetic invoice trade, replace a seller and see whether competing offers improve the result. Start with one buyer and two reference sellers in one private workspace. Count the Python and Node.js clients as repository examples. Track external implementations and independent seller commitments separately.
 
-The [gateway sandbox](agent-sandbox.md) already supports trading. The [package](package.md) builds with `make package`. Run `make package-test` to load the archive and exercise the dashboard through a real trade. Automatic provisioning and the preview commands below remain proposed work. The [product release gates](../PLAN.md#release-order) still apply.
+The [gateway sandbox](agent-sandbox.md) already supports trading. The [package](package.md) builds with `make package`. Run `make package-test` to load the archive and exercise the dashboard through a real trade. The [one-command preview](agent-sandbox.md#one-command-preview) provisions the local workspace and both sellers. The [product release gates](../PLAN.md#release-order) still apply.
 
 ## What to learn from LiteLLM
 
@@ -18,7 +18,7 @@ Keep model choice inside the seller. A seller may use LiteLLM, a direct provider
 
 Wrap [compose.sandbox.yaml](../compose.sandbox.yaml) and the [registry flow](agent-sandbox.md#run-one-trade). Use the packaged FastAPI gateway to serve the compiled React dashboard and API on one loopback port from week 1. Run the worker from the same image and retain the PostgreSQL volume. Leave the unauthenticated demo and ephemeral protocol lab unchanged.
 
-| Proposed command | Expected behavior |
+| Command | Expected behavior |
 | --- | --- |
 | `make preview` | Start the stack, wait for readiness, provision the workspace once and start both recorded sellers. Show the dashboard URL, how to retrieve the buyer key privately and how to post `demo-01`. |
 | `make preview-status` | Show service readiness, the dashboard URL and seller heartbeat status without printing keys or invoice contents. |
@@ -30,8 +30,14 @@ If YAML is needed, limit it to initial workspace name, buyer limits, seller entr
 
 1. Start from a clean checkout with Docker Compose and Make ready. Time from `make preview` through the first paid receipt, including image pulls and builds. Record elapsed time, environment and manual steps. Target under five minutes without AWS credentials or paid calls.
 2. Connect at [the local dashboard](http://127.0.0.1:5180). Post `demo-01` with a 10-credit cap and 30-second deadline. Give the [Python seller](../agents/client.py) an 8-credit quote, 5-second ETA and 7-credit floor. Give the [Node.js seller](../agents/seller.mjs) a 10-credit quote, 5-second ETA and 9-credit floor. Verify two offers, a 7-credit payment to Python, two transfers, 93 credits available and zero held.
-3. For the next job, run only the winning seller with `WRONG_TOTAL=1` and wait for the other listing to expire. Verify a full 7-credit refund, 93 available and zero held. Restore both sellers in recorded mode.
+3. For the next job, set `WRONG_TOTAL=1` on the winning Python seller only. Keep Node bidding to exercise the same selection path. Verify a full 7-credit refund, 93 available and zero held. Restore both sellers in recorded mode.
 4. Repeat startup, then stop and restart. Confirm one buyer wallet, two seller registrations, unchanged balances, both receipts and no second grant. Repeat after reducing the buyer limit and pausing a seller. Confirm those controls survive.
+
+### Local results on December 23, 2026
+
+On Apple silicon with Docker Desktop and Compose 5.6.0, `make preview-test` reached a verified payment in 18 seconds from a clean source copy with application build caching disabled. Base images were already local. The cached run took 10 seconds. Timing covers startup, provisioning, seller readiness and automated submission through the gateway. It excludes initial Docker installation, uncached base image downloads and human interaction. Chrome logins for the buyer and both sellers were checked separately.
+
+Both runs paid Python 7 credits, refunded the next 7-credit reservation in full, and preserved 93 buyer credits, 7 seller credits and zero held across repeated startup and shutdown. The reduced buyer grant, Python pause and Node revocation survived both checks.
 
 ## Week 2 — Package a reproducible release
 

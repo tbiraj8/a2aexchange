@@ -149,8 +149,18 @@ export function compare(replay: Replay, budget: number, deadline: number) {
     deadlineSeconds: deadline,
     rows: [routed, ...direct],
     baseline: best?.name ?? null,
+    betterDirect: direct
+      .filter(
+        (r) =>
+          r.correct >= routed.correct &&
+          r.onTime >= routed.onTime &&
+          r.correct > 0 &&
+          routed.correct > 0 &&
+          r.costCents * routed.correct < routed.costCents * r.correct,
+      )
+      .map((r) => r.name),
     savingsPercent:
-      best && routed.costPerSuccessCents !== null
+      best && best.costCents > 0 && routed.costPerSuccessCents !== null
         ? 100 * (1 - routed.costPerSuccessCents / best.costPerSuccessCents!)
         : null,
   };

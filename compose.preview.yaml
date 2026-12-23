@@ -1,0 +1,48 @@
+# Overlay on compose.sandbox.yaml. Sellers can only reach the gateway.
+x-seller: &seller
+  init: true
+  networks: [sellers]
+  user: "10001:10001"
+  environment: &settings
+    EXCHANGE_URL: http://gateway:8000/api
+    ETA: "5"
+services:
+  gateway:
+    networks: [default, sellers]
+    volumes:
+      - operator:/home/app/operator
+      - python-key:/home/app/python
+      - node-key:/home/app/node
+  worker:
+    init: true
+  python:
+    <<: *seller
+    build: ./agents
+    volumes:
+      - python-key:/key:ro
+    environment:
+      <<: *settings
+      AGENT_ID: preview:Python
+      QUOTE: "8"
+      FLOOR: "7"
+      WRONG_TOTAL: ${PREVIEW_WRONG_TOTAL:-0}
+    command: ["sh", "-ec", 'export TOKEN="$$(cat /key/token)"; exec python -u client.py']
+  node:
+    <<: *seller
+    image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    volumes:
+      - node-key:/key:ro
+      - ./agents/seller.mjs:/seller.mjs:ro
+    environment:
+      <<: *settings
+      AGENT_ID: preview:Node
+      QUOTE: "10"
+      FLOOR: "9"
+    command: ["sh", "-ec", 'export TOKEN="$$(cat /key/token)"; exec node /seller.mjs']
+networks:
+  sellers:
+    internal: true
+volumes:
+  operator:
+  python-key:
+  node-key:

@@ -14,7 +14,7 @@ if [[ -n "${EXCHANGE_PACKAGE:-}" ]]; then
   file=compose.yaml
   # Check the trusted CI digest before sending any archive bytes to the lab.
   read -r expected _ < "$EXCHANGE_PACKAGE.sha256"
-  actual=$(shasum -a 256 < "$EXCHANGE_PACKAGE")
+  actual=$(sh infra/sha256.sh < "$EXCHANGE_PACKAGE")
   if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "${actual%% *}" != "$expected" ]]; then
     echo "Package checksum mismatch" >&2
     exit 1

@@ -50,6 +50,17 @@ async function register(role, agent) {
   assert.equal(response.status, 201);
   return response.json();
 }
+async function grant(per_job, daily) {
+  const response = await fetch(url + "/api/grant", {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer " + owner,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ per_job, daily, sellers: null }),
+  });
+  assert.equal(response.status, 200);
+}
 const buyer = await register("buyer", "buyer");
 const seller = await register("seller", "North");
 const sellerScript = process.env.EXCHANGE_COMPOSE
@@ -78,8 +89,38 @@ try {
   await page.getByLabel("Buyer key").fill(buyer.token);
   await page.getByRole("button", { name: "Connect" }).click();
   await page.getByText("North", { exact: true }).waitFor();
+  // Owner changes the grant between rendering the form and submitting it.
+  await page.route(
+    "**/api/message:send",
+    async (route) => {
+      await grant(8, 100);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Post job" }).click();
+  await page.getByText("Budget exceeds per-job spending cap").waitFor();
+  assert.equal(await page.getByLabel("Budget (cr)").isEnabled(), true);
+  await page.getByLabel("Budget (cr)").fill("8");
+  // Lose a successful response after the server has committed the job.
+  let submitted;
+  await page.route(
+    "**/api/message:send",
+    async (route) => {
+      submitted = route.request().postDataJSON();
+      const result = await route.fetch();
+      assert.equal(result.status(), 200);
+      await route.abort();
+    },
+    { times: 1 },
+  );
   const exit = once(child, "exit");
   await page.getByRole("button", { name: "Post job" }).click();
+  const retry = page.getByRole("button", { name: "Retry request" });
+  await retry.waitFor();
+  const retried = page.waitForRequest("**/api/message:send");
+  await retry.click();
+  assert.deepEqual((await retried).postDataJSON(), submitted);
   await page.getByText("RESERVED", { exact: true }).first().waitFor();
   assert.equal((await exit)[0], 0);
   child = start(true);
@@ -90,6 +131,19 @@ try {
   assert.match(await page.locator(".cash").innerText(), /93 cr.*0 cr/s);
   if (process.env.GATEWAY_SCREENSHOT)
     await page.screenshot({ path: "evidence/gateway.png", fullPage: true });
+  await grant(8, 7);
+  const capped = page.getByRole("button", { name: "Daily limit reached" });
+  await capped.waitFor();
+  assert.equal(await capped.isDisabled(), true);
+  const replayJob = page.getByRole("button", { name: /Replay as new job/ });
+  assert.equal(await replayJob.isDisabled(), true);
+  if (process.env.PREVIEW_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.PREVIEW_SCREENSHOT,
+      fullPage: true,
+    });
+  await grant(8, 100);
+  await page.getByRole("button", { name: "Post job" }).waitFor();
   const stopped = once(child, "exit");
   child.kill();
   await stopped;

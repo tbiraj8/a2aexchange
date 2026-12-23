@@ -38,6 +38,9 @@ type Details = Order & {
 };
 type Order = { invoice_id: string; budget: number; deadline_seconds: number };
 type Pending = { id: string; data: Order };
+// A definitive rejection allows editing. A lost response must retry the same ID.
+class OrderRejected extends Error {}
+
 export default function Buyer({
   token,
   logout,
@@ -68,6 +71,17 @@ export default function Buyer({
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
+      if (
+        path === "message:send" &&
+        [400, 403, 404, 409, 422].includes(response.status)
+      ) {
+        const result = await response.json().catch(() => null);
+        throw new OrderRejected(
+          typeof result?.detail === "string"
+            ? result.detail
+            : "Order rejected. Check the invoice, budget and deadline.",
+        );
+      }
       if ([401, 403].includes(response.status)) {
         setData(undefined);
         setDetail(undefined);
@@ -158,7 +172,12 @@ export default function Buyer({
       select(result.task.id);
       setPending(undefined);
     } catch (err) {
-      setError((err as Error).message + " · Retry uses the same request ID.");
+      if (err instanceof OrderRejected) {
+        setPending(undefined);
+        setError(err.message);
+      } else {
+        setError((err as Error).message + " · Retry uses the same request ID.");
+      }
     } finally {
       setBusy(false);
     }
@@ -170,6 +189,8 @@ export default function Buyer({
         <button onClick={logout}>Back to sign in</button>
       </section>
     );
+  const dailyLimit = data.spent >= data.daily;
+  const cannotStart = data.paused || dailyLimit || !data.sellers.length;
   return (
     <>
       <div className="title">
@@ -228,15 +249,15 @@ export default function Buyer({
             </div>
             <button
               className="post"
-              disabled={
-                busy || data.paused || (!pending && !data.sellers.length)
-              }
+              disabled={busy || (!pending && cannotStart)}
             >
-              {data.paused
-                ? "Spending paused"
-                : pending
-                  ? "Retry request"
-                  : "Post job"}
+              {pending
+                ? "Retry request"
+                : data.paused
+                  ? "Spending paused"
+                  : dailyLimit
+                    ? "Daily limit reached"
+                    : "Post job"}
             </button>
             <p>
               {data.per_job} cr per job · {data.spent} of {data.daily} cr used{" "}
@@ -324,7 +345,10 @@ export default function Buyer({
                   <button
                     className="trade-action"
                     disabled={
-                      busy || !!pending || data.paused || !data.sellers.length
+                      busy ||
+                      !!pending ||
+                      cannotStart ||
+                      detail.budget > data.per_job
                     }
                     onClick={() =>
                       postOrder({
@@ -337,7 +361,9 @@ export default function Buyer({
                       })
                     }
                   >
-                    Replay as new job · {detail.budget} cr cap
+                    {detail.budget > data.per_job
+                      ? "Replay exceeds current per-job limit"
+                      : `Replay as new job · ${detail.budget} cr cap`}
                   </button>
                 )}
               </>

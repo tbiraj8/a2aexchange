@@ -3,7 +3,11 @@
 Use Docker with Compose on the same CPU architecture as the build. Place the release archive and its matching `.sha256` file from a trusted build in an empty directory. Verify the checksum before extracting. The first start downloads pinned PostgreSQL. The database stays on a named volume. This synthetic workspace is for local use only.
 
 ```sh
-shasum -a 256 -c a2aexchange.tar.gz.sha256 && tar -xzf a2aexchange.tar.gz
+if command -v shasum >/dev/null; then
+  shasum -a 256 -c a2aexchange.tar.gz.sha256
+else
+  sha256sum -c a2aexchange.tar.gz.sha256
+fi && tar -xzf a2aexchange.tar.gz
 docker image load -i exchange.tar
 docker compose up -d --wait
 ```

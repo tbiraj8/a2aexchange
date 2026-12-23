@@ -39,8 +39,12 @@ def select_checks(paths):
             selected.add("settlement")
         if backend or path.startswith("agents/") or docker or fixtures or path == "compose.agents.yaml":
             selected.add("agents")
-        if frontend or backend or fixtures or docker or path in {
+        if frontend or backend or fixtures or docker or path.startswith("preview/") or path in {
             "agents/seller.mjs",
+            "agents/client.py",
+            "agents/Dockerfile",
+            "compose.preview.yaml",
+            "infra/sha256.sh",
             "compose.sandbox.yaml",
             "compose.release.yaml",
             "docs/package.md",
