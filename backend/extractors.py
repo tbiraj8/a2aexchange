@@ -49,6 +49,10 @@ def configure(name):
     prefix = name.upper()
     key = os.getenv(prefix + "_API_KEY", "").strip()
     model = os.getenv(prefix + "_MODEL", "").strip()
+    if name == "ollama":
+        if not re.fullmatch(r"[a-zA-Z0-9._-]+(:[a-zA-Z0-9._-]+)?", model):
+            raise ValueError("Set OLLAMA_MODEL to an installed local model and optional tag")
+        return Provider(name, model, "")
     if not re.fullmatch(r"[!-~]+", key) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", model):
         raise ValueError(f"Set {prefix}_API_KEY and {prefix}_MODEL before a live run")
     rates = os.getenv(prefix + "_NANODOLLARS_PER_TOKEN")
@@ -58,6 +62,14 @@ def configure(name):
 
 
 def request(provider, document):
+    if provider.name == "ollama":
+        return (
+            "http://127.0.0.1:11434/api/chat", {},
+            {"model": provider.model, "stream": False, "format": SCHEMA,
+             "messages": [{"role": "system", "content": INSTRUCTIONS},
+                          {"role": "user", "content": document}],
+             "options": {"temperature": 0, "num_predict": 1024}},
+        )
     if provider.name == "openai":
         return (
             "https://api.openai.com/v1/chat/completions",
@@ -94,7 +106,9 @@ def request(provider, document):
 
 
 def usage(name, body):
-    if name == "openai":
+    if name == "ollama":
+        counts = body.get("prompt_eval_count"), body.get("eval_count")
+    elif name == "openai":
         data = body.get("usage") or {}
         counts = data.get("prompt_tokens"), data.get("completion_tokens")
     else:
@@ -108,7 +122,11 @@ def usage(name, body):
 
 
 def decode(name, body):
-    if name == "openai":
+    if name == "ollama":
+        if body.get("done") is not True or body.get("done_reason") != "stop":
+            return "incomplete", None
+        text = body["message"]["content"]
+    elif name == "openai":
         choice = body["choices"][0]
         if choice["message"].get("refusal") or choice["finish_reason"] == "content_filter":
             return "abstained", None

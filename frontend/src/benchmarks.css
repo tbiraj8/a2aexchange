@@ -32,9 +32,23 @@
   color: #575c72;
   font-size: 13px;
 }
+.bench form .num {
+  white-space: nowrap;
+}
+.bench form .num input {
+  flex: 1;
+}
 .bench form label {
   margin: 0;
-  width: 145px;
+  width: 130px;
+}
+.bench form label:has(select) {
+  width: 175px;
+}
+.bench form label select {
+  width: 100%;
+  padding-inline: 10px;
+  margin-top: 8px;
 }
 .bench .post,
 .bench select {

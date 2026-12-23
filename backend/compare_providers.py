@@ -9,11 +9,12 @@ from collections import Counter
 import httpx
 
 from backend.extractors import Provider, Result, configure, extract
+from backend.routing import rank_offers
 from backend.policies import ANSWERS, FIXTURES, RESPONSES, SELLERS, negotiate, verify
 
 
 # Synthetic offers, independent of actual provider billing and measured latency.
-OFFERS = {"openai": SELLERS[1], "gemini": SELLERS[2]}
+OFFERS = {"openai": SELLERS[1], "gemini": SELLERS[2], "ollama": ("S01", "Local", 6, 25)}
 
 
 def offer(provider):
@@ -74,10 +75,12 @@ async def compare(client, providers, limit, budget, deadline, live=False):
     keys = list(invoices)[:limit]
     offers = [offer(p) for p in providers]
     # Commit to routing before reading answers, measurements or provider outputs.
-    winner = negotiate([b.copy() for b in offers], budget, deadline)
+    history = {}
     rows = {p.name: [] for p in providers}
     routed = []
     for key in keys:
+        ranking = rank_offers([b.copy() for b in offers], budget, deadline, "best_value", history)
+        winner = ranking[0] if ranking else None
         unmatched = dict(invoice=key, outcome="unmatched")
         selected = unmatched
         for provider, bid in zip(providers, offers):
@@ -93,9 +96,12 @@ async def compare(client, providers, limit, budget, deadline, live=False):
             rows[provider.name].append(row)
             if winner and winner["id"] == bid["id"]:
                 selected = row
+                paid, samples = history.get(bid["id"], (0, 0))
+                history[bid["id"]] = (paid + int(row["outcome"] == "correct"), samples + 1)
         routed.append(selected)
     return dict(
         mode="live" if live else "recorded",
+        routing="best_value",
         dataset="synthetic-text-v1",
         budget_credits=budget,
         deadline_seconds=deadline,
@@ -112,7 +118,7 @@ async def compare(client, providers, limit, budget, deadline, live=False):
 async def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
-        "--live", action="store_true", help="Send synthetic invoice text to both paid providers"
+        "--live", action="store_true", help="Use OpenAI, Gemini and local Ollama on synthetic text"
     )
     parser.add_argument("--limit", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--budget", type=int, default=11, help="Simulated credits per invoice")

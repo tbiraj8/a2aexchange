@@ -89,6 +89,10 @@ try {
   await page.getByLabel("Buyer key").fill(buyer.token);
   await page.getByRole("button", { name: "Connect" }).click();
   await page.getByText("North", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByLabel("Seller selection").inputValue(),
+    "best_value",
+  );
   // Owner changes the grant between rendering the form and submitting it.
   await page.route(
     "**/api/message:send",
@@ -140,6 +144,25 @@ try {
       0,
     );
   }
+  await tab("Benchmarks");
+  assert.equal(
+    await page
+      .getByRole("table", { name: "Provider comparison" })
+      .locator("tbody tr")
+      .count(),
+    8,
+  );
+  await page.getByLabel("Focus strategy").selectOption("fastest");
+  await page.getByRole("button", { name: "Run comparison" }).click();
+  await page.getByRole("heading", { name: /Fastest ·/ }).waitFor();
+  await page.getByLabel("Focus strategy").selectOption("best_value");
+  await page.getByRole("button", { name: "Run comparison" }).click();
+  await page.getByRole("heading", { name: /Best Value ·/ }).waitFor();
+  if (process.env.BENCHMARK_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.BENCHMARK_SCREENSHOT,
+      fullPage: true,
+    });
   await tab("Overview");
   await page.locator(".ops .job-list").getByText("Awaiting result").waitFor();
   if (process.env.OPS_SCREENSHOT)
@@ -318,8 +341,46 @@ try {
     await page.getByLabel("Owner key").waitFor();
     assert.equal(await page.getByLabel("Owner key").inputValue(), "");
   }
+  await page.getByLabel("Workspace role").selectOption("Buyer");
+  await page.getByLabel("Buyer key").fill(buyer.token);
+  await page.getByRole("button", { name: "Connect" }).click();
+  child = start(true);
+  await page.getByLabel("Seller selection").selectOption("custom");
+  await page.getByLabel("Cost (%)").fill("20");
+  await page.getByLabel("Speed (%)").fill("20");
+  await page.getByText("Upload a redacted invoice").click();
+  await page
+    .getByLabel("Invoice file")
+    .setInputFiles("tests/fixtures/redacted.txt");
+  await page.getByLabel(/I have approval/).check();
+  await page.getByRole("button", { name: "Upload invoice" }).click();
+  await page.getByText(/Owner review required ·/).waitFor();
+  await page.getByRole("button", { name: "Post job" }).click();
+  await page.getByText(/Owner review ·/).waitFor();
+  assert.match(await page.locator(".cash").innerText(), /86 cr.*7 cr/s);
+  if (process.env.ROUTING_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.ROUTING_SCREENSHOT,
+      fullPage: true,
+    });
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await page.getByLabel("Workspace role").selectOption("Owner");
+  await page.getByLabel("Owner key").fill(owner);
+  await page.getByRole("button", { name: "Connect" }).click();
+  await tab("Jobs");
+  await page.getByText("Owner review required").click();
+  await page
+    .getByText(/Copper Works/, { exact: false })
+    .first()
+    .waitFor();
+  await page.getByLabel("Reason", { exact: true }).fill("Compared with source");
+  await page.getByRole("button", { name: "Reject and refund" }).click();
+  await page
+    .locator(".trace")
+    .getByText(/Review rejected/)
+    .waitFor();
   console.log(
-    "Buyer posted from React. Independent seller restarted after ACK, delivered twice, settled once. Buyer 93, reserve 0.",
+    "Best Value settled once after restart. Custom review held and refunded 7 credits.",
   );
 } finally {
   clearTimeout(timeout);

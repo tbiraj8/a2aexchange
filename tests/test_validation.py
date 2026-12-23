@@ -157,3 +157,17 @@ def test_excluded_offer_cannot_hide_a_timed_or_completed_attempt():
         study.cases["one"].attempts["a"] = attempt.model_copy(update={**excluded, **changes})
         with pytest.raises(ValueError, match="Excluded offers"):
             evaluate(study, {"one": label})
+
+
+def test_preselected_custom_strategy_respects_limits_and_cannot_pass_without_data():
+    label = Label.model_validate(ANSWERS["demo-01"])
+    common = dict(outcome="delivered", result=label.model_dump(), released=True,
+                  elapsed_ms=1000, review_seconds=0)
+    study = Study(approved_held_out=True, primary="cost", routing="custom",
+                  weights=dict(quality=0, cost=0, speed=100),
+                  cases={"one": dict(layout="a", budget=10, deadline_seconds=30,
+                        attempts={"slow":dict(**common, eta=20, quote=4, cost_micros=10),
+                                  "fast":dict(**common, eta=5, quote=8, cost_micros=20)})})
+    report = evaluate(study, {"one":label})
+    assert report["routed"]["cost"] == 20
+    assert report["verdict"] == "insufficient_evidence" and not report["passed"]

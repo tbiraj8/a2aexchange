@@ -29,11 +29,25 @@ type Attempt = {
   fields: string[];
 };
 
+export const strategies = {
+  best_value: "Best Value",
+  cheapest: "Cheapest",
+  fastest: "Fastest",
+  highest_quality: "Highest Quality",
+  custom: "Custom",
+};
+export type Strategy = keyof typeof strategies;
+export const defaults = { quality: 60, cost: 30, speed: 10 };
+type Weights = typeof defaults;
+type History = Map<string, { paid: number; samples: number }>;
+
 function attempt(
   invoice: string,
   providers: Provider[],
   budget: number,
   deadline: number,
+  weights: Weights,
+  history: History,
 ): Attempt {
   const empty: Attempt = {
     invoice,
@@ -52,7 +66,19 @@ function attempt(
     const sample = p.cases[invoice];
     return sample && p.quote <= budget && sample.eta <= deadline;
   });
-  const winner = eligible[0];
+  // Score before examining this invoice's result. The pool is sorted by quote and ID.
+  const score = (p: Provider) => {
+    const { paid, samples } = history.get(p.id) ?? { paid: 0, samples: 0 };
+    return (
+      (weights.quality * (paid + 2)) / (samples + 4) +
+      weights.cost * (1 - p.quote / budget) +
+      weights.speed * (1 - p.cases[invoice]!.eta / deadline)
+    );
+  };
+  let winner = eligible[0];
+  for (const p of eligible.slice(1)) {
+    if (score(p) > score(winner) + 1e-12) winner = p;
+  }
   if (!winner) {
     if (providers.length === 1) {
       const p = providers[0];
@@ -75,13 +101,18 @@ function attempt(
           : "Correct";
   // The three scripted sellers always accept a one-credit counter.
   const price = winner.quote - 1;
+  const previous = history.get(winner.id) ?? { paid: 0, samples: 0 };
+  history.set(winner.id, {
+    paid: previous.paid + Number(outcome === "Correct"),
+    samples: previous.samples + 1,
+  });
   return {
     invoice,
     provider: winner.name,
     eligibleOffers: eligible.length,
     quoteSpread:
       eligible.length > 1
-        ? eligible[eligible.length - 1].quote - winner.quote
+        ? eligible[eligible.length - 1].quote - eligible[0].quote
         : null,
     outcome,
     seconds: Math.min(elapsed ?? deadline, deadline),
@@ -124,19 +155,46 @@ function summarize(name: string, attempts: Attempt[]) {
   };
 }
 
-export function compare(replay: Replay, budget: number, deadline: number) {
+export function compare(
+  replay: Replay,
+  budget: number,
+  deadline: number,
+  strategy: Strategy = "best_value",
+  custom: Weights = defaults,
+) {
   if (![budget, deadline].every((n) => Number.isSafeInteger(n) && n > 0))
     throw new Error("Use positive whole numbers");
   const providers = [...replay.providers].sort(
     (a, b) => a.quote - b.quote || a.id.localeCompare(b.id),
   );
-  const run = (name: string, pool: Provider[]) =>
-    summarize(
+  const values = [custom.quality, custom.cost, custom.speed];
+  if (
+    !values.every((v) => Number.isInteger(v) && v >= 0) ||
+    values.reduce((a, b) => a + b, 0) !== 100
+  )
+    throw Error("Custom percentages must total 100.");
+  const weights = {
+    best_value: defaults,
+    cheapest: { quality: 0, cost: 100, speed: 0 },
+    fastest: { quality: 0, cost: 0, speed: 100 },
+    highest_quality: { quality: 100, cost: 0, speed: 0 },
+    custom,
+  };
+  const run = (name: string, pool: Provider[], priorities: Weights) => {
+    const history: History = new Map();
+    return summarize(
       name,
-      replay.invoices.map((id) => attempt(id, pool, budget, deadline)),
+      replay.invoices.map((id) =>
+        attempt(id, pool, budget, deadline, priorities, history),
+      ),
     );
-  const direct = providers.map((p) => run(p.name, [p]));
-  const routed = run("A2A Exchange", providers);
+  };
+  const direct = providers.map((p) => run(p.name, [p], weights.cheapest));
+  const routes = [
+    strategy,
+    ...(Object.keys(strategies) as Strategy[]).filter((k) => k !== strategy),
+  ].map((k) => run(strategies[k], providers, weights[k]));
+  const routed = routes[0];
   const best = direct
     .filter((r) => r.costPerSuccessCents !== null)
     .sort(
@@ -149,7 +207,9 @@ export function compare(replay: Replay, budget: number, deadline: number) {
     simulated: true,
     budget,
     deadlineSeconds: deadline,
-    rows: [routed, ...direct],
+    strategy,
+    weights,
+    rows: [...routes, ...direct],
     baseline: best?.name ?? null,
     betterDirect: direct
       .filter(

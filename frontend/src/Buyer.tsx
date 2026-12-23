@@ -21,10 +21,13 @@ type Workspace = {
   per_job: number;
   paused: boolean;
   invoices: string[];
+  uploads?: { id: string; purge_at: string }[];
   jobs: Job[];
   sellers: { id: string; quote: number; eta: number; capacity: number }[];
 };
+import { strategies } from "./compare";
 const stages = {
+  review_required: "Waiting for workspace owner review",
   quotes: "Waiting for seller quotes",
   counter: "Waiting for a seller to accept or decline the counteroffer",
   acknowledgement: "Waiting for the selected seller to acknowledge the award",
@@ -40,6 +43,8 @@ type Details = Order & {
   stage?: keyof typeof stages;
   next_action?: string;
   deadline: string;
+  ranking?: { id: string; score: number; paid: number; samples: number }[];
+  review_until?: string;
   offers: { id: string; quote: number; eta: number }[];
   id: string;
   transfers: number[];
@@ -50,7 +55,14 @@ type Details = Order & {
   seller: string | null;
   fields?: Record<string, string | number>;
 };
-type Order = { invoice_id: string; budget: number; deadline_seconds: number };
+type Order = {
+  routing?: keyof typeof strategies;
+  weights?: { quality: number; cost: number; speed: number } | null;
+  verification?: string;
+  invoice_id: string;
+  budget: number;
+  deadline_seconds: number;
+};
 type Pending = { id: string; data: Order };
 // A definitive rejection allows editing. A lost response must retry the same ID.
 class OrderRejected extends Error {}
@@ -66,11 +78,15 @@ export default function Buyer({
   logout: () => void;
   preview?: (path: string, body?: object) => unknown;
 }) {
+  const [invoice, setInvoice] = useState("");
+  const [uploadError, setUploadError] = useState("");
   const [data, setData] = useState<Workspace>();
   const [selected, select] = useState("");
   const [detail, setDetail] = useState<Details>();
   const [status, setStatus] = useState("Connecting…");
   const [error, setError] = useState("");
+  const [strategy, setStrategy] =
+    useState<keyof typeof strategies>("best_value");
   const [pending, setPending] = useState<Pending>();
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
@@ -147,12 +163,76 @@ export default function Buyer({
       clearTimeout(timer);
     };
   }, [selected, token, visible]);
+  async function changeDocument(file?: File) {
+    setBusy(true);
+    setUploadError("");
+    try {
+      if (file && (!file.size || file.size > 2097152))
+        throw Error("Choose a nonempty file up to 2 MiB.");
+      const response = await fetch(
+        "/api/documents" + (file ? "" : "/" + encodeURIComponent(invoice)),
+        {
+          method: file ? "POST" : "DELETE",
+          headers: {
+            Authorization: "Bearer " + token,
+            "A2A-Version": "1.0",
+            ...(file && {
+              "Content-Type":
+                file.type ||
+                (file.name.toLowerCase().endsWith(".pdf")
+                  ? "application/pdf"
+                  : "text/plain"),
+              "X-Approved-Redacted": "yes",
+            }),
+          },
+          body: file,
+        },
+      );
+      const result = await response.json();
+      if (!response.ok)
+        throw Error(
+          typeof result.detail === "string"
+            ? result.detail
+            : "Document request failed.",
+        );
+      if (!file) setDetail(undefined);
+      const snapshot = await api("workspace");
+      setData(snapshot);
+      setInvoice(file ? result.id : "");
+    } catch (err) {
+      setUploadError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    const weights =
+      strategy === "custom"
+        ? {
+            quality: Number(form.get("quality")),
+            cost: Number(form.get("cost")),
+            speed: Number(form.get("speed")),
+          }
+        : undefined;
+    if (
+      !pending &&
+      weights &&
+      weights.quality + weights.cost + weights.speed !== 100
+    ) {
+      setError("Quality, cost and speed must total 100%.");
+      return;
+    }
+    if (!pending && invoice && form.get("invoice") !== invoice) return;
     const order = pending ?? {
       id: crypto.randomUUID(),
       data: {
+        ...(!preview && {
+          routing: strategy,
+          weights,
+          verification: upload ? "review" : String(form.get("verification")),
+        }),
         invoice_id: String(form.get("invoice")),
         budget: Number(form.get("budget")),
         deadline_seconds: Number(form.get("deadline")),
@@ -214,14 +294,21 @@ export default function Buyer({
         <button onClick={logout}>Back to sign in</button>
       </section>
     );
+  const upload = data.uploads?.find((u) => u.id === invoice);
   const dailyLimit = data.spent >= data.daily;
-  const cannotStart = data.paused || dailyLimit || !data.sellers.length;
+  const unavailable = invoice.startsWith("upload-") && !upload;
+  const cannotStart =
+    unavailable || data.paused || dailyLimit || !data.sellers.length;
   return (
     <>
       <div className="title">
         <div>
           <h1>Invoice marketplace</h1>
-          <p>{data.account} · Synthetic invoices · Simulated credits</p>
+          <p>
+            {data.account} ·{" "}
+            {preview ? "Synthetic invoices" : "Invoice extraction"} · Simulated
+            credits
+          </p>
         </div>
         <div className="cash">
           Available <strong>{data.credits} cr</strong> Held{" "}
@@ -231,6 +318,51 @@ export default function Buyer({
       {status && <p role="alert">{status}</p>}
       <div className="grid">
         <div className="stack">
+          {!preview && (
+            <details className="card upload">
+              <summary>Upload a redacted invoice</summary>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const file = new FormData(form).get("file");
+                  if (file instanceof File) {
+                    await changeDocument(file);
+                    form.reset();
+                  }
+                }}
+              >
+                <p>
+                  UTF-8 text or searchable PDF · Up to 5 pages, 2 MiB and 32 KiB
+                  of text. Scans require OCR before upload.
+                </p>
+                <p>
+                  The assigned seller can read the text. The owner reviews the
+                  delivery before payment. The exchange schedules text and
+                  result deletion after 24 hours.
+                </p>
+                <label>
+                  Invoice file
+                  <input
+                    type="file"
+                    name="file"
+                    accept=".txt,.pdf"
+                    required
+                    disabled={busy || !!pending}
+                  />
+                </label>
+                <label>
+                  <input type="checkbox" required /> I have approval to share
+                  this redacted invoice with eligible sellers and their
+                  providers.
+                </label>
+                <button className="trade-action" disabled={busy || !!pending}>
+                  Upload invoice
+                </button>
+              </form>
+            </details>
+          )}
+          {uploadError && <p role="alert">{uploadError}</p>}
           <form className="card" onSubmit={submit}>
             <h2>
               <FileText />
@@ -238,12 +370,54 @@ export default function Buyer({
             </h2>
             <label>
               Invoice
-              <select name="invoice" disabled={!!pending}>
+              <select
+                name="invoice"
+                value={invoice || data.invoices[0]}
+                onChange={(e) => {
+                  setInvoice(e.target.value);
+                  setUploadError("");
+                }}
+                disabled={!!pending || busy}
+              >
+                {unavailable && (
+                  <option value={invoice}>
+                    Upload unavailable · choose another
+                  </option>
+                )}
+                {data.uploads?.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    Upload · {u.id.slice(7, 15)}
+                  </option>
+                ))}
                 {data.invoices.map((i) => (
                   <option key={i}>{i}</option>
                 ))}
               </select>
             </label>
+            {upload && (
+              <>
+                <p>
+                  Removal scheduled for{" "}
+                  {new Date(upload.purge_at).toLocaleString()}. Use a seller
+                  that supports this format.
+                </p>
+                <button
+                  type="button"
+                  className="trade-action"
+                  disabled={busy || !!pending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Delete this invoice and all its extracted results? Settled transfers will remain.",
+                      )
+                    )
+                      void changeDocument();
+                  }}
+                >
+                  Delete upload
+                </button>
+              </>
+            )}
             <div className="pair">
               <label>
                 Budget (cr)
@@ -272,6 +446,69 @@ export default function Buyer({
                 />
               </label>
             </div>
+            {!preview && (
+              <>
+                <label>
+                  Seller selection
+                  <select
+                    name="routing"
+                    value={strategy}
+                    disabled={!!pending}
+                    onChange={(e) =>
+                      setStrategy(e.target.value as keyof typeof strategies)
+                    }
+                  >
+                    {Object.entries(strategies).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {strategy === "best_value" && (
+                  <p>60% quality · 30% cost · 10% speed</p>
+                )}
+                {strategy === "custom" &&
+                  Object.entries({ quality: 60, cost: 30, speed: 10 }).map(
+                    ([key, value]) => (
+                      <label key={key}>
+                        {key[0].toUpperCase() + key.slice(1)} (%)
+                        <input
+                          className="num"
+                          type="number"
+                          name={key}
+                          defaultValue={value}
+                          min="0"
+                          max="100"
+                          required
+                          disabled={!!pending}
+                        />
+                      </label>
+                    ),
+                  )}
+                {["custom", "best_value", "highest_quality"].includes(
+                  strategy,
+                ) && (
+                  <p>
+                    Quality estimates the chance of payment from prior awards.
+                    New sellers start at 50%.
+                  </p>
+                )}
+                {upload ? (
+                  <p>Owner review required · 15 minutes</p>
+                ) : (
+                  <label>
+                    Verification
+                    <select name="verification" disabled={!!pending}>
+                      <option value="answer_key">Exact answer check</option>
+                      <option value="review">
+                        Exact check + owner review (15 min)
+                      </option>
+                    </select>
+                  </label>
+                )}
+              </>
+            )}
             <button
               className="post"
               disabled={busy || (!pending && cannotStart)}
@@ -331,18 +568,29 @@ export default function Buyer({
                     (detail.stage && stages[detail.stage]) ??
                     "Waiting for the next agent response."}
                 </p>
-                {["OPEN", "RESERVED"].includes(detail.state) && (
+                {detail.routing && (
+                  <p>Seller selection · {strategies[detail.routing]}</p>
+                )}
+                {detail.state === "RESERVED" && detail.review_until && (
                   <p>
-                    {detail.next_action &&
-                      detail.next_action !== detail.deadline && (
-                        <>
-                          Response window ·{" "}
-                          <Remaining deadline={detail.next_action} /> ·{" "}
-                        </>
-                      )}
-                    Job deadline · <Remaining deadline={detail.deadline} />
+                    Owner review · <Remaining deadline={detail.review_until} />.
+                    If the owner takes no action, the exchange refunds the
+                    buyer.
                   </p>
                 )}
+                {!detail.review_until &&
+                  ["OPEN", "RESERVED"].includes(detail.state) && (
+                    <p>
+                      {detail.next_action &&
+                        detail.next_action !== detail.deadline && (
+                          <>
+                            Response window ·{" "}
+                            <Remaining deadline={detail.next_action} /> ·{" "}
+                          </>
+                        )}
+                      Job deadline · <Remaining deadline={detail.deadline} />
+                    </p>
+                  )}
                 {detail.state === "OPEN" && (
                   <button
                     className="trade-action"
@@ -352,7 +600,7 @@ export default function Buyer({
                     Cancel job
                   </button>
                 )}
-                {detail.state === "RESERVED" && (
+                {!detail.review_until && detail.state === "RESERVED" && (
                   <p>
                     Binding deadline{" "}
                     {new Date(detail.deadline).toLocaleString()}
@@ -364,6 +612,12 @@ export default function Buyer({
                     {detail.offers.map((b) => (
                       <p key={b.id}>
                         {b.id} · {b.quote} cr · {b.eta}s
+                      </p>
+                    ))}
+                    {detail.ranking?.map((r) => (
+                      <p key={r.id}>
+                        {r.id} · score {r.score.toFixed(2)} · {r.paid} paid out
+                        of {r.samples} prior awards
                       </p>
                     ))}
                   </details>
@@ -384,12 +638,19 @@ export default function Buyer({
                       busy ||
                       !!pending ||
                       cannotStart ||
+                      (detail.invoice_id.startsWith("upload-") &&
+                        !data.uploads?.some(
+                          (u) => u.id === detail.invoice_id,
+                        )) ||
                       detail.budget > data.per_job
                     }
                     onClick={() =>
                       postOrder({
                         id: crypto.randomUUID(),
                         data: {
+                          routing: detail.routing,
+                          weights: detail.weights,
+                          verification: detail.verification,
                           invoice_id: detail.invoice_id,
                           budget: detail.budget,
                           deadline_seconds: detail.deadline_seconds,
@@ -444,7 +705,11 @@ export default function Buyer({
                     }
                   }}
                 >
-                  <strong>{j.invoice_id}</strong>
+                  <strong>
+                    {j.invoice_id.startsWith("upload-")
+                      ? j.invoice_id.slice(0, 15)
+                      : j.invoice_id}
+                  </strong>
                   <span>{j.id.slice(0, 8)}</span>
                   <span>
                     {j.budget} cr · {j.deadline_seconds}s

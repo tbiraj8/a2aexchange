@@ -4,21 +4,25 @@ import hashlib
 import json
 import os
 from secrets import compare_digest, token_urlsafe
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Response, Request, Query
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from backend import operations
+from starlette.concurrency import run_in_threadpool
+
+from backend import documents, operations
 from backend.activity import STAGE_SQL, activity
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
-from backend.market import close, event
+from backend.market import close, event, settle
+from backend.tasks import TASKS
+from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS
 from backend.main import JobRequest, PositiveInt32, connect, create_job, lifespan
 
 app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
@@ -126,6 +130,12 @@ def marketplace():
         "skill": SKILL,
         "unit": "simulated_credits",
         "pricing_version": "counter.v1",
+        "workspace": {
+            "skills": {skill: task.modes for skill, task in TASKS.items()},
+            "strategies": get_args(Strategy),
+            "routing_default": "best_value", "weights": DEFAULT_WEIGHTS,
+            "review_seconds": TASKS[SKILL].review_seconds,
+        },
         "verifier_modes": ["answer_key"],
         "verifier_versions": ["legacy.v1", "usd.v1"],
         "agent_card": "/.well-known/agent-card.json",
@@ -158,10 +168,23 @@ class Strict(BaseModel):
 
 
 class Order(Strict):
+    skill: str = SKILL
+    routing: Strategy | None = None
+    weights: Weights | None = None
+    verification: str = "answer_key"
+
     invoice_id: str
     budget: PositiveInt32
     deadline_seconds: PositiveInt32
     scenario: Literal["correct"] = "correct"
+
+    @model_validator(mode="after")
+    def compatible(self):
+        if self.skill not in TASKS or self.verification not in TASKS[self.skill].modes:
+            raise ValueError("Unsupported task or verification mode")
+        if (self.routing == "custom") != (self.weights is not None):
+            raise ValueError("Supply quality, cost and speed weights only for custom routing")
+        return self
 
 
 class Part(Strict):
@@ -203,7 +226,7 @@ def task(job):
             outcome=job["state"], seller=job["seller"], credits=job["price"], reason=job["reason"]
         ),
     )
-    if job["state"] == "PAID":
+    if job["state"] == "PAID" and job["delivery"]:
         fields = {c["field"]: c["actual"] for c in job["delivery"]}
         result["artifacts"] = [
             {
@@ -214,15 +237,60 @@ def task(job):
     return result
 
 
+@app.post("/documents", status_code=201)
+async def upload(request: Request, agent=Depends(buyer), db=Depends(get_db)):
+    principal(db, agent, "buyer")
+    if request.headers.get("x-approved-redacted") != "yes":
+        raise HTTPException(422, "Confirm approval and redaction before uploading")
+    mime = request.headers.get("content-type", "").split(";")[0].lower()
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > documents.MAX_UPLOAD:
+            raise HTTPException(413, "Upload exceeds 2 MiB")
+        data.extend(chunk)
+    return await run_in_threadpool(documents.store, db, agent, bytes(data), mime)
+
+
+@app.delete("/documents/{key}")
+def erase_upload(key: str, agent=Depends(buyer), db=Depends(get_db)):
+    principal(db, agent, "buyer")
+    documents.erase(db, agent, key)
+    return {"deleted": True}
+
+
+@app.get("/jobs/{job_id}/input/{assignment}")
+def private_input(job_id: UUID, assignment: UUID, agent=Depends(identity), db=Depends(get_db)):
+    principal(db, agent, "seller")
+    row = db.execute(
+        """SELECT i.document FROM jobs j JOIN invoices i ON i.id=j.invoice_id
+           JOIN prompts p ON p.job_id=j.id AND p.kind='input' AND p.reply IS NULL
+           WHERE j.id=%s AND j.assignment_id=%s AND j.seller=%s AND p.recipient=j.seller
+           AND j.state='RESERVED' AND j.review_until IS NULL AND i.buyer_account=j.buyer_account
+           AND i.document<>'' AND least(i.purge_at,j.deadline_at)>clock_timestamp()""",
+        (job_id, assignment, agent),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Input unavailable")
+    return JSONResponse(row, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/message:send")
 def send(body: Send, agent=Depends(buyer), db=Depends(get_db)):
     message = body.message
+    order = message.parts[0].data.model_dump()
+    policy = {k: order.pop(k) for k in ("skill", "routing", "weights", "verification")}
+    if agent == "buyer" and (policy["verification"] != "answer_key" or policy["routing"]):
+        raise HTTPException(422, "Configurable policies require a workspace")
+    if agent != "buyer" and not TASKS[policy["skill"]].has_key(order["invoice_id"]):
+        policy["verification"] = "review"
+    policy["routing"] = policy["routing"] or ("cheapest" if agent == "buyer" else "best_value")
     job = create_job(
-        JobRequest(request_id=message.messageId, **message.parts[0].data.model_dump()),
+        JobRequest(request_id=message.messageId, **order),
         Response(),
         "inbox",
         agent,
         db=db,
+        policy=policy,
     )
     return JSONResponse({"task": task(job)}, media_type=MEDIA)
 
@@ -258,6 +326,10 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     response["metadata"].update(
         deadline=job["deadline_at"].isoformat(),
         stage=job["stage"],
+        routing=job["routing"], weights=job["weights"], verification=job["verification"],
+        review_until=job["review_until"].isoformat() if job["review_until"] else None,
+        ranking=[{k: b[k] for k in ("id", "score", "paid", "samples", "remaining")}
+                 for b in job["bids"] if "score" in b],
         next_action=job["next_action"].isoformat() if job["next_action"] else None,
         offers=[{k: b[k] for k in ("id", "quote", "eta")} for b in job["bids"]],
         invoice_id=job["invoice_id"],
@@ -353,8 +425,9 @@ def respond(
 @app.get("/jobs/{job_id}/receipt")
 def receipt(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
     result = db.execute(
-        """SELECT j.id,j.assignment_id,j.seller,j.price,j.state,j.reason,
-        j.created_at,j.deadline_at,j.reserved_at,j.buyer_account,d.document,
+        """SELECT j.id,j.assignment_id,j.seller,j.price,j.state,j.reason,j.skill,
+        j.routing,j.weights,j.verification,j.review_until,
+        j.created_at,j.deadline_at,j.reserved_at,j.buyer_account,d.document,d.input_hash,
         (SELECT at FROM transfers WHERE job_id=j.id AND phase='SETTLE') AS settled_at,
         ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
         FROM jobs j JOIN invoices d ON d.id=j.invoice_id
@@ -365,17 +438,45 @@ def receipt(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
         raise HTTPException(404, "Unknown assignment")
     workspace = result.pop("buyer_account") != "buyer"
     document = result.pop("document")
+    fingerprint = result.pop("input_hash")
     result.update(
         unit="simulated_credits",
-        skill=SKILL,
         pricing_version="counter.v1",
-        verifier_version="usd.v1" if workspace else "legacy.v1",
-        input_sha256=hashlib.sha256(document.encode()).hexdigest(),
+        verifier_version=TASKS[result["skill"]].verifier_version if workspace else "legacy.v1",
+        input_sha256=fingerprint or hashlib.sha256(document.encode()).hexdigest(),
     )
     data = jsonable_encoder(result)
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     data["sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
     return data
+
+
+class Review(Strict):
+    decision: Literal["accept", "reject"]
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+@app.put("/jobs/{job_id}/review")
+def review(job_id: UUID, body: Review, agent=Depends(identity), db=Depends(get_db)):
+    owner = principal(db, agent, "owner")
+    job = db.execute(
+        """SELECT j.* FROM jobs j JOIN principals p ON p.account=j.buyer_account
+           WHERE j.id=%s AND p.workspace=%s AND j.transport='inbox' FOR UPDATE OF j""",
+        (job_id, owner["workspace"]),
+    ).fetchone()
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if "\x00" in body.reason:
+        raise HTTPException(422, "Invalid review reason")
+    if not job["review_until"]:
+        raise HTTPException(409, "No result pending review")
+    if job["state"] == "RESERVED":
+        settle(db, job, None, decision=body.decision, reviewer=agent, reason=body.reason)
+        job = db.execute("SELECT * FROM jobs WHERE id=%s", (job_id,)).fetchone()
+    elif (job["reviewed_by"] != agent or job["review_reason"] != body.reason
+          or (job["state"] == "PAID") != (body.decision == "accept")):
+        raise HTTPException(409, "Review already closed")
+    return {"state": job["state"], "reason": job["reason"]}
 
 
 class Limits(Strict):
@@ -518,7 +619,12 @@ def workspace(agent=Depends(buyer), db=Depends(get_db)):
         paused=grant["paused"],
         jobs=jobs,
         sellers=discover(db, grant["workspace"]),
-        invoices=[r["id"] for r in db.execute("SELECT id FROM invoices ORDER BY id")],
+        invoices=[r["id"] for r in db.execute(
+            "SELECT id FROM invoices WHERE buyer_account IS NULL ORDER BY id")],
+        uploads=db.execute(
+            """SELECT id,purge_at FROM invoices WHERE buyer_account=%s AND document<>''
+               ORDER BY purge_at DESC LIMIT 50""", (agent,)
+        ).fetchall(),
     )
 
 
@@ -538,7 +644,7 @@ def seller_workspace(agent=Depends(identity), db=Depends(get_db)):
         (agent,),
     ).fetchall()
     jobs = db.execute(
-        """SELECT j.id,j.state,j.price,j.deadline_at,j.reason,
+        """SELECT j.id,j.state,j.price,j.deadline_at,j.review_until,j.reason,
         ARRAY(SELECT c->>'field' FROM jsonb_array_elements(j.delivery) c
             WHERE c->>'ok'='false') AS failed_fields,
         ARRAY(SELECT id FROM transfers WHERE job_id=j.id ORDER BY id) AS transfers
@@ -614,7 +720,7 @@ def processing(job_id: UUID, body: Processing, agent=Depends(identity), db=Depen
         return {"processing_at": job["processing_at"]}
     started = db.execute(
         """UPDATE jobs SET processing_at=clock_timestamp()
-           WHERE id=%s AND state='RESERVED' AND deadline_at>clock_timestamp()
+           WHERE id=%s AND state='RESERVED' AND review_until IS NULL AND deadline_at>clock_timestamp()
            AND EXISTS (SELECT 1 FROM prompts WHERE job_id=%s AND recipient=%s AND kind='input')
            RETURNING processing_at""", (job_id, job_id, agent),
     ).fetchone()

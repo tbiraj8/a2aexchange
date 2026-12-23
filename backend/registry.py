@@ -45,7 +45,7 @@ def principal(db, account, role=None):
     return row
 
 
-def discover(db, workspace):
+def discover(db, workspace, skill=SKILL):
     return db.execute(
         """SELECT account AS id,skill,quote,eta,capacity FROM principals p
         WHERE workspace=%s AND role='seller'
@@ -55,7 +55,7 @@ def discover(db, workspace):
         AND heartbeat>clock_timestamp()-interval '60 seconds'
         AND capacity>(SELECT count(*) FROM jobs WHERE seller=p.account AND state='RESERVED')
         ORDER BY account""",
-        (workspace, SKILL),
+        (workspace, skill),
     ).fetchall()
 
 
@@ -77,7 +77,7 @@ def award_permission(db, job, seller, price):
     ).fetchone()
     if not grant or price > grant["per_job"]:
         return "Spending grant unavailable"
-    if seller not in {row["id"] for row in discover(db, grant["workspace"])}:
+    if seller not in {row["id"] for row in discover(db, grant["workspace"], job["skill"])}:
         return "Seller unavailable"
     spent = db.execute(
         """SELECT COALESCE(sum(price),0) AS spent FROM jobs

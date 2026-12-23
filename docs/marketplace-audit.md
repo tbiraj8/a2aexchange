@@ -4,7 +4,7 @@
 
 Can a buyer get more verified, on-time extractions within the same limits by using the exchange? The current recorded replay shows why we need to measure both quality and cost per correct result. These are ten scripted invoices, with simulated attempt costs. They provide no evidence of real demand or provider accuracy.
 
-| Cap / deadline | Jobs with competing offers | Routed correct on time | Routed cost per success | Standard alone correct on time | Standard cost per success |
+| Cap / deadline | Jobs with competing offers | Cheapest correct on time | Cheapest cost per success | Standard alone correct on time | Standard cost per success |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 10 cr / 30 s | 5/10 | 5/10 | 9.60¢ | 7/10 | 9.00¢ |
 | 11 cr / 30 s | 9/10 | 6/10 | 10.00¢ | 7/10 | 9.00¢ |
@@ -12,7 +12,7 @@ Can a buyer get more verified, on-time extractions within the same limits by usi
 
 At 60 seconds Budget alone also returns 7/10 at 5.14¢. At 11 credits and 15 seconds every matched job is single-source. Routing and Priority both deliver 9/10 at 13.33¢. A high match rate alone cannot establish a marketplace advantage.
 
-Reproduce with the demo Benchmarks tab using the limits above. The [recorded comparison](../frontend/src/compare.ts) now identifies lower-cost alternatives with at least the same correct and timely counts. The [held-out study](provider-comparison.md) reports competition separately and keeps the [original release gate](../PLAN.md#product-validation).
+Choose Cheapest in Benchmarks to reproduce the table. The [updated comparison](../evidence/strategy-benchmarks.png) also runs Best Value, Fastest, Highest Quality and Custom. With 11 credits and 30 seconds, Best Value achieved 7/10 at 10.00¢ per success. Standard matched that count at 9.00¢. Fastest tied Priority at 9/10 and 13.33¢. At 10 credits, Best Value matched Cheapest at both deadlines in the table. These results do not demonstrate an advantage over the best direct provider. The [recorded comparison](../frontend/src/compare.ts) now identifies lower-cost alternatives with at least the same correct and timely counts. The [held-out study](provider-comparison.md) reports competition separately and keeps the [original release gate](../PLAN.md#product-validation).
 
 ## Who owes the next action?
 

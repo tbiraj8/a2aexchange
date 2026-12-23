@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
+from backend.routing import history, rank_offers
 from backend.registry import award_permission, discover
 from backend.market import SELLERS, clock, close, event, ranked, reserve, settle
 
@@ -31,7 +32,7 @@ def invite(db, job):
     sellers = (
         list(NAMES)
         if buyer == "buyer"
-        else [row["id"] for row in discover(db, buyer.split(":")[0])]
+        else [row["id"] for row in discover(db, buyer.split(":")[0], job["skill"])]
     )
     if not sellers:
         close(db, job["id"], "UNMATCHED", "No available sellers", [])
@@ -43,7 +44,7 @@ def invite(db, job):
             seller,
             "quote.request",
             end,
-            skill="invoice.extract.v1",
+            skill=job["skill"],
             deadline=job["deadline_at"].isoformat(),
         )
 
@@ -54,11 +55,24 @@ def counter(db, job):
     available = [bid for bid in job["bids"] if "counter" not in bid]
     for bid in available:
         bid["expired"] = bid["expires"] <= now.timestamp()
-    eligible = ranked(available, job["budget"], remaining)
+    if job["buyer_account"] == "buyer":
+        eligible = ranked(available, job["budget"], remaining)
+    else:
+        active = {s["id"] for s in discover(db, job["buyer_account"].split(":")[0], job["skill"])}
+        for bid in available:
+            if bid["id"] not in active:
+                bid["reason"] = "Seller unavailable"
+        eligible = rank_offers(
+            [b for b in available if b["id"] in active], job["budget"], remaining,
+            job["routing"], history(db, job), job["weights"],
+        )
     if not eligible:
         close(db, job["id"], "UNMATCHED", "No acceptable offer", job["bids"])
         return
     bid = eligible[0]
+    if "score" in bid:
+        event(db, job["id"], f'{job["routing"]} · {bid["id"]} scored {bid["score"]} '
+              f'with {bid["paid"]} paid of {bid["samples"]} prior awards')
     bid["counter"] = bid["quote"] - 1
     bid["reason"] = "Awaiting response"
     end = min(
@@ -156,12 +170,14 @@ def handle(db, job, prompt, reply):
                 job["deadline_at"],
                 assignment_id=str(assignment),
                 credits=job["price"],
-                skill="invoice.extract.v1",
+                skill=job["skill"],
             )
     elif kind == "award":
-        document = db.execute(
-            "SELECT document FROM invoices WHERE id=%s", (job["invoice_id"],)
-        ).fetchone()["document"]
+        source = db.execute(
+            "SELECT document,buyer_account FROM invoices WHERE id=%s", (job["invoice_id"],)
+        ).fetchone()
+        payload = ({"private_input": True} if source["buyer_account"]
+                   else {"document": source["document"]})
         ask(
             db,
             job,
@@ -169,7 +185,7 @@ def handle(db, job, prompt, reply):
             "input",
             job["deadline_at"],
             assignment_id=reply["assignment_id"],
-            document=document,
+            **payload,
             **({"report_processing": True} if job["buyer_account"] != "buyer" else {}),
         )
     else:

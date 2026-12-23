@@ -9,6 +9,7 @@ import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from backend.market import event, SELLERS
+from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -85,10 +86,18 @@ def _check_workspace_intake(db, buyer_account, budget):
         raise HTTPException(403, "Daily spending cap reached")
 
 
-def create_job(job, response, transport, buyer_account="buyer", db=None):
+def create_job(job, response, transport, buyer_account="buyer", db=None, policy=None):
     values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account)
+    if policy:
+        values.update(policy)
     with (nullcontext(db) if db is not None else connect()) as conn:
-        if not conn.execute("SELECT 1 FROM invoices WHERE id = %s", (job.invoice_id,)).fetchone():
+        source = conn.execute(
+            """SELECT buyer_account,purge_at>clock_timestamp()+interval '20 minutes' AS usable,
+                      document<>'' AS present FROM invoices
+               WHERE id=%s AND (buyer_account IS NULL OR buyer_account=%s) FOR SHARE""",
+            (job.invoice_id, buyer_account),
+        ).fetchone()
+        if not source:
             raise HTTPException(404, "Unknown invoice")
         existing = conn.execute(
             "SELECT * FROM jobs WHERE request_id = %s AND buyer_account=%s",
@@ -99,14 +108,25 @@ def create_job(job, response, transport, buyer_account="buyer", db=None):
                 raise HTTPException(409, "Request ID already used with different inputs")
             response.status_code = 200
             return existing
+        if source["buyer_account"]:
+            if not source["usable"] or not source["present"]:
+                raise HTTPException(404, "Upload expired or deleted")
+            if job.deadline_seconds > 300 or values.get("verification") != "review":
+                raise HTTPException(422, "Uploads require review and a deadline of at most 300s")
         if buyer_account != "buyer":
             _check_workspace_intake(conn, buyer_account, job.budget)
+        params = dict(values)
+        params.setdefault("skill", "invoice.extract.v1")
+        params.setdefault("routing", "cheapest")
+        params.setdefault("verification", "answer_key")
+        params["weights"] = Jsonb(values["weights"]) if values.get("weights") else None
         created = conn.execute("""
-            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, deadline_at)
+            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, skill, routing, weights, verification, deadline_at)
             VALUES (%(buyer_account)s, %(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
-                    %(scenario)s, %(transport)s, statement_timestamp() + %(deadline_seconds)s * interval '1 second')
+                    %(scenario)s, %(transport)s, %(skill)s, %(routing)s, %(weights)s, %(verification)s,
+                    statement_timestamp() + %(deadline_seconds)s * interval '1 second')
             ON CONFLICT (buyer_account, request_id) DO NOTHING RETURNING *
-        """, values).fetchone()
+        """, params).fetchone()
         if created:
             event(conn, created["id"], "Invoice extraction requested")
             if transport == "inbox":
@@ -166,7 +186,7 @@ def balances():
 @app.get("/invoices")
 def invoices():
     with connect() as db:
-        return db.execute("SELECT * FROM invoices ORDER BY id").fetchall()
+        return db.execute("SELECT id,document FROM invoices WHERE buyer_account IS NULL ORDER BY id").fetchall()
 
 
 @app.get("/ledger")

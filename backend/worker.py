@@ -3,6 +3,7 @@ import time
 
 import psycopg
 
+from backend.documents import purge_due
 from backend.main import connect, initialize
 from backend.market import advance
 
@@ -29,6 +30,7 @@ def run_worker(
     skip_until = {}
     job_backoff = {}
     job_seen = {}
+    next_purge = 0
     iterations = 0
     while max_iterations is None or iterations < max_iterations:
         try:
@@ -38,6 +40,15 @@ def run_worker(
                 while max_iterations is None or iterations < max_iterations:
                     iterations += 1
                     now = time.monotonic()
+                    if now >= next_purge:
+                        next_purge = now + 60
+                        try:
+                            with db.transaction():
+                                purge_due(db)
+                        except TRANSIENT_DB_ERRORS:
+                            raise
+                        except Exception:
+                            logger.exception("Upload cleanup failed")
                     skip_until = {jid: until for jid, until in skip_until.items() if until > now}
                     stale_after = max_backoff * 10
                     for jid in [j for j, seen in job_seen.items() if j not in skip_until and now - seen > stale_after]:

@@ -144,3 +144,22 @@ def test_live_configuration_fails_before_any_requests(monkeypatch):
     monkeypatch.setenv("OPENAI_NANODOLLARS_PER_TOKEN", "100,200")
     assert configure("openai").rates == (100, 200)
     assert "private" not in repr(configure("openai"))
+
+
+def test_local_model_uses_loopback_schema_and_no_credentials(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODEL", "local:small")
+    monkeypatch.setenv("OLLAMA_API_KEY", "unused")
+
+    def handler(req):
+        assert str(req.url) == "http://127.0.0.1:11434/api/chat"
+        assert "authorization" not in req.headers and "unused" not in req.content.decode()
+        assert json.loads(req.content)["format"]["additionalProperties"] is False
+        return httpx.Response(200, json=dict(done=True, done_reason="stop",
+            message=dict(content=json.dumps(FIELDS)), prompt_eval_count=10, eval_count=5))
+
+    async def run_local():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await extract(client, configure("ollama"), "invoice", 30)
+
+    result = asyncio.run(run_local())
+    assert result.fields == ANSWERS["demo-01"] and result.tokens == (10, 5)
