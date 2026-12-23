@@ -16,7 +16,7 @@ Reproduce with the demo Benchmarks tab using the limits above. The [recorded com
 
 ## Who owes the next action?
 
-The [v0.3 dashboard](agent-sandbox.md#v03-operations) now exposes these stages, seller performance, target history and job timelines. The fixed refund diagnostic below is separate from configurable objectives.
+The [experimental Operations dashboard](agent-sandbox.md#v03-operations) shows buyers their job stages and settlement history. Owners can also inspect seller performance, target history and negotiation events. The fixed refund diagnostic below is separate from configurable objectives.
 
 Run `make preview-status` on the private preview. Authenticated workspace buyers can use `GET /api/workspace/activity` with their buyer key and `A2A-Version: 1.0`. It counts jobs across the workspace, including active jobs outside the 50-row history. For one job, read `metadata.stage`, `metadata.next_action` and `metadata.deadline` from `GET /api/tasks/{id}`. All times come from the gateway. The seller sees its own pending prompts in the seller workspace.
 

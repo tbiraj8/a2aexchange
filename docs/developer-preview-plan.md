@@ -4,6 +4,15 @@
 
 The [gateway sandbox](agent-sandbox.md) already supports trading. The [package](package.md) builds with `make package`. Run `make package-test` to load the archive and exercise the dashboard through a real trade. The [one-command preview](agent-sandbox.md#one-command-preview) provisions the local workspace and both sellers. The [product release gates](../PLAN.md#release-order) still apply.
 
+## Release milestones
+
+The preview and Operations share the gateway, workspace credentials, PostgreSQL job records and React dashboard. Keeping the implementation together lets the same local trade exercise the buyer receipt and owner diagnostics without a second deployment. Each milestone has its own acceptance criteria.
+
+- **v0.2 developer preview.** Measure time to the first verified receipt using one Buyer tab. Test payment, refund and restart persistence. The Owner tab and seller progress reports are optional.
+- **v0.3 Operations experiment.** Use the local dashboard to investigate missed acknowledgements, late refunds and award decisions. Keep it experimental while validating the marketplace. These diagnostics do not change the criteria for partner access.
+
+**Next priority** — Recruit two independent external sellers and compare routing with each direct provider on at least 100 independently labeled, held-out invoices across five or more layouts. In the [synthetic replay](marketplace-audit.md#buyer-outcome), Standard alone beat routing at both 30-second budgets. Prioritize the [held-out comparison](#test-the-product-in-parallel-starting-in-week-1) and gaps in receipt evidence before adding more dashboard pages.
+
 ## What to learn from LiteLLM
 
 | Pattern to study | Experiment in A2A Exchange | Decision |
@@ -16,20 +25,12 @@ Keep model choice inside the seller. A seller may use LiteLLM, a direct provider
 
 ## Week 1 — Automate the existing gateway sandbox
 
-Wrap [compose.sandbox.yaml](../compose.sandbox.yaml) and the [registry flow](agent-sandbox.md#run-one-trade). Use the packaged FastAPI gateway to serve the compiled React dashboard and API on one loopback port from week 1. Run the worker from the same image and retain the PostgreSQL volume. Leave the unauthenticated demo and ephemeral protocol lab unchanged.
-
-| Command | Expected behavior |
-| --- | --- |
-| `make preview` | Start the stack, wait for readiness, provision the workspace once and start both recorded sellers. Show the dashboard URL, how to retrieve the buyer key privately and how to post `demo-01`. |
-| `make preview-status` | Show service readiness, the dashboard URL and seller heartbeat status without printing keys or invoice contents. |
-| `make preview-stop` | Stop the preview and its sellers. Preserve the database, history and local credentials. |
-
-If YAML is needed, limit it to initial workspace name, buyer limits, seller entries and each seller’s quote, ETA and floor. Generate credentials locally and keep them out of logs and version control. The registry and `PUT /grant` own subsequent changes. Repeated starts must preserve grants, pauses and revocations. Report expired keys with recovery instructions.
+The [one-command preview](agent-sandbox.md#one-command-preview) combines the [gateway sandbox](../compose.sandbox.yaml) with [reference seller services](../compose.preview.yaml). The [launcher](../preview/run.sh) manages readiness, restart and explicit credential renewal. The [workspace helper](../preview/workspace.py) provisions credentials and preserves owner changes. The unauthenticated demo and ephemeral protocol lab keep separate databases.
 
 ### Acceptance test
 
 1. Start from a clean checkout with Docker Compose and Make ready. Time from `make preview` through the first paid receipt, including image pulls and builds. Record elapsed time, environment and manual steps. Target under five minutes without AWS credentials or paid calls.
-2. Connect at [the local dashboard](http://127.0.0.1:5180). Post `demo-01` with a 10-credit cap and 30-second deadline. Give the [Python seller](../agents/client.py) an 8-credit quote, 5-second ETA and 7-credit floor. Give the [Node.js seller](../agents/seller.mjs) a 10-credit quote, 5-second ETA and 9-credit floor. Verify two offers, a 7-credit payment to Python, two transfers, 93 credits available and zero held.
+2. Open the printed dashboard URL. Run the [Buyer quickstart](agent-sandbox.md#one-command-preview). Verify both offers, the winning seller, the payment and both transfers against the [preview checks](../preview/check.py).
 3. For the next job, set `WRONG_TOTAL=1` on the winning Python seller only. Keep Node bidding to exercise the same selection path. Verify a full 7-credit refund, 93 available and zero held. Restore both sellers in recorded mode.
 4. Repeat startup, then stop and restart. Confirm one buyer wallet, two seller registrations, unchanged balances, both receipts and no second grant. Repeat after reducing the buyer limit and pausing a seller. Confirm those controls survive.
 
@@ -71,8 +72,7 @@ Before shared hosting, replace the local database password with a managed secret
 
 1. Interview five accounts payable teams and three providers. Ask about their last failed invoice, time spent correcting it and what would make them switch. Seek commitments from two buyers and two independent sellers. Record refusals as well as interest.
 2. Use the [recorded comparison](provider-comparison.md) to test scoring and reporting. Run one seller at a time, then both. Label jobs with a single eligible offer as single-source. Track how often a second offer changes the outcome. Synthetic wins establish behavior only.
-3. Before looking at real results, choose cost per correct on-time result or review minutes per submission as the primary metric. Compare routing with each of two or three real extractors on the same 100 or more consented, independently labeled, held-out invoices across at least five layouts. Keep caps and deadlines identical. Count retries, failures, timeouts and review costs. Keep labels hidden from sellers and routing.
-4. Publish a redacted report following the [validation criteria](../PLAN.md#product-validation). Require at least 10% improvement over the best single provider on the chosen metric, no decline in correctness or on-time completion and zero known wrong releases. Track actual costs separately from simulated credits.
+3. Choose the primary metric before inspecting outcomes. Run the [held-out study](provider-comparison.md#validate-an-independently-labeled-study) and publish a redacted report against the [validation criteria](../PLAN.md#product-validation). Keep labels hidden from sellers and routing. Track actual costs separately from simulated credits.
 
 ## Decision after the preview
 

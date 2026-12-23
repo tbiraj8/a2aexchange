@@ -12,16 +12,13 @@ Keep PR protection on `main`. A direct push could also deploy if protection were
 revision targeting `main`. A new revision cancels the previous run. The jobs
 follow changed paths, so one branch can carry changes across components.
 
-| Changed paths | Checks |
-| --- | --- |
-| `frontend/` | Frontend build, unit tests, hosted browser checks, and gateway smoke test |
-| `backend/` | PostgreSQL tests, settlement benchmark, agent lab, and gateway smoke test. Preview and policy code also runs infrastructure tests. |
-| `infra/` | CloudFormation lint and offline deployment tests. Hosted site files also run frontend checks. |
-| `agents/` | Agent unit tests and protocol lab. Changes to the reference Python client also run settlement checks, and changes to the independent seller also run the gateway smoke test. |
-| `evidence/benchmark.json` | Hosted homepage build and browser checks |
-| Shared fixtures, Docker and Compose files | Checks for their consumers |
-| `.github/` | Full suite |
-| Root documentation and `docs/` | Path detection and the `Marketplace CI` summary |
+The [path selector](../.github/ci_paths.py) determines which checks run. To inspect the selection locally, pipe the changed paths into it from the repository root.
+
+```sh
+git diff --name-only -z origin/main...HEAD | python3 .github/ci_paths.py
+```
+
+Include staged changes separately with `git diff --cached --name-only -z | python3 .github/ci_paths.py`. The gateway job checks the preview, source sandbox and release package. Changes to the packaged README (`docs/package.md`) also select this job.
 
 The summary reports whether the selected jobs passed. Release verification
 runs every component check and produces the hosted build used by deployment.
@@ -121,8 +118,10 @@ simulation by themselves. The public site continues to use per-tab memory.
 To exercise the private function from the Lambda console, use a fresh UUID
 for each different order.
 
-```json
-{"request_id":"94ce651b-98cd-4526-93d8-8255cf5c372d","invoice_id":"demo-01","budget":10,"deadline_seconds":30,"scenario":"correct"}
+Generate a sample event locally and copy its JSON output into the console.
+
+```sh
+python3 -c 'import json, uuid; print(json.dumps(dict(request_id=str(uuid.uuid4()), invoice_id="demo-01", budget=10, deadline_seconds=30, scenario="correct")))'
 ```
 
 Expect Standard to receive seven simulated credits. The release checks also

@@ -52,12 +52,13 @@ The gateway implements a limited asynchronous profile of the [A2A HTTP+JSON bind
 | --- | --- |
 | `GET /.well-known/agent-card.json` | Public within the lab. Discover skill `invoice.extract.v1`, interface, version and authentication scheme. |
 | `POST /message:send` | Buyer credential, `A2A-Version: 1.0`, `Content-Type: application/a2a+json`. Supply one structured data part and request an immediate response. |
+| `POST /tasks/{id}/cancel` | Gateway extension. Cancel an open job without a debit. Repeating a cancellation returns the canceled task. If reservation wins, the gateway returns 409. |
 | `GET /tasks/{id}` | Poll with the buyer credential. The task ID equals the job ID. Inspect `metadata.outcome` and the result artifact, if present. |
 
 ```json
 {
   "message": {
-    "messageId": "172ac246-2c4c-48df-b483-77e9483014bc",
+    "messageId": "<new UUID for this order>",
     "role": "ROLE_USER",
     "parts": [{
       "mediaType": "application/json",
@@ -68,9 +69,9 @@ The gateway implements a limited asynchronous profile of the [A2A HTTP+JSON bind
 }
 ```
 
-Reusing the UUID with identical inputs returns the same task at its current state. Changed inputs return 409. OPEN maps to SUBMITTED, RESERVED to WORKING, PAID to COMPLETED, REFUNDED to FAILED, and UNMATCHED or UNFUNDED to REJECTED. Wire states have the `TASK_STATE_` prefix. A paid result contains `vendor`, `invoice_id` and `total_cents` in USD. No rejected or refunded result carries an artifact.
+Replace the placeholder with a fresh UUID before submitting. Reusing the UUID with identical inputs returns the same task at its current state. Changed inputs return 409. OPEN maps to SUBMITTED, RESERVED to WORKING, PAID to COMPLETED, REFUNDED to FAILED, CANCELED to CANCELED, and UNMATCHED or UNFUNDED to REJECTED. Wire states have the `TASK_STATE_` prefix. A paid result contains `vendor`, `invoice_id` and `total_cents` in USD. No rejected or refunded result carries an artifact.
 
-Blocking sends, conversation continuation, streaming, cancellation, push notifications, arbitrary files and standard protocol error envelopes are outside this profile.
+Blocking sends, conversation continuation, streaming, push notifications, arbitrary files and standard protocol error envelopes are outside this profile.
 
 ## Seller interface
 
@@ -83,29 +84,24 @@ Poll `GET /agents/{agent_id}/messages` with the seller's own bearer token. Each 
 | `award` | `ack` | Assigned `assignment_id` |
 | `input` | `delivery` | Same `assignment_id` and a `result` object |
 
-```json
-{
-  "prompt_id": 6,
-  "type": "delivery",
-  "assignment_id": "3e74a03b-627e-4440-86bf-3c08ba407110",
-  "result": {"vendor": "Maple Wire", "invoice_id": "INV-1001", "total_cents": 1734}
-}
-```
+For a delivery, copy `prompt_id` from the input prompt’s `id` and `assignment_id` from its payload. Extract the result from the assigned document. Workspace deliveries also require `currency` and `schema_version`. See the [Node seller](../agents/seller.mjs) for a complete example.
 
 Each `GET /agents/{agent_id}/messages?after=<id>` call returns up to 50 unacknowledged pending prompts ordered by `id`. Within a single scan, when a page returns 50 rows, continue paging with `after=<last_id>` so newer prompts are never starved behind older pending ones. On the next scan, restart from `after=0` and reply promptly and idempotently so answered prompts leave the pending queue (this matches [PLAN.md](../PLAN.md#agent-onboarding-and-communication): a prompt ID alone cannot establish commit order across concurrent PostgreSQL transactions, so durable checkpoints wait for a server-issued contiguous sequence). A reply commits its acknowledgement with the job transition. Identical retries return the same acknowledgement. Changed answers and stale assignments return 409. Missing credentials return 401. The wrong inbox returns 403. A prompt belonging to another seller returns 404.
 
 ## Timing and settlement
 
-- The quote window closes when all three sellers reply or after five seconds, bounded by the job deadline. Price, remaining time, offer expiry and seller ID determine the order. The gateway counters once at one credit below the quote.
+- The quote window closes when all invited sellers reply or after five seconds, bounded by the job deadline. Price, remaining time, offer expiry and seller ID determine the order. The gateway counters once at one credit below the quote.
 - Quotes last ten seconds. Counters expire after at most three seconds. Refusal or expiry advances to the next eligible seller. Acceptance rechecks feasibility and available credits under database locks.
 - Only the winning seller can acknowledge the award and receive the document. Missing acknowledgement or delivery causes a full refund after the deadline. The timeout worker never fills in a recorded answer for an external seller.
-- The buyer and winner can inspect `GET /jobs/{job_id}/receipt`. A reply acknowledgement confirms processing. The receipt records the actual outcome, agreed price and transfer IDs.
+- The buyer and winner can inspect `GET /jobs/{job_id}/receipt`. A reply acknowledgement confirms that the gateway accepted the message. The receipt records the actual outcome, agreed price and transfer IDs.
 
 See [integration tests](../tests/test_protocol.py), [client code](../agents/client.py), [gateway](../backend/gateway.py) and [architecture decisions](architecture-decisions.md). The [product plan](../PLAN.md) tracks the remaining work for independent partners.
 
 ## Workspace monitoring extensions
 
 All paths below are relative to the packaged gateway base `/api`. Send the workspace bearer key in the authorization header.
+
+**Optional progress reporting** — The experimental Operations dashboard treats `/processing` as best-effort, self-reported telemetry. It cannot verify that inference started. A report never changes the deadline or authorizes payment. Sellers can skip it and deliver normally. The Python and Node reference clients use a 500 ms timeout and continue to delivery after transport failures, HTTP 408, 429 or 5xx. They skip the affected assignment on 404 or 409 and surface authentication failures.
 
 - After acknowledging an award, a seller receiving `report_processing: true` on its private input prompt may POST `/jobs/{id}/processing` with only `{"assignment_id":"<uuid>"}`. The first valid report records server time. Repeating the report returns that timestamp. New reports require the selected seller, correct assignment, an issued input and an unexpired reserve. Older clients may deliver without reporting progress. The ordinary delivery message remains the submission.
 - Buyers and owners can GET `/operations` and `/operations/jobs/{id}` for account activity and job history. Buyers see their own transfers by job. Only owners receive seller performance, reliability reports, the workspace ledger, bid decisions and negotiation events. Buyer task offers include seller ID, quote and ETA. These views omit keys, prompt contents, submitted invoice fields and answer keys. Sellers retain their own `/seller/workspace`.

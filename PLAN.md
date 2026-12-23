@@ -6,9 +6,7 @@
 
 ## Where we are
 
-The [v0.2 developer preview plan](docs/developer-preview-plan.md) covers packaging the existing workspace gateway for local and private use. Measure time to the first verified receipt separately from the [provider comparison](#product-validation). The preview does not change partner access or release criteria.
-
-[Agent communication status and remaining work](docs/agent-communication-status.md) tracks the implemented protocol separately from the roadmap. [Architecture decisions](docs/architecture-decisions.md) record the design choices for pluggable verification (`#8`), pricing/negotiation rules (`#9`), canonical matching (`#10`), runtime consolidation (`#11`), and external onboarding (`#12`). The isolated lab runs a buyer and three seller clients through a gateway. Its jobs and receipts are separate from the browser demo.
+The [release milestones](docs/developer-preview-plan.md#release-milestones) distinguish the local developer preview from experimental Operations. [Agent communication status](docs/agent-communication-status.md) tracks the workspace and isolated lab. [Architecture decisions](docs/architecture-decisions.md) cover verification, pricing, canonical matching, runtime ownership and onboarding. The [marketplace audit](docs/marketplace-audit.md) motivates the [held-out evaluation](#product-validation).
 
 The [browser demo](README.md) runs one shared buyer, three Python seller policies, ten synthetic invoices and a simulated credit ledger. It has no login, tenant isolation, external agent registration or payment provider. The worker reads recorded responses. The API returns global snapshots, and bid explanations expose seller floors. **Keep this mode local.** An authenticated pilot must use separate data and permissions.
 
@@ -39,7 +37,7 @@ The following are design recommendations drawn from published workflows. None of
 | Milestone | Who can use it | Exit gate |
 | --- | --- | --- |
 | R0 · Local demo, implemented | One local viewer | Preserve the [reference behavior](#local-release-reference) and regression tests. |
-| R0 follow-up · Weeks 1–2 | Local maintainers | Verify the [review fixes](#pr-1-follow-up) and reproduce the settlement benchmark. |
+| R0 follow-up · Weeks 1–2 | Local maintainers | Verify the [local hardening checks](#local-hardening-checks) and reproduce the settlement benchmark. |
 | Offline evaluation · Weeks 1–4, in parallel | Internal evaluators with approved data | Pass the [provider comparison](#product-validation) and secure two interested buyers and two independent sellers before building R1. |
 | R1a · Weeks 5–8 at the earliest | Manually invited partners, synthetic jobs only | Pass the closed-trial controls below before access. Require both buyers to return for a second batch before expanding. |
 | R1b · After two buyers return | Invited teams managing their own agents | Pass all R1-01 through R1-20 and the partner integration checks below. |
@@ -48,9 +46,9 @@ The following are design recommendations drawn from published workflows. None of
 
 These are proposed work windows from kickoff. If permissions, data or partners arrive late, move the dependent milestones. The [original estimate](#historical-r0-estimate) covers the local demo only.
 
-### PR #1 follow-up
+### Local hardening checks
 
-[PR #1](https://github.com/tbiraj8/a2aexchange/pull/1) merged. [PR #14](https://github.com/tbiraj8/a2aexchange/pull/14) fixed omitted versus explicit default scenarios on preview retries. Check [PR #15](https://github.com/tbiraj8/a2aexchange/pull/15) against these criteria before counting its proposed changes as complete.
+Use the following as regression and recovery criteria when changing the gateway or clients.
 
 - **Week 1, API and clients (#3–6, #13).** Reject invalid event cursors before streaming, reuse the connection and release it on disconnect. Bound reads and delivery size, depth and key count. Require the documented buyer version header. Test browser dollar parsing at 0–2 decimal places, changed-input retries, missing history links and small-text contrast. Run containers as non-root. Pin images and dependencies before external use.
 - **Week 2, recovery.** Inject database reconnects, seller 5xx responses and a repeatedly failing job. Verify unrelated overdue holds still refund, alert on the stuck job and reconcile after recovery. Page past 50 pending prompts even when earlier ones are skipped. Test out-of-order commits and restart.

@@ -1,6 +1,6 @@
 # Offline invoice comparison
 
-Run `make compare > /tmp/comparison.json` from the repository root. Docker builds the existing backend image and runs all ten synthetic text fixtures with networking disabled. No database, paid calls or credentials are needed. Both provider slots use the same recorded answers and scripted timing in this smoke test. Their names identify adapters only. This run provides no evidence of real provider accuracy.
+Run `make compare` from the repository root. Docker builds the existing backend image and runs all ten synthetic text fixtures with networking disabled. No database, paid calls or credentials are needed. Both provider slots use the same recorded answers and scripted timing in this smoke test. Their names identify adapters only. This run provides no evidence of real provider accuracy.
 
 ## Opt in to a live comparison
 
@@ -17,7 +17,7 @@ docker run --rm \
   -e OPENAI_API_KEY -e OPENAI_MODEL -e OPENAI_NANODOLLARS_PER_TOKEN \
   -e GEMINI_API_KEY -e GEMINI_MODEL -e GEMINI_NANODOLLARS_PER_TOKEN \
   a2aexchange-offline python -m backend.compare_providers \
-  --live --limit 1 --budget 11 --deadline 30 > /tmp/live-comparison.json
+  --live --limit 1 --budget 11 --deadline 30
 ```
 
 The same module can run under Python 3.13 with the backend requirements installed. Omit `--live` to replay recorded responses. The program writes JSON to stdout, exits 1 if routing produced zero correct on-time results, and exits 2 for invalid settings. Inspect each direct outcome even if routing succeeded.
@@ -49,6 +49,6 @@ The study has `approved_held_out` (boolean), `primary` ("cost" or "review", chos
 
 Supply labels separately as a JSON object keyed by those same document IDs. Each label contains vendor, invoice_id and integer total_cents. Never give labels to sellers or use future results to tune offers.
 
-The evaluator ranks eligible quotes per invoice, then compares with each fixed provider. Direct rows follow sorted provider IDs. The zero-based baseline index identifies the lowest primary metric with at least one success. Counts include wrong releases, false refunds, late or missing deliveries and abstentions. No source content or provider names appear in the aggregate report. Exit 0 requires a declared approved held-out set of at least 100 cases and five layouts, at least 10% improvement, preserved successful and timely counts, and zero wrong routed releases. Exit 1 indicates an unmet gate and 2 invalid input. The operator must establish consent, actual independence, correct costs and data provenance separately.
+The evaluator ranks eligible quotes per invoice, then compares with each fixed provider. Direct rows follow sorted provider IDs. The zero-based baseline index identifies the lowest primary metric with at least one success. Counts include wrong releases, false refunds, late or missing deliveries and abstentions. No source content or provider names appear in the aggregate report. Exit 0 requires the [held-out release criteria](../PLAN.md#product-validation) enforced by the [evaluator](../backend/validate_providers.py). Exit 1 indicates an unmet gate and 2 invalid input. The operator must establish consent, actual independence, correct costs and data provenance separately.
 
 The held-out report's `competition` section separates unmatched, single-source and multiple-offer jobs. Mean quote spread is the highest eligible quote minus the lowest, averaged only over multiple-offer jobs. The `better_direct_indices` list points to fixed providers with a strictly lower primary metric, at least as many correct on-time and timely deliveries, and no more wrong releases than routing. This additional comparison leaves the original gate unchanged. Each strategy reports `timed`, `p50_ms` and `p95_ms` using nearest ranks over supplied non-null latencies, including timed failures. Latencies are uncapped. Missing timings never count as zero.

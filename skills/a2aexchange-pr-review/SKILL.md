@@ -22,6 +22,15 @@ concerns while avoiding duplicates.
 - If `gh` fails with a TLS/certificate or authentication error, stop and report
   the exact error clearly. Never bypass TLS verification or pass insecure flags.
 
+## Repository context
+
+Run commands from the project checkout. Resolve the repository once and verify it matches the requested upstream before using the examples.
+
+```bash
+REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+printf '%s\n' "$REPO"
+```
+
 ## Steps
 
 ### 1. Select PRs to review
@@ -31,7 +40,7 @@ concerns while avoiding duplicates.
 
   ```bash
   gh pr list \
-    -R tbiraj8/a2aexchange --state open --limit 20 \
+    -R "$REPO" --state open --limit 20 \
     --json number,title,author,isDraft,headRefOid,url,updatedAt
   ```
 
@@ -40,11 +49,11 @@ concerns while avoiding duplicates.
 
 ### 2. Check whether the latest commit was already reviewed
 
-For each target PR `<number>`:
+Set `PR_NUMBER` to the numeric ID of the PR being reviewed.
 
 ```bash
-gh pr view <number> \
-  -R tbiraj8/a2aexchange \
+gh pr view "$PR_NUMBER" \
+  -R "$REPO" \
   --json title,body,author,baseRefName,headRefName,headRefOid,files,reviews,comments,statusCheckRollup,url
 ```
 
@@ -60,9 +69,9 @@ explicitly asks for a fresh re-review.
 ### 3. Inspect changes and CI checks
 
 ```bash
-gh pr diff <number> -R tbiraj8/a2aexchange --name-only
-gh pr diff <number> -R tbiraj8/a2aexchange
-gh pr checks <number> -R tbiraj8/a2aexchange
+gh pr diff "$PR_NUMBER" -R "$REPO" --name-only
+gh pr diff "$PR_NUMBER" -R "$REPO"
+gh pr checks "$PR_NUMBER" -R "$REPO"
 ```
 
 For large PRs, inspect diffs file-by-file or read targeted slices via `gh api`
@@ -88,15 +97,15 @@ End the review body with this exact marker on its own line:
 Post it as a comment-only review:
 
 ```bash
-gh pr review <number> \
-  -R tbiraj8/a2aexchange --comment --body "<review>"
+gh pr review "$PR_NUMBER" \
+  -R "$REPO" --comment --body "<review>"
 ```
 
 If GraphQL returns `HTTP 403`, fall back to the REST API:
 
 ```bash
 gh api \
-  -X POST repos/tbiraj8/a2aexchange/issues/<number>/comments \
+  -X POST "repos/$REPO/issues/$PR_NUMBER/comments" \
   -f body="<review>"
 ```
 
@@ -110,7 +119,7 @@ correctness/logic errors, broken error handling, or missing critical tests. Do
 
    ```bash
    gh issue list \
-     -R tbiraj8/a2aexchange --state open --limit 50 \
+     -R "$REPO" --state open --limit 50 \
      --json number,title,body,url
    ```
 
@@ -126,8 +135,8 @@ correctness/logic errors, broken error handling, or missing critical tests. Do
 
    ```bash
    gh issue create \
-     -R tbiraj8/a2aexchange \
-     --title "[PR #<number>] <concise concern title>" \
+     -R "$REPO" \
+     --title "[PR #$PR_NUMBER] <concise concern title>" \
      --body "<details + PR URL + marker>"
    ```
 
@@ -135,8 +144,8 @@ correctness/logic errors, broken error handling, or missing critical tests. Do
 
    ```bash
    gh api \
-     -X POST repos/tbiraj8/a2aexchange/issues \
-     -f title="[PR #<number>] <concise concern title>" \
+     -X POST "repos/$REPO/issues" \
+     -f title="[PR #$PR_NUMBER] <concise concern title>" \
      -f body="<details + PR URL + marker>"
    ```
 

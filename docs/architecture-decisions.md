@@ -1,6 +1,6 @@
 # Architecture decisions (`#8`–`#12`)
 
-This document records the concrete decisions and specifications addressing open design issues `#8`, `#9`, `#10`, `#11`, and `#12`. Each section notes what is **implemented in this branch** versus what is **deferred to R1** so the local demo and protocol lab remain isolated and backward-compatible.
+These decisions separate the running [workspace gateway](agent-sandbox.md), offline experiments and proposed partner features. See the [release plan](../PLAN.md#release-order) for rollout criteria.
 
 ---
 
@@ -10,7 +10,7 @@ This document records the concrete decisions and specifications addressing open 
 
 ### Contract
 
-Every job records (in R1 schema) `verifier_mode` and `verifier_version` (current version: `v1`). Supported modes:
+The proposed partner schema records `verifier_mode` and `verifier_version` per job. For the running gateway, read the supported modes and versions from `GET /.well-known/marketplace.json` and the selected version from the receipt.
 
 | Mode | Use case | Inputs | Pass rule |
 | --- | --- | --- | --- |
