@@ -33,8 +33,9 @@ class ProgressTests(unittest.TestCase):
             assignment(1, "busy"),
             dict(id=2, job_id="next", kind="quote.request", payload={}),
             assignment(3, "closed"),
-            assignment(4, "slow"),
-            assignment(5, "denied"),
+            assignment(4, "missing"),
+            assignment(5, "slow"),
+            assignment(6, "denied"),
         ]
 
         class Gateway(BaseHTTPRequestHandler):
@@ -63,7 +64,7 @@ class ProgressTests(unittest.TestCase):
                     if job == "slow":
                         finished.wait(6)  # Never respond before the progress timeout.
                         return
-                    self.respond({"busy": 503, "closed": 409, "denied": 403}[job], {})
+                    self.respond({"busy": 503, "closed": 409, "missing": 404, "denied": 403}[job], {})
                 else:
                     if self.path.endswith("/messages"):
                         replies.append((body["prompt_id"], body["type"]))
@@ -84,5 +85,5 @@ class ProgressTests(unittest.TestCase):
                 finally:
                     finished.set()
                     seller.terminate()
-        self.assertEqual(reports, ["busy", "closed", "slow", "denied"])
-        self.assertEqual(replies, [(1, "delivery"), (2, "offer"), (4, "delivery")])
+        self.assertEqual(reports, ["busy", "closed", "missing", "slow", "denied"])
+        self.assertEqual(replies, [(1, "delivery"), (2, "offer"), (5, "delivery")])

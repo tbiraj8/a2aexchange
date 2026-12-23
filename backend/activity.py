@@ -5,15 +5,15 @@
 STAGE_SQL = """
 CASE
     WHEN j.state NOT IN ('OPEN', 'RESERVED') THEN 'closed'
-    WHEN j.state='RESERVED' AND j.deadline_at <= statement_timestamp() THEN 'refund_due'
-    WHEN j.next_action <= statement_timestamp() THEN 'worker_due'
+    WHEN j.state='RESERVED' AND j.deadline_at <= now() THEN 'refund_due'
+    WHEN j.next_action <= now() THEN 'worker_due'
     WHEN j.processing_at IS NOT NULL THEN 'processing'
-    ELSE (SELECT CASE p.kind
+    ELSE COALESCE((SELECT CASE p.kind
         WHEN 'quote.request' THEN 'quotes'
         WHEN 'counter' THEN 'counter'
         WHEN 'award' THEN 'acknowledgement'
         WHEN 'input' THEN 'delivery'
-        END FROM prompts p WHERE p.job_id=j.id AND p.reply IS NULL ORDER BY p.id DESC LIMIT 1)
+        END FROM prompts p WHERE p.job_id=j.id AND p.reply IS NULL ORDER BY p.id DESC LIMIT 1), 'unknown')
 END
 """
 
@@ -23,12 +23,12 @@ def activity(db, buyer):
     return db.execute(
         f"""WITH work AS (
           SELECT {STAGE_SQL} AS stage, j.reserved, j.state, j.reason,
-                 j.deadline_at BETWEEN statement_timestamp()-interval '24 hours'
-                                   AND statement_timestamp()-interval '2 seconds' AS measured,
+                 j.deadline_at BETWEEN now()-interval '24 hours'
+                                   AND now()-interval '2 seconds' AS measured,
                  t.at - j.created_at AS duration, t.at - j.deadline_at AS refund_lag
           FROM jobs j LEFT JOIN transfers t ON t.job_id=j.id AND t.phase='SETTLE'
           WHERE j.buyer_account=%s AND j.transport='inbox'
-            AND (j.state IN ('OPEN','RESERVED') OR t.at >= statement_timestamp()-interval '24 hours')
+            AND (j.state IN ('OPEN','RESERVED') OR t.at >= now()-interval '24 hours')
         )
         SELECT count(*) FILTER (WHERE stage='quotes') AS quotes,
                count(*) FILTER (WHERE stage='counter') AS counter,

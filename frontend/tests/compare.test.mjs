@@ -73,3 +73,44 @@ test("a cheaper direct provider must also preserve quality and timeliness", () =
   assert.deepEqual(compare(replay, 10, 60).betterDirect, []);
   assert.deepEqual(compare(replay, 5, 30).betterDirect, []);
 });
+
+test("betterDirect excludes cheaper providers with more mismatches", () => {
+  const data = {
+    version: "test",
+    invoices: ["i1", "i2", "i3"],
+    providers: [
+      {
+        id: "S01",
+        name: "Budget",
+        quote: 6,
+        costCents: 10,
+        cases: {
+          i1: { eta: 1, elapsed: 1, failures: [] },
+          i2: { eta: 99, elapsed: 99, failures: [] },
+          i3: { eta: 1, elapsed: 30, failures: [] },
+        },
+      },
+      {
+        id: "S02",
+        name: "Standard",
+        quote: 8,
+        costCents: 1,
+        cases: {
+          i1: { eta: 1, elapsed: 1, failures: ["total_cents"] },
+          i2: { eta: 1, elapsed: 1, failures: [] },
+          i3: { eta: 1, elapsed: 1, failures: [] },
+        },
+      },
+    ],
+  };
+  const result = compare(data, 10, 30);
+  const routed = result.rows.find((r) => r.name === "A2A Exchange");
+  const std = result.rows.find((r) => r.name === "Standard");
+  assert.equal(std.correct, 2);
+  assert.equal(routed.correct, 2);
+  assert.equal(std.onTime, 3);
+  assert.equal(routed.onTime, 2);
+  assert.ok(std.mismatches > routed.mismatches);
+  assert.ok(std.costCents * routed.correct < routed.costCents * std.correct);
+  assert.deepEqual(result.betterDirect, []);
+});

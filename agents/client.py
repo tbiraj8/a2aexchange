@@ -151,7 +151,7 @@ def report_processing(client, prompt):
             json={"assignment_id": prompt["payload"]["assignment_id"]},
             timeout=0.5,
         ) as response:
-            if response.status_code == 409:
+            if response.status_code in (404, 409):
                 return False
             if response.status_code not in (408, 429) and response.status_code < 500:
                 response.raise_for_status()

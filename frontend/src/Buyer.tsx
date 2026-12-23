@@ -92,6 +92,14 @@ export default function Buyer({
         [400, 403, 404, 409, 422].includes(response.status)
       ) {
         const result = await response.json().catch(() => null);
+        if (
+          response.status === 403 &&
+          result?.detail === "Active workspace permission required"
+        ) {
+          setData(undefined);
+          setDetail(undefined);
+          throw Error("Buyer access denied. Reconnect with an active key.");
+        }
         throw new OrderRejected(
           typeof result?.detail === "string"
             ? result.detail

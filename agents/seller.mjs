@@ -36,7 +36,7 @@ async function reportProcessing(path, assignment_id) {
     throw error;
   }
   r.body?.cancel().catch(() => {});
-  if (r.status === 409) return false;
+  if (r.status === 404 || r.status === 409) return false;
   if (r.ok || r.status === 408 || r.status === 429 || r.status >= 500) return true;
   throw Error("HTTP " + r.status);
 }

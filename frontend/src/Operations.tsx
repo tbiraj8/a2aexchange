@@ -124,6 +124,8 @@ const percent = (n: number, total: number) =>
 const short = (id: string) => id.split(":").pop();
 const label = (id: string) => id.slice(0, 8);
 
+class AuthError extends Error {}
+
 async function request(
   token: string,
   path: string,
@@ -141,13 +143,15 @@ async function request(
   });
   if (!response.ok) {
     const detail = (await response.json().catch(() => null))?.detail;
-    throw Error(
+    const message =
       response.status === 401
         ? "Key expired or revoked. Disconnect and reconnect."
         : typeof detail === "string"
           ? detail
-          : "Request failed (" + response.status + ")",
-    );
+          : "Request failed (" + response.status + ")";
+    if (response.status === 401 || response.status === 403)
+      throw new AuthError(message);
+    throw Error(message);
   }
   return response.json();
 }
@@ -172,11 +176,13 @@ function awardReason(detail: Detail) {
           : "This was the lowest eligible quote within the buyer’s budget and remaining time.";
   return (
     reason +
-    " The exchange countered " +
-    winner.quote +
-    " cr with " +
-    winner.counter +
-    " cr."
+    (winner.counter != null
+      ? " The exchange countered " +
+        winner.quote +
+        " cr with " +
+        winner.counter +
+        " cr."
+      : "")
   );
 }
 
@@ -240,17 +246,44 @@ function Targets({
   busy: boolean;
 }) {
   const grant = data.grant;
+  const [limits, setLimits] = useState({
+    per_job: String(grant.per_job),
+    daily: String(grant.daily),
+  });
+  const [limitsDirty, setLimitsDirty] = useState(false);
+  const [objectives, setObjectives] = useState({
+    ack_ms: String(grant.ack_ms),
+    refund_ms: String(grant.refund_ms),
+    target_pct: String(grant.target_pct),
+  });
+  const [objectivesDirty, setObjectivesDirty] = useState(false);
+  useEffect(() => {
+    if (!limitsDirty)
+      setLimits({
+        per_job: String(grant.per_job),
+        daily: String(grant.daily),
+      });
+  }, [grant.per_job, grant.daily, limitsDirty]);
+  useEffect(() => {
+    if (!objectivesDirty)
+      setObjectives({
+        ack_ms: String(grant.ack_ms),
+        refund_ms: String(grant.refund_ms),
+        target_pct: String(grant.target_pct),
+      });
+  }, [grant.ack_ms, grant.refund_ms, grant.target_pct, objectivesDirty]);
   function submit(e: FormEvent<HTMLFormElement>, path: string) {
     e.preventDefault();
     const values: Record<string, number> = {};
     new FormData(e.currentTarget).forEach((v, k) => (values[k] = Number(v)));
+    if (path === "operations/limits") setLimitsDirty(false);
+    if (path === "operations/objectives") setObjectivesDirty(false);
     save(path, values);
   }
   return (
     <div className="ops-split">
       <form
         className="card"
-        key={grant.per_job + "-" + grant.daily}
         onSubmit={(e) => submit(e, "operations/limits")}
       >
         <h2>Buyer spending limits</h2>
@@ -267,7 +300,11 @@ function Targets({
             required
             min={1}
             max={2147483647}
-            defaultValue={grant.per_job}
+            value={limits.per_job}
+            onChange={(e) => {
+              setLimitsDirty(true);
+              setLimits((s) => ({ ...s, per_job: e.target.value }));
+            }}
           />
         </label>
         <label>
@@ -279,7 +316,11 @@ function Targets({
             required
             min={1}
             max={2147483647}
-            defaultValue={grant.daily}
+            value={limits.daily}
+            onChange={(e) => {
+              setLimitsDirty(true);
+              setLimits((s) => ({ ...s, daily: e.target.value }));
+            }}
           />
         </label>
         <button className="post" disabled={busy}>
@@ -288,7 +329,6 @@ function Targets({
       </form>
       <form
         className="card"
-        key={grant.ack_ms + "-" + grant.refund_ms + "-" + grant.target_pct}
         onSubmit={(e) => submit(e, "operations/objectives")}
       >
         <h2>Service objectives</h2>
@@ -305,7 +345,11 @@ function Targets({
             min={1}
             max={300000}
             required
-            defaultValue={grant.ack_ms}
+            value={objectives.ack_ms}
+            onChange={(e) => {
+              setObjectivesDirty(true);
+              setObjectives((s) => ({ ...s, ack_ms: e.target.value }));
+            }}
           />
         </label>
         <label>
@@ -317,7 +361,11 @@ function Targets({
             min={1}
             max={300000}
             required
-            defaultValue={grant.refund_ms}
+            value={objectives.refund_ms}
+            onChange={(e) => {
+              setObjectivesDirty(true);
+              setObjectives((s) => ({ ...s, refund_ms: e.target.value }));
+            }}
           />
         </label>
         <label>
@@ -329,7 +377,11 @@ function Targets({
             min={1}
             max={100}
             required
-            defaultValue={grant.target_pct}
+            value={objectives.target_pct}
+            onChange={(e) => {
+              setObjectivesDirty(true);
+              setObjectives((s) => ({ ...s, target_pct: e.target.value }));
+            }}
           />
         </label>
         <button className="post" disabled={busy}>
@@ -364,10 +416,11 @@ export default function Operations({
     let active = true,
       timer: number;
     async function poll() {
+      let stop = false;
       try {
         const summary: Summary = await request(token, "operations");
         if (summary.role !== (owner ? "owner" : "buyer"))
-          throw Error(
+          throw new AuthError(
             "Wrong workspace role. Disconnect and select the role for this key.",
           );
         const job =
@@ -380,13 +433,14 @@ export default function Operations({
           setError("");
         }
       } catch (e) {
+        if (e instanceof AuthError) stop = true;
         if (active) {
           setError((e as Error).message);
           setData(undefined);
           setDetail(undefined);
         }
       }
-      if (active) timer = window.setTimeout(poll, 2000);
+      if (active && !stop) timer = window.setTimeout(poll, 2000);
     }
     if (page !== "Marketplace" && page !== "Benchmarks") poll();
     return () => {
@@ -434,8 +488,8 @@ export default function Operations({
           ? j.stage !== "closed"
           : filter === "History"
             ? j.stage === "closed"
-            : j.stage.endsWith("_due"))) &&
-      [j.id, j.state, j.seller, names[j.stage]]
+            : !!j.stage?.endsWith("_due"))) &&
+      [j.id, j.state, j.seller, names[j.stage ?? ""]]
         .join(" ")
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -452,8 +506,8 @@ export default function Operations({
             <strong>{label(j.id)}</strong>
             <small>{j.seller ? short(j.seller) : "No award"}</small>
           </span>
-          <span className={j.stage.endsWith("_due") ? "urgent" : ""}>
-            {names[j.stage] || j.state}
+          <span className={j.stage?.endsWith("_due") ? "urgent" : ""}>
+            {names[j.stage ?? ""] || j.state}
           </span>
           <small>
             {j.next_action ? (

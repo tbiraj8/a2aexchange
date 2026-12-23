@@ -101,6 +101,7 @@ function summarize(name: string, attempts: Attempt[]) {
   const total = (key: "paid" | "refunded" | "costCents") =>
     attempts.reduce((sum, a) => sum + a[key], 0);
   const correct = attempts.filter((a) => a.outcome === "Correct").length;
+  const mismatches = attempts.filter((a) => a.outcome === "Mismatch").length;
   const timeouts = attempts.filter(
     (a) => a.outcome === "Late" || a.outcome === "No response",
   ).length;
@@ -110,6 +111,7 @@ function summarize(name: string, attempts: Attempt[]) {
     matched: times.length,
     competitive: attempts.filter((a) => a.eligibleOffers >= 2).length,
     correct,
+    mismatches,
     timeouts,
     onTime: times.length - timeouts,
     p50: percentile(0.5),
@@ -154,6 +156,7 @@ export function compare(replay: Replay, budget: number, deadline: number) {
         (r) =>
           r.correct >= routed.correct &&
           r.onTime >= routed.onTime &&
+          r.mismatches <= routed.mismatches &&
           r.correct > 0 &&
           routed.correct > 0 &&
           r.costCents * routed.correct < routed.costCents * r.correct,
