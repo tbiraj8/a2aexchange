@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { once } from "node:events";
 const timeout = setTimeout(() => {
   throw new Error("Gateway smoke test timed out");
-}, 45000);
+}, 75000);
 const url = `http://127.0.0.1:${process.env.EXCHANGE_PORT || 5180}`;
 const card = await fetch(url + "/api/.well-known/agent-card.json");
 assert.equal(card.status, 200);
@@ -50,6 +50,17 @@ async function register(role, agent) {
   assert.equal(response.status, 201);
   return response.json();
 }
+async function grant(per_job, daily) {
+  const response = await fetch(url + "/api/grant", {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer " + owner,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ per_job, daily, sellers: null }),
+  });
+  assert.equal(response.status, 200);
+}
 const buyer = await register("buyer", "buyer");
 const seller = await register("seller", "North");
 const sellerScript = process.env.EXCHANGE_COMPOSE
@@ -78,10 +89,62 @@ try {
   await page.getByLabel("Buyer key").fill(buyer.token);
   await page.getByRole("button", { name: "Connect" }).click();
   await page.getByText("North", { exact: true }).waitFor();
+  // Owner changes the grant between rendering the form and submitting it.
+  await page.route(
+    "**/api/message:send",
+    async (route) => {
+      await grant(8, 100);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Post job" }).click();
+  await page.getByText("Budget exceeds per-job spending cap").waitFor();
+  assert.equal(await page.getByLabel("Budget (cr)").isEnabled(), true);
+  await page.getByLabel("Budget (cr)").fill("8");
+  // Lose a successful response after the server has committed the job.
+  let submitted;
+  await page.route(
+    "**/api/message:send",
+    async (route) => {
+      submitted = route.request().postDataJSON();
+      const result = await route.fetch();
+      assert.equal(result.status(), 200);
+      await route.abort();
+    },
+    { times: 1 },
+  );
   const exit = once(child, "exit");
   await page.getByRole("button", { name: "Post job" }).click();
+  const retry = page.getByRole("button", { name: "Retry request" });
+  await retry.waitFor();
+  const retried = page.waitForRequest("**/api/message:send");
+  await retry.click();
+  assert.deepEqual((await retried).postDataJSON(), submitted);
   await page.getByText("RESERVED", { exact: true }).first().waitFor();
   assert.equal((await exit)[0], 0);
+  await page.getByText(/Award acknowledged. Waiting for the seller/).waitFor();
+  if (process.env.STAGE_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.STAGE_SCREENSHOT,
+      fullPage: true,
+    });
+  const tab = (name) =>
+    page
+      .getByRole("navigation")
+      .getByRole("button", { name, exact: true })
+      .click();
+  for (const name of ["Agents", "SLO & reliability", "Ledger", "Settings"]) {
+    assert.equal(
+      await page.getByRole("button", { name, exact: true }).count(),
+      0,
+    );
+  }
+  await tab("Overview");
+  await page.locator(".ops .job-list").getByText("Awaiting result").waitFor();
+  if (process.env.OPS_SCREENSHOT)
+    await page.screenshot({ path: "evidence/operations.png", fullPage: true });
+  await tab("Marketplace");
   child = start(true);
   const replay = once(child.stdout, "data");
   await page.getByText("PAID", { exact: true }).first().waitFor();
@@ -90,6 +153,26 @@ try {
   assert.match(await page.locator(".cash").innerText(), /93 cr.*0 cr/s);
   if (process.env.GATEWAY_SCREENSHOT)
     await page.screenshot({ path: "evidence/gateway.png", fullPage: true });
+  await tab("Jobs");
+  await page.locator(".ops .job-list button").click();
+  await page.locator(".trace").getByText("SETTLE · 7 cr").waitFor();
+  assert.equal(await page.getByText(/The exchange countered/).count(), 0);
+  await tab("Marketplace");
+  await grant(7, 7);
+  const capped = page.getByRole("button", { name: "Daily limit reached" });
+  await capped.waitFor();
+  assert.equal(await capped.isDisabled(), true);
+  const replayJob = page.getByRole("button", {
+    name: /Replay exceeds current per-job limit/,
+  });
+  assert.equal(await replayJob.isDisabled(), true);
+  if (process.env.PREVIEW_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.PREVIEW_SCREENSHOT,
+      fullPage: true,
+    });
+  await grant(8, 100);
+  await page.getByRole("button", { name: "Post job" }).waitFor();
   const stopped = once(child, "exit");
   child.kill();
   await stopped;
@@ -117,6 +200,123 @@ try {
   if (process.env.GATEWAY_SCREENSHOT) {
     await page.setViewportSize({ width: 1120, height: 650 });
     await page.screenshot({ path: "evidence/seller.png", fullPage: true });
+  }
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await page.getByLabel("Workspace role").selectOption("Owner");
+  await page.getByLabel("Owner key").fill(owner);
+  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByRole("heading", { name: "Active assignments" }).waitFor();
+  await tab("Agents");
+  await page.getByText("100.0%").waitFor();
+  await page.getByRole("button", { name: "Pause North" }).click();
+  await page.getByRole("button", { name: "Resume North" }).click();
+  await page.getByRole("button", { name: "Pause North" }).waitFor();
+  await tab("Settings");
+  await page.getByLabel("Daily (cr, UTC)").fill("7");
+  assert.equal(
+    await page
+      .getByLabel("Per job (cr)")
+      .evaluate((input) => input.validity.rangeOverflow),
+    true,
+  );
+  await page.getByLabel("Daily (cr, UTC)").fill("75");
+  await page.route(
+    "**/api/operations/limits",
+    (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Temporary save failure" }),
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await page.getByText("Temporary save failure").waitFor();
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
+  const nextPoll = page.waitForResponse(
+    (r) => r.url().endsWith("/api/operations") && r.status() === 200,
+  );
+  await nextPoll;
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
+  await page.route(
+    "**/api/operations",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Temporary outage" }),
+      }),
+    { times: 1 },
+  );
+  await page.getByText("Temporary outage").waitFor();
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await page.getByText("Changes saved.").waitFor();
+  assert.equal(await page.getByLabel("Daily (cr, UTC)").inputValue(), "75");
+  await page.getByLabel("Target compliance (%)").fill("97");
+  await page.route(
+    "**/api/operations/objectives",
+    (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Objectives save failure" }),
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save objectives" }).click();
+  await page.getByText("Objectives save failure").waitFor();
+  assert.equal(
+    await page.getByLabel("Target compliance (%)").inputValue(),
+    "97",
+  );
+  await page.getByRole("button", { name: "Save objectives" }).click();
+  await page.getByText("Changes saved.").waitFor();
+  await tab("SLO & reliability");
+  await page.getByText(/Target 97%/).waitFor();
+  await tab("Ledger");
+  await page.getByRole("button", { name: /SETTLE/ }).click();
+  await page
+    .locator(".trace")
+    .getByText(/processing/)
+    .waitFor();
+  await page
+    .locator(".trace")
+    .getByText(/All fields verified/)
+    .waitFor();
+  assert.equal(await page.getByText(/Maple Wire/).count(), 0);
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  if (process.env.OPS_SCREENSHOT) {
+    await page.setViewportSize({ width: 1240, height: 850 });
+    await page.screenshot({
+      path: "evidence/operations-timeline.png",
+      fullPage: true,
+    });
+  }
+  for (const status of [401, 403]) {
+    if (status === 403) {
+      await page.getByLabel("Owner key").fill(owner);
+      await page.getByRole("button", { name: "Connect" }).click();
+    }
+    await tab("Settings");
+    await page.route(
+      "**/api/operations/limits",
+      (route) => route.fulfill({ status }),
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Save limits" }).click();
+    await page.getByLabel("Owner key").waitFor();
+    assert.equal(await page.getByLabel("Owner key").inputValue(), "");
   }
   console.log(
     "Buyer posted from React. Independent seller restarted after ACK, delivered twice, settled once. Buyer 93, reserve 0.",

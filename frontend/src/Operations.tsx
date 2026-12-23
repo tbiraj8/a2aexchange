@@ -1,0 +1,947 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  Activity,
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  Clock3,
+  Gauge,
+  LayoutDashboard,
+  ListChecks,
+  Settings,
+  Store,
+  Users,
+} from "lucide-react";
+import Buyer from "./Buyer";
+import Benchmarks from "./Benchmarks";
+import { Remaining } from "./Seller";
+import "./operations.css";
+
+const pages = {
+  Overview: LayoutDashboard,
+  Marketplace: Store,
+  Agents: Users,
+  Jobs: ListChecks,
+  "SLO & reliability": Gauge,
+  Ledger: BookOpen,
+  Benchmarks: BarChart3,
+  Settings,
+};
+type Page = keyof typeof pages;
+type Agent = {
+  account: string;
+  role: string;
+  status: string;
+  settled: number;
+  paid: number;
+  refunds: number;
+  timeouts: number;
+  p50: number | null;
+  p95: number | null;
+};
+type Job = {
+  id: string;
+  state: string;
+  stage: string;
+  seller: string | null;
+  price: number | null;
+  deadline_at: string;
+  next_action: string | null;
+  created_at: string;
+};
+type Objective = {
+  metric: string;
+  limit_ms: number;
+  target_pct: number;
+  within: number;
+  total: number;
+};
+type Summary = {
+  jobs: Job[];
+  activity: Record<string, number>;
+} & (
+  | {
+      role: "buyer";
+      grant: { account: string; per_job: number; daily: number };
+    }
+  | OwnerSummary
+);
+type OwnerSummary = {
+  role: "owner";
+  grant: {
+    account: string;
+    per_job: number;
+    daily: number;
+    ack_ms: number;
+    refund_ms: number;
+    target_pct: number;
+  };
+  agents: Agent[];
+  reliability: {
+    groups: Objective[];
+    violations: (Objective & {
+      id: string;
+      seller: string;
+      due: string;
+      elapsed_ms: number | null;
+    })[];
+  };
+  transfers: {
+    id: number;
+    job_id: string;
+    at: string;
+    source: string;
+    destination: string;
+    amount: number;
+    phase: string;
+  }[];
+};
+type Detail = {
+  id: string;
+  state: string;
+  reason: string | null;
+  price: number | null;
+  seller: string | null;
+  budget: number;
+  deadline_seconds: number;
+  bids?: {
+    id: string;
+    quote: number;
+    counter: number | null;
+    eta: number;
+    reason: string;
+  }[];
+  events: { id: number; at: string; message: string }[];
+};
+const names: Record<string, string> = {
+  quotes: "Collecting quotes",
+  counter: "Counter pending",
+  acknowledgement: "Awaiting acknowledgement",
+  delivery: "Awaiting result",
+  processing: "Processing",
+  worker_due: "Matching due",
+  refund_due: "Refund due",
+  ack: "Award acknowledgement",
+  refund: "Expiry refund",
+};
+const time = (s: string) =>
+  new Date(s).toISOString().slice(5, 23).replace("T", " ");
+const ms = (n: number | null) => (n == null ? "—" : n.toLocaleString() + " ms");
+const percent = (n: number, total: number) =>
+  total ? ((100 * n) / total).toFixed(1) + "%" : "—";
+const short = (id: string) => id.split(":").pop();
+const label = (id: string) => id.slice(0, 8);
+
+class AuthError extends Error {}
+
+async function request(
+  token: string,
+  path: string,
+  method = "GET",
+  body?: object,
+) {
+  const response = await fetch("/api/" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => null))?.detail;
+    const message =
+      response.status === 401
+        ? "Key expired or revoked. Disconnect and reconnect."
+        : typeof detail === "string"
+          ? detail
+          : "Request failed (" + response.status + ")";
+    if (response.status === 401 || response.status === 403)
+      throw new AuthError(message);
+    throw Error(message);
+  }
+  return response.json();
+}
+
+function awardReason(detail: Detail) {
+  if (!detail.bids) return "";
+  const winner = detail.bids.find((b) => b.id === detail.seller);
+  if (!winner) return "";
+  const samePrice = detail.bids.filter(
+    (b) =>
+      b.id !== winner.id && b.quote === winner.quote && b.reason === "Eligible",
+  );
+  const earlier = detail.bids.filter(
+    (b) => b.id !== winner.id && b.counter != null,
+  );
+  const reason =
+    detail.bids.length === 1
+      ? "Only one seller submitted an offer."
+      : earlier.length
+        ? "Earlier counters did not produce an award. The remaining feasible offers were ranked by quote and seller ID."
+        : samePrice.length
+          ? "The lowest eligible quotes tied. Seller ID determined the order."
+          : "This was the lowest eligible quote within the buyer’s budget and remaining time.";
+  return (
+    reason +
+    (winner.counter != null
+      ? " The exchange countered " +
+        winner.quote +
+        " cr with " +
+        winner.counter +
+        " cr."
+      : "")
+  );
+}
+
+function Timeline({ detail }: { detail: Detail }) {
+  return (
+    <section className="card">
+      <h2>
+        <Clock3 /> Execution timeline
+      </h2>
+      <p>
+        Job {detail.id} · {detail.budget} cr cap · {detail.deadline_seconds}s
+        deadline
+      </p>
+      {detail.seller && (
+        <div className="decision">
+          <strong>
+            {short(detail.seller)} accepted {detail.price} cr
+          </strong>
+          {detail.bids && <p>{awardReason(detail)}</p>}
+        </div>
+      )}
+      {detail.bids?.map((b) => (
+        <div key={b.id} className="line">
+          <b>{short(b.id)}</b>
+          <span>
+            {b.quote} cr · {b.eta}s{" "}
+            {b.counter != null && "→ " + b.counter + " cr"}
+          </span>
+          <span>{b.reason}</span>
+        </div>
+      ))}
+      <ol className="trace">
+        {detail.events.map((e) => (
+          <li key={e.id}>
+            <time>{time(e.at).slice(6)} UTC</time>
+            <span>
+              {e.message
+                .replace(/ · ack$/, " · Award acknowledged")
+                .replace(/ · input$/, " · Invoice released to seller")
+                .replace(/ · processing$/, " · Started processing")
+                .replace(/ · delivery$/, " · Result submitted")
+                .replace(/ · quote.request$/, " · Quote requested")}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p>
+        {detail.state} · {detail.reason || "Waiting for the next response"}
+      </p>
+    </section>
+  );
+}
+
+function Targets({
+  data,
+  save,
+  busy,
+}: {
+  data: OwnerSummary;
+  save: (path: string, body: object) => Promise<boolean>;
+  busy: boolean;
+}) {
+  const grant = data.grant;
+  const [limits, setLimits] = useState({
+    per_job: String(grant.per_job),
+    daily: String(grant.daily),
+  });
+  const [limitsDirty, setLimitsDirty] = useState(false);
+  const limitsEdit = useRef(0);
+  const [objectives, setObjectives] = useState({
+    ack_ms: String(grant.ack_ms),
+    refund_ms: String(grant.refund_ms),
+    target_pct: String(grant.target_pct),
+  });
+  const [objectivesDirty, setObjectivesDirty] = useState(false);
+  const objectivesEdit = useRef(0);
+  useEffect(() => {
+    if (!limitsDirty)
+      setLimits({
+        per_job: String(grant.per_job),
+        daily: String(grant.daily),
+      });
+  }, [grant.per_job, grant.daily, limitsDirty]);
+  useEffect(() => {
+    if (!objectivesDirty)
+      setObjectives({
+        ack_ms: String(grant.ack_ms),
+        refund_ms: String(grant.refund_ms),
+        target_pct: String(grant.target_pct),
+      });
+  }, [grant.ack_ms, grant.refund_ms, grant.target_pct, objectivesDirty]);
+  async function submit(e: FormEvent<HTMLFormElement>, path: string) {
+    e.preventDefault();
+    const fields = path === "operations/limits" ? limits : objectives;
+    const values = Object.fromEntries(
+      Object.entries(fields).map(([name, value]) => [name, Number(value)]),
+    );
+    const editVersion =
+      path === "operations/limits"
+        ? limitsEdit.current
+        : objectivesEdit.current;
+    if (await save(path, values)) {
+      if (path === "operations/limits" && limitsEdit.current === editVersion)
+        setLimitsDirty(false);
+      if (
+        path === "operations/objectives" &&
+        objectivesEdit.current === editVersion
+      )
+        setObjectivesDirty(false);
+    }
+  }
+  return (
+    <div className="ops-split">
+      <form className="card" onSubmit={(e) => submit(e, "operations/limits")}>
+        <h2>Buyer spending limits</h2>
+        <p>
+          {grant.account} · Simulated credits. Existing seller permissions stay
+          in place. The per-job limit cannot exceed the daily limit.
+        </p>
+        <label>
+          Per job (cr)
+          <input
+            className="num"
+            name="per_job"
+            type="number"
+            required
+            min={1}
+            max={Number(limits.daily) || 2147483647}
+            value={limits.per_job}
+            onChange={(e) => {
+              limitsEdit.current += 1;
+              setLimitsDirty(true);
+              setLimits((s) => ({ ...s, per_job: e.target.value }));
+            }}
+          />
+        </label>
+        <label>
+          Daily (cr, UTC)
+          <input
+            className="num"
+            name="daily"
+            type="number"
+            required
+            min={1}
+            max={2147483647}
+            value={limits.daily}
+            onChange={(e) => {
+              limitsEdit.current += 1;
+              setLimitsDirty(true);
+              setLimits((s) => ({ ...s, daily: e.target.value }));
+            }}
+          />
+        </label>
+        <button className="post" disabled={busy}>
+          Save limits
+        </button>
+      </form>
+      <form
+        className="card"
+        onSubmit={(e) => submit(e, "operations/objectives")}
+      >
+        <h2>Service objectives</h2>
+        <p>
+          Applies to new awards. Targets never extend job deadlines or authorize
+          payment.
+        </p>
+        <label>
+          Acknowledge within (ms)
+          <input
+            className="num"
+            type="number"
+            name="ack_ms"
+            min={1}
+            max={300000}
+            required
+            value={objectives.ack_ms}
+            onChange={(e) => {
+              objectivesEdit.current += 1;
+              setObjectivesDirty(true);
+              setObjectives((s) => ({ ...s, ack_ms: e.target.value }));
+            }}
+          />
+        </label>
+        <label>
+          Refund after expiry within (ms)
+          <input
+            className="num"
+            type="number"
+            name="refund_ms"
+            min={1}
+            max={300000}
+            required
+            value={objectives.refund_ms}
+            onChange={(e) => {
+              objectivesEdit.current += 1;
+              setObjectivesDirty(true);
+              setObjectives((s) => ({ ...s, refund_ms: e.target.value }));
+            }}
+          />
+        </label>
+        <label>
+          Target compliance (%)
+          <input
+            className="num"
+            type="number"
+            name="target_pct"
+            min={1}
+            max={100}
+            required
+            value={objectives.target_pct}
+            onChange={(e) => {
+              objectivesEdit.current += 1;
+              setObjectivesDirty(true);
+              setObjectives((s) => ({ ...s, target_pct: e.target.value }));
+            }}
+          />
+        </label>
+        <button className="post" disabled={busy}>
+          Save objectives
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export default function Operations({
+  token,
+  owner,
+  logout,
+}: {
+  token: string;
+  owner: boolean;
+  logout: () => void;
+}) {
+  const [page, go] = useState<Page>(owner ? "Overview" : "Marketplace");
+  const [data, setData] = useState<Summary>();
+  const [selected, select] = useState("");
+  const [detail, setDetail] = useState<Detail>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [version, refresh] = useState(0);
+  const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    let active = true,
+      timer: number;
+    async function poll() {
+      let stop = false;
+      try {
+        const summary: Summary = await request(token, "operations");
+        if (summary.role !== (owner ? "owner" : "buyer"))
+          throw new AuthError(
+            "Wrong workspace role. Disconnect and select the role for this key.",
+          );
+        const job =
+          selected && page === "Jobs"
+            ? await request(token, "operations/jobs/" + selected)
+            : undefined;
+        if (active) {
+          setData(summary);
+          setDetail(job);
+          setError("");
+        }
+      } catch (e) {
+        if (active) {
+          setError((e as Error).message);
+          if (e instanceof AuthError) {
+            stop = true;
+            setData(undefined);
+            setDetail(undefined);
+          }
+        }
+      }
+      if (active && !stop) timer = window.setTimeout(poll, 2000);
+    }
+    if (page !== "Marketplace" && page !== "Benchmarks") poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [token, owner, selected, page, version]);
+  function navigate(p: Page) {
+    go(p);
+    setNotice("");
+    setError("");
+    setFilter("All");
+    setSearch("");
+    select("");
+    setDetail(undefined);
+  }
+  function open(id: string) {
+    if (page !== "Jobs") navigate("Jobs");
+    if (id !== selected) setDetail(undefined);
+    select(id);
+  }
+  async function change(path: string, body?: object): Promise<boolean> {
+    setBusy(true);
+    setFailed(false);
+    setNotice("");
+    try {
+      const updated = await request(token, path, body ? "PUT" : "POST", body);
+      setNotice("Changes saved.");
+      if (
+        updated &&
+        (path === "operations/limits" || path === "operations/objectives")
+      ) {
+        setData((d) => (d ? { ...d, grant: { ...d.grant, ...updated } } : d));
+      }
+      refresh((v) => v + 1);
+      return true;
+    } catch (e) {
+      if (e instanceof AuthError) {
+        logout();
+        return false;
+      }
+      setFailed(true);
+      setNotice((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  const a = data?.activity;
+  const active = data?.jobs.filter((j) => j.stage !== "closed") || [];
+  const jobs = (
+    page === "Overview" ? active.slice(0, 6) : data?.jobs || []
+  ).filter(
+    (j) =>
+      (filter === "All" ||
+        (filter === "Active"
+          ? j.stage !== "closed"
+          : filter === "History"
+            ? j.stage === "closed"
+            : !!j.stage?.endsWith("_due"))) &&
+      [j.id, j.state, j.seller, names[j.stage ?? ""]]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  const jobList = (
+    <div className="job-list">
+      {jobs.map((j) => (
+        <button
+          className={"line " + (selected === j.id ? "chosen" : "")}
+          key={j.id}
+          onClick={() => open(j.id)}
+        >
+          <span>
+            <strong>{label(j.id)}</strong>
+            <small>{j.seller ? short(j.seller) : "No award"}</small>
+          </span>
+          <span className={j.stage?.endsWith("_due") ? "urgent" : ""}>
+            {names[j.stage ?? ""] || j.state}
+          </span>
+          <small>
+            {j.next_action ? (
+              <Remaining deadline={j.next_action} />
+            ) : (
+              time(j.created_at).slice(0, 14) + " UTC"
+            )}
+          </small>
+          <ArrowRight />
+        </button>
+      ))}
+      {!jobs.length && (
+        <p className="quiet">
+          {page === "Overview"
+            ? "No active assignments. New work will appear here."
+            : "No jobs match this view."}
+        </p>
+      )}
+    </div>
+  );
+  return (
+    <>
+      <nav aria-label="Workspace" className="ops-nav">
+        {(Object.keys(pages) as Page[]).map((p) => {
+          if (
+            (owner && p === "Marketplace") ||
+            (!owner &&
+              !["Marketplace", "Overview", "Jobs", "Benchmarks"].includes(p))
+          )
+            return null;
+          const Icon = pages[p];
+          return (
+            <button
+              key={p}
+              className={page === p ? "on" : ""}
+              aria-current={page === p ? "page" : undefined}
+              onClick={() => navigate(p)}
+            >
+              <Icon />
+              {p}
+            </button>
+          );
+        })}
+      </nav>
+      {!owner && (
+        <div hidden={page !== "Marketplace"}>
+          <Buyer
+            token={token}
+            logout={logout}
+            visible={page === "Marketplace"}
+          />
+        </div>
+      )}
+      {page === "Benchmarks" ? (
+        <div className="ops-bench">
+          <Benchmarks />
+        </div>
+      ) : (
+        page !== "Marketplace" && (
+          <div className="ops">
+            <div className="title">
+              <div>
+                <h1>{page}</h1>
+                <p>
+                  {owner ? "Owner" : "Buyer"} ·{" "}
+                  {data?.grant.account.split(":")[0]} · Simulated credits
+                </p>
+              </div>
+              {data && (
+                <span className="live">
+                  <b />
+                  Updates every 2s
+                </span>
+              )}
+            </div>
+            {error && <p role="alert">{error}</p>}
+            {notice && <p role={failed ? "alert" : "status"}>{notice}</p>}
+            {data && a && (
+              <>
+                {page === "Overview" && (
+                  <>
+                    <div className="ops-metrics">
+                      {[
+                        ["Active jobs", active.length],
+                        ["Held credits", a.held],
+                        ["Paid · 24h", a.paid],
+                        ["Refunded · 24h", a.refunded],
+                        ["Settlement p95", ms(a.settlement_p95_ms)],
+                      ].map(([k, v]) => (
+                        <div key={k}>
+                          <span>{k}</span>
+                          <strong>{v}</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="ops-split">
+                      <section className="card">
+                        <h2>
+                          <Activity /> Active assignments
+                        </h2>
+                        {jobList}
+                        <button
+                          className="trade-action"
+                          onClick={() => {
+                            navigate("Jobs");
+                            setFilter("Active");
+                          }}
+                        >
+                          View all active jobs <ArrowRight />
+                        </button>
+                      </section>
+                      <section className="card">
+                        <h2>
+                          <ListChecks /> Waiting on
+                        </h2>
+                        {Object.entries({
+                          "Seller quotes": a.quotes,
+                          "Counter decisions": a.counter,
+                          "Award acknowledgements": a.acknowledgement,
+                          Processing: a.processing,
+                          "Delivery after acknowledgement":
+                            a.delivery - a.processing,
+                          "Matching overdue": a.worker_due,
+                          "Refunds overdue": a.refund_due,
+                        }).map(([k, v]) => (
+                          <div
+                            className={
+                              "line " +
+                              (k.includes("overdue") && v ? "urgent" : "")
+                            }
+                            key={k}
+                          >
+                            <span>{k}</span>
+                            <strong>{v}</strong>
+                          </div>
+                        ))}
+                      </section>
+                    </div>
+                  </>
+                )}
+                {page === "Agents" && data.role === "owner" && (
+                  <section className="card">
+                    <h2>
+                      <Users /> Workspace agents
+                    </h2>
+                    <p>
+                      Last 24 hours · Success is paid jobs divided by settled
+                      jobs. Latency runs from reservation to settlement,
+                      including refunds. Timeouts are included in refunds.
+                    </p>
+                    <div className="scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            {[
+                              "Agent",
+                              "Status",
+                              "Settled",
+                              "Success",
+                              "p50",
+                              "p95",
+                              "Refunds",
+                              "Timeouts",
+                              ...(owner ? ["Control"] : []),
+                            ].map((h) => (
+                              <th key={h}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.agents.map((s) => (
+                            <tr key={s.account}>
+                              <td>
+                                <strong>{short(s.account)}</strong>
+                                <small>{s.role}</small>
+                              </td>
+                              <td>
+                                <span className={"tag " + s.status}>
+                                  {s.status}
+                                </span>
+                              </td>
+                              {s.role === "seller" ? (
+                                <>
+                                  <td>{s.settled}</td>
+                                  <td>{percent(s.paid, s.settled)}</td>
+                                  <td>{ms(s.p50)}</td>
+                                  <td>{ms(s.p95)}</td>
+                                  <td>{s.refunds}</td>
+                                  <td>{s.timeouts}</td>
+                                </>
+                              ) : (
+                                <td colSpan={6}>
+                                  Buyer · {data.grant.per_job} cr per job ·{" "}
+                                  {data.grant.daily} cr daily
+                                </td>
+                              )}
+                              {owner && (
+                                <td>
+                                  {!["Expired", "Revoked"].includes(
+                                    s.status,
+                                  ) && (
+                                    <button
+                                      disabled={busy}
+                                      className="trade-action"
+                                      onClick={() =>
+                                        change(
+                                          "registry/" +
+                                            s.account +
+                                            (s.status === "Paused"
+                                              ? "/resume"
+                                              : "/pause"),
+                                        )
+                                      }
+                                    >
+                                      {s.status === "Paused"
+                                        ? "Resume"
+                                        : "Pause"}{" "}
+                                      {short(s.account)}
+                                    </button>
+                                  )}
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {owner && (
+                      <p>
+                        Pausing stops new awards. Existing deliveries and
+                        refunds can finish.
+                      </p>
+                    )}
+                  </section>
+                )}
+                {page === "Jobs" && (
+                  <div className="ops-split">
+                    <section className="card">
+                      <h2>Active jobs and history</h2>
+                      <p>All active jobs and the latest 100 closed jobs.</p>
+                      <div className="ops-filters">
+                        <select
+                          aria-label="Job view"
+                          value={filter}
+                          onChange={(e) => setFilter(e.target.value)}
+                        >
+                          {["All", "Active", "History", "Overdue"].map((v) => (
+                            <option key={v}>{v}</option>
+                          ))}
+                        </select>
+                        <input
+                          className="num"
+                          aria-label="Find a job"
+                          placeholder="Job ID, seller or state"
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                        />
+                      </div>
+                      {jobList}
+                    </section>
+                    {detail ? (
+                      <Timeline detail={detail} />
+                    ) : (
+                      <section className="card">
+                        <h2>
+                          <Clock3 /> Execution timeline
+                        </h2>
+                        <p>
+                          {selected
+                            ? "Loading job…"
+                            : "Select a job to inspect offers, decisions and events."}
+                        </p>
+                      </section>
+                    )}
+                  </div>
+                )}
+                {page === "SLO & reliability" && data.role === "owner" && (
+                  <>
+                    <section className="card">
+                      <h2>
+                        <Gauge /> Service objectives
+                      </h2>
+                      <p>
+                        New awards · Acknowledge within {ms(data.grant.ack_ms)}{" "}
+                        · Refund within {ms(data.grant.refund_ms)} of expiry ·
+                        Target {data.grant.target_pct}%
+                      </p>
+                      <p>
+                        Last 24 hours by target due time. Only elapsed windows
+                        count. Unresolved misses count immediately when due.
+                      </p>
+                      {data.reliability.groups.map((g) => (
+                        <div
+                          className="line"
+                          key={[g.metric, g.limit_ms, g.target_pct].join("-")}
+                        >
+                          <strong>
+                            {names[g.metric]} · {ms(g.limit_ms)}
+                          </strong>
+                          <span>
+                            {g.within}/{g.total} within target · {g.target_pct}%
+                            goal
+                          </span>
+                          <b
+                            className={
+                              g.within * 100 < g.total * g.target_pct
+                                ? "urgent"
+                                : "good"
+                            }
+                          >
+                            {percent(g.within, g.total)}
+                          </b>
+                        </div>
+                      ))}
+                      {!data.reliability.groups.length && (
+                        <p className="quiet">
+                          No completed measurement windows yet.
+                        </p>
+                      )}
+                    </section>
+                    <section className="card">
+                      <h2>Recent violations</h2>
+                      <p>
+                        Latest 50 missed targets in the last 24 hours. Select a
+                        row to inspect the job.
+                      </p>
+                      {data.reliability.violations.map((v) => (
+                        <button
+                          className="line"
+                          onClick={() => open(v.id)}
+                          key={v.metric + v.id}
+                        >
+                          <strong>{label(v.id)}</strong>
+                          <span>
+                            {names[v.metric]} ·{" "}
+                            {v.metric === "ack" ? short(v.seller) : "Exchange"}
+                          </span>
+                          <span>{time(v.due)} UTC</span>
+                          <span>
+                            {v.elapsed_ms == null
+                              ? "Not recorded"
+                              : ms(v.elapsed_ms)}{" "}
+                            / {ms(v.limit_ms)}
+                          </span>
+                        </button>
+                      ))}
+                      {!data.reliability.violations.length && (
+                        <p className="quiet">
+                          No violations recorded in this window.
+                        </p>
+                      )}
+                    </section>
+                  </>
+                )}
+                {page === "Ledger" && data.role === "owner" && (
+                  <section className="card">
+                    <h2>
+                      <BookOpen /> Latest 100 transfers
+                    </h2>
+                    {data.transfers.map((t) => (
+                      <button
+                        className="line"
+                        key={t.id}
+                        onClick={() => open(t.job_id)}
+                      >
+                        <strong>
+                          #{t.id} · {t.phase}
+                        </strong>
+                        <span>
+                          {t.source.startsWith("reserve/")
+                            ? "Reserve"
+                            : short(t.source)}{" "}
+                          →{" "}
+                          {t.destination.startsWith("reserve/")
+                            ? "Reserve"
+                            : short(t.destination)}
+                        </span>
+                        <span>{label(t.job_id)}</span>
+                        <small>{time(t.at)} UTC</small>
+                        <b>{t.amount} cr</b>
+                      </button>
+                    ))}
+                    {!data.transfers.length && (
+                      <p className="quiet">No credits have moved yet.</p>
+                    )}
+                  </section>
+                )}
+                {page === "Settings" && data.role === "owner" && (
+                  <Targets data={data} save={change} busy={busy} />
+                )}
+              </>
+            )}
+          </div>
+        )
+      )}
+    </>
+  );
+}

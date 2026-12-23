@@ -5,7 +5,7 @@ import "@fontsource-variable/inter";
 import "./style.css";
 import "./gateway.css";
 import Seller from "./Seller";
-import Buyer from "./Buyer";
+import Operations from "./Operations";
 function Gateway() {
   const [role, setRole] = useState("Buyer");
   const [token, connect] = useState("");
@@ -28,7 +28,11 @@ function Gateway() {
         role === "Seller" ? (
           <Seller token={token} />
         ) : (
-          <Buyer token={token} logout={() => connect("")} />
+          <Operations
+            owner={role === "Owner"}
+            token={token}
+            logout={() => connect("")}
+          />
         )
       ) : (
         <form
@@ -44,6 +48,7 @@ function Gateway() {
             <select value={role} onChange={(e) => setRole(e.target.value)}>
               <option>Buyer</option>
               <option>Seller</option>
+              <option>Owner</option>
             </select>
           </label>
           <p>

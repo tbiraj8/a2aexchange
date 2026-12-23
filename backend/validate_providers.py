@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from fractions import Fraction
 from pathlib import Path
 from typing import Literal
 
@@ -50,6 +51,7 @@ def evaluate(study, labels):
     names = sorted(next(iter(study.cases.values())).attempts)
     groups = {name: [] for name in names}
     routed = []
+    spreads = []
     for key, case in study.cases.items():
         if sorted(case.attempts) != names:
             raise ValueError("Include all providers, including explicit missing attempts")
@@ -58,6 +60,8 @@ def evaluate(study, labels):
             for name, a in case.attempts.items()
         ]
         eligible = ranked(offers, case.budget, case.deadline_seconds)
+        if len(eligible) >= 2:
+            spreads.append(eligible[-1]["quote"] - eligible[0]["quote"])
         chosen = eligible[0]["id"] if eligible else None
         for name, attempt in case.attempts.items():
             if attempt.eta > case.deadline_seconds or attempt.quote > case.budget:
@@ -65,6 +69,8 @@ def evaluate(study, labels):
                     attempt.released
                     or attempt.cost_micros
                     or attempt.review_seconds
+                    or attempt.elapsed_ms is not None
+                    or attempt.result is not None
                     or attempt.outcome != "missing"
                 ):
                     raise ValueError("Excluded offers must have no attempt or spend")
@@ -90,6 +96,7 @@ def evaluate(study, labels):
                 abstained=attempt.outcome == "abstained",
                 error=attempt.outcome == "error",
                 late=attempt.outcome == "delivered" and not timely,
+                elapsed_ms=attempt.elapsed_ms,
             )
             groups[name].append(row)
             if name == chosen:
@@ -111,10 +118,14 @@ def evaluate(study, labels):
                 "review",
             )
         }
+        times = sorted(r["elapsed_ms"] for r in rows if r["elapsed_ms"] is not None)
         count = len(study.cases)
         return dict(
             **totals,
             submitted=count,
+            timed=len(times),
+            p50_ms=times[(len(times) - 1) // 2] if times else None,
+            p95_ms=times[(95 * len(times) - 1) // 100] if times else None,
             unmatched=count - len(rows),
             cost_per_success=totals["cost"] / totals["success"] if totals["success"] else None,
             review_per_job=totals["review"] / count,
@@ -123,11 +134,26 @@ def evaluate(study, labels):
     direct = [metrics(groups[name]) for name in names]
     route = metrics(routed)
     metric = "cost_per_success" if study.primary == "cost" else "review_per_job"
+    def primary_value(row):
+        if study.primary == "cost":
+            return Fraction(row["cost"], row["success"])
+        return Fraction(row["review"], row["submitted"])
+
     base = min(
         (r for r in direct if r["success"]),
-        key=lambda r: (r[metric], -r["success"], -r["timely"]),
+        key=lambda r: (primary_value(r), -r["success"], -r["timely"]),
         default=None,
     )
+    # A cheap fixed baseline can obscure a different provider that beats
+    # routing on both price and quality. Keep this separate from the gate.
+    better_direct = [
+        index for index, row in enumerate(direct)
+        if row["success"] and route["success"]
+        and row["success"] >= route["success"]
+        and row["timely"] >= route["timely"]
+        and row["wrong"] <= route["wrong"]
+        and primary_value(row) < primary_value(route)
+    ]
     layouts = len({case.layout for case in study.cases.values()})
     enough = study.approved_held_out and len(study.cases) >= 100 and layouts >= 5
     improvement = None
@@ -158,6 +184,13 @@ def evaluate(study, labels):
         primary=study.primary,
         layouts=layouts,
         sufficient_data=enough,
+        competition=dict(
+            unmatched=route["unmatched"],
+            single_source=len(routed) - len(spreads),
+            multiple_offers=len(spreads),
+            mean_quote_spread_credits=sum(spreads) / len(spreads) if spreads else None,
+        ),
+        better_direct_indices=better_direct,
         direct=direct,
         baseline_index=direct.index(base) if base else None,
         routed=route,

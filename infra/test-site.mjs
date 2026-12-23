@@ -133,6 +133,7 @@ try {
   await page.getByRole("button", { name: "Benchmarks" }).click();
   await page.getByText("Results · 11 cr / 30s").waitFor({ timeout: 3000 });
   assert.equal(await page.locator("tbody").last().locator("tr").count(), 4);
+  await page.getByText("Standard alone cost less per success").waitFor({ timeout: 3000 });
   if (process.env.BENCH_SCREENSHOT) {
     await page.setViewportSize({ width: 1280, height: 920 });
     await page.screenshot({ path: "evidence/benchmarks.png", fullPage: true });

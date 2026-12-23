@@ -11,7 +11,7 @@ a2aexchange.net  →  CloudFront (HTTPS)  →  private S3 bucket
                    ACM certificate
 ```
 
-The seven CloudFormation resources are a bucket, its policy, an origin
+The site stack manages a bucket, its policy, an origin
 access control, a distribution, a response headers policy, a certificate
 and a conditional Route 53 record group for A and AAAA. Only the apex is
 included. The template uses the [ACM region CloudFront requires](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)
@@ -19,7 +19,7 @@ and [signed S3 origin requests](https://docs.aws.amazon.com/AmazonCloudFront/lat
 
 The homepage provides developer setup and measured settlement results. The separate /demo page runs the synthetic marketplace in tab memory. Reloading
 resets it. It never connects to the shared FastAPI demo, PostgreSQL or the
-protocol lab. Keep those local until authenticated isolation is implemented.
+protocol lab. The [workspace preview](../docs/agent-sandbox.md) uses a separate gateway and stays private under the [closed-trial criteria](../PLAN.md#closed-trial-and-partner-rollout).
 No always-on compute, database, load balancer, NAT gateway, custom KMS key
 or deployment pipeline is provisioned. Storage, requests and traffic can
 still incur charges. Old hashed assets remain for cached clients. Review
@@ -51,7 +51,7 @@ Use AWS CLI v2 with a temporary SSO or assumed role session in the zone's
 account, plus `dig` and `curl`. Verify the target identity and audit logging
 before deployment. Keep credentials outside the repository. Never put secrets
 in frontend environment variables, templates, parameters or stack outputs.
-The script uses stack `a2aexchange-site` in `us-east-1`.
+Check the target stack and region in [the release script](release.sh) before preparing a change set.
 
 1. Run `sh infra/release.sh prepare`. It checks public delegation and existing
    apex records, then prepares a **non-executed** change set. Review its
@@ -69,12 +69,18 @@ The script uses stack `a2aexchange-site` in `us-east-1`.
    the current routing setting. For content-only releases repeat upload.
    To roll back content, rebuild and upload the previously reviewed revision.
 
-For each change set, use its returned ARN in the same AWS session.
+Set `CHANGE_SET_ARN` to the ARN returned by the preparation step. In the same AWS session, inspect the target stack and proposed changes.
 
 ```sh
-aws cloudformation describe-change-set --region us-east-1 --change-set-name "$CHANGE_SET_ARN"
-aws cloudformation execute-change-set --region us-east-1 --change-set-name "$CHANGE_SET_ARN"
-aws cloudformation wait stack-create-complete --region us-east-1 --stack-name a2aexchange-site
+REGION=$(printf '%s' "$CHANGE_SET_ARN" | cut -d: -f4)
+aws cloudformation describe-change-set --region "$REGION" --change-set-name "$CHANGE_SET_ARN"
+```
+
+After review, set `STACK_ID` to the returned `StackId`. For initial creation run the following commands.
+
+```sh
+aws cloudformation execute-change-set --region "$REGION" --change-set-name "$CHANGE_SET_ARN"
+aws cloudformation wait stack-create-complete --region "$REGION" --stack-name "$STACK_ID"
 ```
 
 Use `stack-update-complete` for subsequent updates. The bucket is retained

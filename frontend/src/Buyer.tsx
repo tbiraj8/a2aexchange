@@ -24,9 +24,23 @@ type Workspace = {
   jobs: Job[];
   sellers: { id: string; quote: number; eta: number; capacity: number }[];
 };
+const stages = {
+  quotes: "Waiting for seller quotes",
+  counter: "Waiting for a seller to accept or decline the counteroffer",
+  acknowledgement: "Waiting for the selected seller to acknowledge the award",
+  delivery: "Award acknowledged. Waiting for the seller’s result",
+  processing: "Seller reports processing the assigned invoice",
+  worker_due:
+    "The response window closed. Waiting for the exchange to continue matching",
+  refund_due:
+    "Delivery deadline passed. Waiting for the exchange to refund the reserve",
+  closed: "Settlement updated. Refreshing the receipt",
+};
 type Details = Order & {
+  stage?: keyof typeof stages;
+  next_action?: string;
   deadline: string;
-  offers: { id: string; quote: number; eta: number; reason: string }[];
+  offers: { id: string; quote: number; eta: number }[];
   id: string;
   transfers: number[];
   assignment_id: string | null;
@@ -38,11 +52,16 @@ type Details = Order & {
 };
 type Order = { invoice_id: string; budget: number; deadline_seconds: number };
 type Pending = { id: string; data: Order };
+// A definitive rejection allows editing. A lost response must retry the same ID.
+class OrderRejected extends Error {}
+
 export default function Buyer({
   token,
   logout,
   preview,
+  visible = true,
 }: {
+  visible?: boolean;
   token?: string;
   logout: () => void;
   preview?: (path: string, body?: object) => unknown;
@@ -68,6 +87,25 @@ export default function Buyer({
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
+      if (
+        path === "message:send" &&
+        [400, 403, 404, 409, 422].includes(response.status)
+      ) {
+        const result = await response.json().catch(() => null);
+        if (
+          response.status === 403 &&
+          result?.detail === "Active workspace permission required"
+        ) {
+          setData(undefined);
+          setDetail(undefined);
+          throw Error("Buyer access denied. Reconnect with an active key.");
+        }
+        throw new OrderRejected(
+          typeof result?.detail === "string"
+            ? result.detail
+            : "Order rejected. Check the invoice, budget and deadline.",
+        );
+      }
       if ([401, 403].includes(response.status)) {
         setData(undefined);
         setDetail(undefined);
@@ -78,6 +116,7 @@ export default function Buyer({
     return response.json();
   }
   useEffect(() => {
+    if (!visible) return;
     let active = true;
     let timer: number;
     async function refresh() {
@@ -107,7 +146,7 @@ export default function Buyer({
       active = false;
       clearTimeout(timer);
     };
-  }, [selected, token]);
+  }, [selected, token, visible]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -158,7 +197,12 @@ export default function Buyer({
       select(result.task.id);
       setPending(undefined);
     } catch (err) {
-      setError((err as Error).message + " · Retry uses the same request ID.");
+      if (err instanceof OrderRejected) {
+        setPending(undefined);
+        setError(err.message);
+      } else {
+        setError((err as Error).message + " · Retry uses the same request ID.");
+      }
     } finally {
       setBusy(false);
     }
@@ -170,6 +214,8 @@ export default function Buyer({
         <button onClick={logout}>Back to sign in</button>
       </section>
     );
+  const dailyLimit = data.spent >= data.daily;
+  const cannotStart = data.paused || dailyLimit || !data.sellers.length;
   return (
     <>
       <div className="title">
@@ -228,15 +274,15 @@ export default function Buyer({
             </div>
             <button
               className="post"
-              disabled={
-                busy || data.paused || (!pending && !data.sellers.length)
-              }
+              disabled={busy || (!pending && cannotStart)}
             >
-              {data.paused
-                ? "Spending paused"
-                : pending
-                  ? "Retry request"
-                  : "Post job"}
+              {pending
+                ? "Retry request"
+                : data.paused
+                  ? "Spending paused"
+                  : dailyLimit
+                    ? "Daily limit reached"
+                    : "Post job"}
             </button>
             <p>
               {data.per_job} cr per job · {data.spent} of {data.daily} cr used{" "}
@@ -280,10 +326,21 @@ export default function Buyer({
                     {detail.price && "· " + detail.price + " cr"}
                   </span>
                 </div>
-                <p>{detail.reason ?? "Waiting for the next agent response."}</p>
+                <p>
+                  {detail.reason ??
+                    (detail.stage && stages[detail.stage]) ??
+                    "Waiting for the next agent response."}
+                </p>
                 {["OPEN", "RESERVED"].includes(detail.state) && (
                   <p>
-                    <Remaining deadline={detail.deadline} />
+                    {detail.next_action &&
+                      detail.next_action !== detail.deadline && (
+                        <>
+                          Response window ·{" "}
+                          <Remaining deadline={detail.next_action} /> ·{" "}
+                        </>
+                      )}
+                    Job deadline · <Remaining deadline={detail.deadline} />
                   </p>
                 )}
                 {detail.state === "OPEN" && (
@@ -306,7 +363,7 @@ export default function Buyer({
                     <summary>Offers ({detail.offers.length})</summary>
                     {detail.offers.map((b) => (
                       <p key={b.id}>
-                        {b.id} · {b.quote} cr · {b.eta}s · {b.reason}
+                        {b.id} · {b.quote} cr · {b.eta}s
                       </p>
                     ))}
                   </details>
@@ -324,7 +381,10 @@ export default function Buyer({
                   <button
                     className="trade-action"
                     disabled={
-                      busy || !!pending || data.paused || !data.sellers.length
+                      busy ||
+                      !!pending ||
+                      cannotStart ||
+                      detail.budget > data.per_job
                     }
                     onClick={() =>
                       postOrder({
@@ -337,7 +397,9 @@ export default function Buyer({
                       })
                     }
                   >
-                    Replay as new job · {detail.budget} cr cap
+                    {detail.budget > data.per_job
+                      ? "Replay exceeds current per-job limit"
+                      : `Replay as new job · ${detail.budget} cr cap`}
                   </button>
                 )}
               </>

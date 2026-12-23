@@ -44,7 +44,11 @@ class CIPathsTest(unittest.TestCase):
             "compose.release.yaml": {"gateway"},
             "compose.agents.yaml": {"agents"},
             "compose.yaml": {"settlement"},
-            "agents/client.py": {"settlement", "agents"},
+            "agents/client.py": {"settlement", "agents", "gateway"},
+            "agents/Dockerfile": {"agents", "gateway"},
+            "compose.preview.yaml": {"gateway"},
+            "preview/workspace.py": {"gateway"},
+            "infra/sha256.sh": {"gateway", "infrastructure"},
         }.items():
             with self.subTest(path=path):
                 self.assertEqual(select_checks([path]), jobs)

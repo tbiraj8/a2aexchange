@@ -6,7 +6,8 @@ Read [PLAN.md](PLAN.md) for the matching rules, settlement contract, and release
 
 - `backend/` — FastAPI routes, worker, shared Python policies, verification, and settlement.
 - `backend/migrations/` — PostgreSQL schema changes and constraints.
-- `frontend/` — React with TypeScript and Vite dashboard, components, and static assets in `public/`.
+- `frontend/` — React, TypeScript and Vite with separate [demo and gateway modes](frontend/README.md#dashboard-modes).
+- `preview/` — Local workspace provisioning, credential management and restart checks.
 - `infra/` — Provision hosting resources only through CloudFormation. Keep credentials out of templates and browser builds.
 - `tests/` — Pytest unit and integration suites. Keep synthetic invoices, recorded responses, and separate answer keys in `tests/fixtures/`. Never pass answer keys to sellers.
 
@@ -17,13 +18,14 @@ Run from the repository root with Docker Compose.
 | Command | Purpose |
 | --- | --- |
 | `docker compose up --build` | Start React, FastAPI, the worker and PostgreSQL. |
-| `make test` | Run the automated test suite. |
+| `make preview` | Start the authenticated local workspace and recorded sellers. |
+| `make test` | Run backend tests against disposable PostgreSQL. |
 | `make reset` | Clear and reseed only the local demo database. |
 | `make benchmark` | Run 100 jobs with ten concurrent workers against a disposable database. |
 | `make agents` | Run the isolated buyer and seller protocol lab. |
 | `sh infra/release.sh check` | Build public assets and run site checks including cfn-lint. |
 
-Use recorded responses by default so local runs require no paid API keys.
+See [verification commands](README.md#verification) for the preview, sandbox and package tests. Use recorded responses by default so local runs require no paid API keys.
 
 ## Coding Style and Naming
 

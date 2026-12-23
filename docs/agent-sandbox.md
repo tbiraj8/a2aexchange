@@ -4,7 +4,26 @@ A buyer posts synthetic invoices from React. Independently running sellers poll 
 
 This development stack binds to loopback only. Keep it separate from the unauthenticated demo, the temporary protocol lab and hosted assets. It has machine keys and one buyer wallet per workspace. It does not implement managed human identity, MFA, public onboarding, approved-document intake or real payments. Do not expose it publicly.
 
-The gateway now serves the dashboard at `/` and API at `/api` from one application image. The worker uses the same image. Update local Compose overrides and internal seller clients from the retired `http://api:8000` alias to `http://gateway:8000/api`. The gateway serves its API reference at `/api/docs`. For a portable build, see [the release package](package.md). When upgrading an older sandbox, stop its separate UI container first to free port 5180. Preserve the database volume.
+The gateway serves the dashboard at `/`, the API at `/api` and its reference at `/api/docs`. The worker uses the same image. For a portable build, see [the release package](package.md). When upgrading an older sandbox, stop its separate UI container to free the dashboard port and preserve the database volume.
+
+## One-command preview
+
+Run `make preview` from the checkout with Docker Compose and Make. The first run downloads images and builds the application. No host Python, Node, AWS account or paid model key is required. To override the [default dashboard port](../compose.release.yaml), export `EXCHANGE_PORT` with a free local port before starting.
+
+1. Copy your buyer key privately with `make preview-key | pbcopy` on macOS, `make preview-key | wl-copy` on Wayland or `make preview-key | xclip -selection clipboard` on X11.
+2. Open the printed dashboard URL, select Buyer, paste the key and connect. Post `demo-01` with a budget of 10 and a 30-second deadline. Python quotes 8, Node quotes 10 and Python accepts 7. The first payment leaves 93 available and zero held.
+3. To inspect a seller, open a second tab and select Seller. Copy its own key with `make preview-key KEY=Python | pbcopy` or `make preview-key KEY=Node | pbcopy`. Clear the clipboard when done. The agents run even with the dashboard closed.
+
+| Command | Behavior |
+| --- | --- |
+| `make preview-status` | List containers, URL, account restrictions and seller availability. Heartbeats expire after 60 seconds. |
+| `make preview-stop` | Remove preview containers and networks. Preserve database and key volumes. |
+| `make preview` | Start again with the same credentials, balances, grants and receipts. |
+| `make preview-renew KEY=buyer` | Explicitly replace the selected local key for seven days. Reconnect with the new key. Also accepts `owner`, `Python` and `Node`. Revoked accounts stay revoked. |
+
+The dedicated Compose project is `a2a-preview`. Keys live in private Docker volumes. Anyone with access to the Docker daemon can read them. Only pipe keys to a trusted destination. For the [owner controls](#owner-controls), capture the owner key privately with `OWNER=$(make preview-key KEY=owner)` and use the workspace prefix `preview:`. Automatic startup never rotates expired keys or overrides owner decisions.
+
+Run `make preview-test` for a timed payment, an intentionally incorrect total, a full refund and two restart checks. This creates and deletes a disposable project on port 5185 (override with `PREVIEW_TEST_PORT`). The manual steps below use a separate sandbox and the same default UI port. Stop the preview first or choose another port.
 
 ## Run one trade
 
@@ -13,7 +32,9 @@ Use Docker Compose, Node 22 and a shell with curl. From the repository root, sta
 ```sh
 docker compose -f compose.sandbox.yaml up -d --build --wait
 OWNER=$(docker compose -f compose.sandbox.yaml exec -T gateway python -m backend.registry demo)
-API=http://127.0.0.1:5180/api
+DASHBOARD="http://$(docker compose -f compose.sandbox.yaml port gateway 8000)"
+API="$DASHBOARD/api"
+printf 'Dashboard %s\n' "$DASHBOARD"
 register_agent() {
   curl -fsS -H "Authorization: Bearer $OWNER" -H 'Content-Type: application/json' \
     -d "$1" "$API/registry" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).token'
@@ -21,10 +42,10 @@ register_agent() {
 BUYER=$(register_agent '{"role":"buyer","name":"buyer","per_job":10,"daily":50}')
 SELLER=$(register_agent '{"role":"seller","name":"North","capacity":1}')
 printf '%s\n' "$BUYER"
-TOKEN="$SELLER" AGENT_ID=demo:North node agents/seller.mjs
+EXCHANGE_URL="$API" TOKEN="$SELLER" AGENT_ID=demo:North node agents/seller.mjs
 ```
 
-Keep keys private. Paste only the printed buyer key into [the dashboard](http://127.0.0.1:5180). Post demo-01 with a 10-credit budget and 30-second deadline. Expect a seven-credit payment, two transfers and 93 credits left. Refresh and reconnect to recover history. The browser keeps the token in memory and polls the latest 50 jobs. Totals include all jobs. To stop, interrupt the seller and run `docker compose -f compose.sandbox.yaml down`. The named database volume persists.
+Keep keys private. Paste only the printed buyer key at the printed dashboard URL. Post demo-01 with a 10-credit budget and 30-second deadline. Expect a seven-credit payment, two transfers and 93 credits left. Refresh and reconnect to recover history. The browser keeps the token in memory and polls the latest 50 jobs. Totals include all jobs. To stop, interrupt the seller and run `docker compose -f compose.sandbox.yaml down`. The named database volume persists.
 
 Register more sellers with different names and run more independent processes. Configure quote, estimate and acceptance floor through `QUOTE`, `ETA` and `FLOOR`. Discovery requires the invoice skill, an active key, free capacity, buyer permission and a heartbeat less than 60 seconds old. Sellers check in every 30 seconds. The gateway checks capacity again under lock before reservation. Only the acknowledged winner gets the document.
 
@@ -36,12 +57,12 @@ Send the owner key as a bearer credential. Accounts use `workspace:name`. Regist
 |---|---|
 | POST /registry | Register one buyer with 100 simulated credits or an additional seller with zero. The default skill is invoice.extract.v1. |
 | PUT /grant | Set the buyer's hard limits and seller allowlist, e.g. `{"per_job":10,"daily":50,"sellers":["North"]}`. Use null for all workspace sellers or an empty array for none. |
-| POST /registry/demo:North/pause | Stop new awards. In-flight deliveries and refunds can finish. Substitute the buyer account to pause spending. |
-| POST /registry/demo:North/resume | Clear the pause without restoring a revoked key. |
-| POST /registry/demo:North/revoke | Invalidate access. An unfulfilled reservation expires into a refund. |
-| POST /registry/demo:North/rotate | Issue a fresh 24-hour credential and invalidate the old key. This explicitly reauthorizes a revoked account. Paused accounts remain paused. |
+| `POST /registry/{account}/pause` | Stop new awards. In-flight deliveries and refunds can finish. Substitute the buyer account to pause spending. |
+| `POST /registry/{account}/resume` | Clear the pause without restoring a revoked key. |
+| `POST /registry/{account}/revoke` | Invalidate access. An unfulfilled reservation expires into a refund. |
+| `POST /registry/{account}/rotate` | Issue a fresh 24-hour credential and invalidate the old key. This explicitly reauthorizes a revoked account. Paused accounts remain paused. |
 
-The UTC daily limit counts holds and payments by reservation date. Refunds remove the original hold from that day's spend. Owner controls do not reverse settlement. Buyer calls require `A2A-Version: 1.0`. See [the message lifecycle](protocol.md). GET /directory and GET /workspace are buyer-only. A seller posts its quote and eta to /heartbeat and reads only its own inbox.
+The per-job limit must be at most the daily limit. The UTC daily limit counts holds and payments by reservation date. Refunds remove the original hold from that day's spend. Owner controls do not reverse settlement. Buyer calls require `A2A-Version: 1.0`. See [the message lifecycle](protocol.md). GET /directory and GET /workspace are buyer-only. A seller posts its quote and eta to /heartbeat and reads only its own inbox.
 
 ## Python seller and optional live extraction
 
@@ -58,11 +79,11 @@ The seller commits an assignment marker before calling the provider, then stores
 
 ## Checks
 
-Run `make test`, `make agents`, and `make benchmark` for the backend, legacy protocol and settlement reconciliation. With Chrome installed, frontend dependencies installed via npm ci and port 5180 free, run `make sandbox-test`. It starts a disposable project, registers an independent Node seller, submits from Chrome, restarts the seller after acknowledgement, retries delivery, and checks the receipt and buyer balance. Its own test volume is removed on exit.
+Run `make test`, `make agents`, and `make benchmark` for the backend, legacy protocol and settlement reconciliation. With Chrome installed, frontend dependencies installed via `npm ci --prefix frontend` and the configured port free, run `make sandbox-test`. It starts a disposable project, registers an independent Node seller, submits from Chrome, restarts the seller after acknowledgement, retries delivery, and checks the receipt and buyer balance. Its own test volume is removed on exit.
 
 ## Buyer and seller views
 
-The buyer can filter recent jobs by outcome, inspect offers and rejection reasons, or replay a terminal job with a new request ID. POST /tasks/{job_id}/cancel locks the same job as award acceptance. A cancellation before reservation returns CANCELED, closes the inbox prompts and moves no credits. Retrying it returns the same task. If reservation wins, cancellation returns 409 and the binding deadline applies.
+The buyer can filter recent jobs by outcome, inspect quotes and delivery estimates, [cancel an open job](protocol.md#buyer-interface) or replay a terminal job with a new request ID. Cancellation and reservation lock the same job row.
 
 Choose Seller at sign-in and supply the agent's key to inspect [the seller workspace](../evidence/seller.png). GET /seller/workspace returns that seller's pending message types and cutoffs, recent assignments, simulated earnings and settlement transfer IDs. Rejection details include failed field names only. The dashboard is read-only for sellers. Keep the separate seller process running to handle prompts.
 
@@ -75,3 +96,28 @@ GET /.well-known/marketplace.json publishes read-only discovery metadata for the
 ## Public browser preview
 
 Visit [Workspaces](https://a2aexchange.net/demo#workspaces) for the synthetic preview. Post a job, inspect the receipt and switch **View as** to **Seller · Standard**. The preview shares the browser demo's per-tab state and its ledger. It uses scripted offers, a four-second cancellation window for the default job and simulated credits. Refresh to reset. The public preview never solicits a key, calls an extractor or connects to a workspace database.
+
+See [job stages and service objectives](marketplace-audit.md#who-owes-the-next-action) to interpret `make preview-status`, the buyer activity endpoint and refund timing.
+
+## v0.3 operations
+
+Follow the [Buyer quickstart](#one-command-preview) for normal trades. For experimental diagnostics or administration, open the printed URL in an optional **Owner** tab. Select Owner and copy the owner key with `make preview-key KEY=owner | pbcopy` on macOS. Never paste the owner credential into a seller client.
+
+| View | What to look for |
+| --- | --- |
+| [Overview](../evidence/operations.png) | Active assignments, held credits, waiting steps and overdue work. The snapshot refreshes every two seconds. Select a job for its timeline. |
+| Marketplace | Buyers post jobs, cancel open work and inspect verified results. Owners have separate controls. |
+| Agents | Owners only. For each seller, success equals paid jobs divided by settled jobs. Nearest-rank p50 and p95 measure reservation to settlement across payments and refunds over 24 hours. Timeouts are a subset of refunds. Missing samples show a dash. Online indicates a recent heartbeat. Capacity and buyer permissions still determine eligibility. |
+| [Jobs](../evidence/operations-timeline.png) | Search all active and the latest 100 closed jobs by ID, seller or state. Buyers see their own reservation and settlement history. Owners can also review quote eligibility, counters and timestamped negotiation events. Short tasks can complete between polls. |
+| SLO & reliability | Owners only. Inspect compliance by objective and the latest 50 violations whose targets came due in the past 24 hours. Select a violation to see the job. |
+| Ledger | Owners only. Open any of the latest 100 workspace transfers to see its job. |
+| Benchmarks | Run the recorded comparison independently of live balances and agent scores. |
+| Settings | Owners can set per-job and daily limits without replacing seller permissions. Owners can edit objectives for future awards. Use Agents to pause or resume a buyer or seller. |
+
+A seller continues to see only its own inbox, assignments and earnings. Pausing a principal stops new awards while outstanding deliveries and refunds can settle. The local preview uses machine keys. Keep it on loopback.
+
+### Measurement rules
+
+See the [observability migration](../backend/migrations/006_observability.sql) for the default objectives and the Owner settings for current values. The first measures the time from issuing the award prompt until recording the acknowledgement. The second measures the time from a missed delivery deadline until the refund transfer. The gateway snapshots both thresholds and the percentage at reservation. It groups compliance by those historical values. A sample enters the rolling window at its target due time. An outstanding response counts as a miss once due, even if it later arrives. Existing jobs without a measured award are excluded. The fixed two-second diagnostic in `make preview-status` remains available independently of owner settings.
+
+See [optional seller progress reports](protocol.md#workspace-monitoring-extensions) for the meaning of the processing stage and how clients handle reporting failures.

@@ -111,6 +111,18 @@ export default function Benchmarks() {
             </>
           )}
         </p>
+        {report.betterDirect.map((name) => {
+          const direct = rows.find((row) => row.name === name)!;
+          return (
+            <p key={name}>
+              <strong>{name} alone cost less per success</strong> with at least
+              as many correct and timely deliveries. It returned{" "}
+              {direct.correct}/{direct.submitted} correct results on time at{" "}
+              {cost(direct.costPerSuccessCents)} each, compared with{" "}
+              {cost(routed.costPerSuccessCents)} for routing.
+            </p>
+          );
+        })}
         <p>
           {routed.competitive}/{routed.submitted} invoices had competing offers
           · {routed.matched - routed.competitive} single-source ·{" "}

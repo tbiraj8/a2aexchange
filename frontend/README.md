@@ -2,9 +2,19 @@
 
 The UI is a separate React + TypeScript project. Use Vite for the
 browser build and keep its package manifest, lockfile and component tests
-inside this directory. Run `npm ci && npm run dev` here with the API running on port 8000 and the Compose UI stopped.
+inside this directory. Run `npm ci && npm run dev` here with the demo API running and the Compose UI stopped.
 
-## Request flow
+## Dashboard modes
+
+| Mode | Entry point | Data source |
+| --- | --- | --- |
+| Local demo | `npm run dev` | Shared FastAPI demo via the [Vite proxy](vite.config.ts) |
+| Workspace | `make preview` from the repository root | Authenticated gateway and PostgreSQL. Follow the [Buyer quickstart](../docs/agent-sandbox.md#one-command-preview). |
+| Hosted demo | `npm run build:hosted` | Recorded fixtures and tab-local state |
+
+The [package build](../Dockerfile) selects gateway mode. [Gateway](src/Gateway.tsx) connects a single role per tab. [Operations](src/Operations.tsx) polls the gateway and renders the permitted views. The server enforces [role boundaries](../docs/protocol.md#workspace-monitoring-extensions). Run `make sandbox-test` from the repository root to exercise the workspace in Chrome.
+
+## Local demo request flow
 
 1. Fetch `GET /invoices` and the consistent `GET /snapshot` view on page load.
    The invoice selector uses a fixture key such as `demo-01`. The printed
@@ -22,8 +32,7 @@ inside this directory. Run `npm ci && npm run dev` here with the API running on 
 ## Independent deployment
 
 Keep HTTP calls in the shared API helper. Use a relative `/api` prefix.
-The development proxy strips that prefix and forwards requests to
-`http://127.0.0.1:8000`. Any future API deployment should preserve that contract.
+The [development proxy](vite.config.ts) strips that prefix before forwarding to the demo API. The packaged gateway serves its API under the prefix directly.
 
 The [static hosting build](../infra/README.md) uses an in-memory simulation and no API. A future authenticated AWS layout could use Route 53 to resolve the app hostname to CloudFront.
 In that future layout CloudFront would serve the static React build and send

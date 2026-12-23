@@ -142,6 +142,24 @@ def poll_messages(client):
             return
 
 
+def report_processing(client, prompt):
+    """Only a closed assignment or a permanent rejection should stop extraction."""
+    try:
+        with client.stream(
+            "POST",
+            f"/jobs/{prompt['job_id']}/processing",
+            json={"assignment_id": prompt["payload"]["assignment_id"]},
+            timeout=0.5,
+        ) as response:
+            if response.status_code in (404, 409):
+                return False
+            if response.status_code not in (408, 429) and response.status_code < 500:
+                response.raise_for_status()
+    except httpx.TransportError:
+        pass  # Progress is optional. Do not retry it ahead of delivery.
+    return True
+
+
 def serve(client, max_iterations=None):
     delay = 0.5
     heartbeat_at = 0
@@ -164,6 +182,9 @@ def serve(client, max_iterations=None):
                 ).raise_for_status()
                 heartbeat_at = time.monotonic() + 30
             for prompt in poll_messages(client):
+                if prompt["kind"] == "input" and prompt["payload"].get("report_processing"):
+                    if not report_processing(client, prompt):
+                        continue
                 reply = answer(prompt)
                 if reply is None:
                     continue

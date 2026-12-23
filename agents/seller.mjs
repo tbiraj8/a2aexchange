@@ -9,20 +9,36 @@ if (!TOKEN || !AGENT_ID) throw Error("Set TOKEN and AGENT_ID");
 const quote = Number(process.env.QUOTE ?? 8),
   eta = Number(process.env.ETA ?? 5),
   floor = Number(process.env.FLOOR ?? 7);
-async function call(path, body) {
-  const r = await fetch(EXCHANGE_URL + path, {
+function request(path, body, timeout) {
+  return fetch(EXCHANGE_URL + path, {
     method: body ? "POST" : "GET",
     headers: {
       Authorization: "Bearer " + TOKEN,
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(timeout),
     redirect: "error",
   });
+}
+async function call(path, body) {
+  const r = await request(path, body, 5000);
   if (r.status === 409) return null;
   if (!r.ok) throw Error("HTTP " + r.status);
   return r.json();
+}
+async function reportProcessing(path, assignment_id) {
+  let r;
+  try {
+    r = await request(path + "/processing", { assignment_id }, 500);
+  } catch (error) {
+    if (error instanceof TypeError || error.name === "TimeoutError") return true;
+    throw error;
+  }
+  r.body?.cancel().catch(() => {});
+  if (r.status === 404 || r.status === 409) return false;
+  if (r.ok || r.status === 408 || r.status === 429 || r.status >= 500) return true;
+  throw Error("HTTP " + r.status);
 }
 function respond({ kind, payload }) {
   const assignment_id = payload.assignment_id;
@@ -65,8 +81,11 @@ while (true) {
       for (const p of page) {
         if (p.id <= after) continue;
         after = p.id;
-        const reply = { prompt_id: p.id, ...respond(p) };
         const path = "/jobs/" + p.job_id;
+        if (p.kind === "input" && p.payload.report_processing) {
+          if (!(await reportProcessing(path, p.payload.assignment_id))) continue;
+        }
+        const reply = { prompt_id: p.id, ...respond(p) };
         const ack = await call(path + "/messages", reply);
         if (ack && reply.type === "ack" && process.env.EXIT_AFTER_ACK === "1")
           process.exit(0);

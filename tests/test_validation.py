@@ -101,3 +101,59 @@ def test_ten_percent_gate_uses_exact_integer_cross_products():
         assert report_fail["direct"][report_fail["baseline_index"]][metric] == 100
         assert report_fail["routed"][metric] == 91
         assert report_fail["passed"] is False
+
+
+def test_report_separates_competition_from_coverage_and_flags_better_provider():
+    label = Label.model_validate(ANSWERS["demo-01"])
+
+    def attempt(quote, cost=0, elapsed=None):
+        delivered = elapsed is not None
+        return dict(
+            quote=quote, eta=2, cost_micros=cost, review_seconds=0, elapsed_ms=elapsed,
+            outcome="delivered" if delivered else "missing",
+            result=label.model_dump() if delivered else None, released=delivered,
+        )
+
+    def case(a, b):
+        return dict(layout="sample", budget=10, deadline_seconds=10, attempts={"a": a, "b": b})
+
+    cases = {
+        "two": case(attempt(5, 90, 3000), attempt(9, 10, 1000)),
+        "one": case(attempt(11), attempt(9, 10, 2000)),
+        "none": case(attempt(11), attempt(12)),
+        "tie": case(attempt(5, 50, 500), attempt(5, 10, 700)),
+    }
+    study = Study(approved_held_out=False, primary="cost", cases=cases)
+    report = evaluate(study, dict.fromkeys(cases, label))
+    assert report["competition"] == dict(
+        unmatched=1, single_source=1, multiple_offers=2, mean_quote_spread_credits=2,
+    )
+    assert report["better_direct_indices"] == [1]
+    assert report["routed"]["timed"] == 3
+    assert report["routed"]["p50_ms"] == 2000
+    assert report["routed"]["p95_ms"] == 3000
+    assert report["routed"]["cost"] == 150
+    assert label.vendor not in json.dumps(report)
+
+
+def test_excluded_offer_cannot_hide_a_timed_or_completed_attempt():
+    import pytest
+
+    label = Label.model_validate(ANSWERS["demo-01"])
+    excluded = dict(
+        quote=11, eta=1, cost_micros=0, review_seconds=0, outcome="missing",
+        elapsed_ms=None, result=None, released=False,
+    )
+    study = Study(approved_held_out=False, primary="review", cases={
+        "one": dict(layout="sample", budget=10, deadline_seconds=10,
+                    attempts={"a": excluded, "b": excluded}),
+    })
+    report = evaluate(study, {"one": label})
+    assert report["competition"]["mean_quote_spread_credits"] is None
+    assert report["routed"]["p95_ms"] is None
+    assert not report["passed"]
+    for changes in ({"elapsed_ms": 0}, {"result": {}}):
+        attempt = study.cases["one"].attempts["a"]
+        study.cases["one"].attempts["a"] = attempt.model_copy(update={**excluded, **changes})
+        with pytest.raises(ValueError, match="Excluded offers"):
+            evaluate(study, {"one": label})

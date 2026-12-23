@@ -2,13 +2,13 @@
 
 For a sustained $0 incremental AWS bill, run [the local workspace](../../docs/agent-sandbox.md). This optional lab tests a remote gateway and worker for four hours. It has no public API, real payments, backups, production data or DNS changes. Only the operator's SSH tunnel should reach it. Use synthetic invoices only.
 
-[Free Plan eligibility](https://aws.amazon.com/free/free-tier-faqs/) is limited to new customers. The current term is up to six months. [Lightsail bills by the hour](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html) until deletion, including time stopped. Four hours at $12 per month costs roughly $0.07 before credits. Credits, other usage, overages and account restrictions can change the outcome. No alert or timer guarantees zero charges.
+Check [Free Plan eligibility](https://aws.amazon.com/free/free-tier-faqs/) and [Lightsail billing](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html) for the selected account and bundle before launch. No alert or timer guarantees zero charges.
 
 ## Optional billing alert in prod
 
 Use the same GitHub environment, `prod`, as [site delivery](../DELIVERY.md#production-environment). The lab has no separate deployment environment. Keep domain registration and DNS in the existing account. Only configure the GitHub billing workflow for the account selected by `prod`. To test in a separate account use the local CLI below and leave site delivery unchanged.
 
-First follow the production environment protection instructions. Run `gh api repos/tbiraj8/a2aexchange/actions/oidc/customization/sub --jq .sub_claim_prefix` and compare the returned prefix plus `:environment:prod` with the exact subject in [github.yaml](github.yaml). Stop if they differ.
+First follow the production environment protection instructions. Run `gh api 'repos/{owner}/{repo}/actions/oidc/customization/sub' --jq .sub_claim_prefix` and compare the returned prefix plus `:environment:prod` with the exact subject in [github.yaml](github.yaml). Stop if they differ.
 
 The account owner reviews and deploys the budget access stack once. Check the caller account before deploying. Set `CreateProvider=no` when the account already has a GitHub OIDC provider with the audience `sts.amazonaws.com`. If a previous access stack owns that provider, update the same stack and review the role replacement instead of creating a duplicate provider.
 
@@ -58,7 +58,7 @@ Save the printed LAB and HOST assignments. Verify the SSH host fingerprint throu
 HOST="$HOST" SSH_KEY="$SSH_KEY" bash infra/lab/connect.sh
 ```
 
-Keep the terminal open. In another terminal set OWNER privately to the returned token and follow [Run one trade](../../docs/agent-sandbox.md#run-one-trade) starting at the API assignment. The seller runs on your machine. To reconnect use `ssh -i "$SSH_KEY" -N -L 127.0.0.1:5180:127.0.0.1:5180 "ubuntu@$HOST"`.
+Keep the terminal open. In another terminal set `OWNER` privately to the returned token and `API` to the tunnel URL printed by [connect.sh](connect.sh) with `/api` appended. Follow [Run one trade](../../docs/agent-sandbox.md#run-one-trade) starting at the `register_agent` function. The seller runs locally. Rerun the connection script to reopen the tunnel.
 
 ## Finish and verify
 
