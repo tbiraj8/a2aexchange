@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from backend import operations
 from backend.activity import STAGE_SQL, activity
@@ -259,7 +259,7 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
         deadline=job["deadline_at"].isoformat(),
         stage=job["stage"],
         next_action=job["next_action"].isoformat() if job["next_action"] else None,
-        offers=[{k: b[k] for k in ("id", "quote", "eta", "reason")} for b in job["bids"]],
+        offers=[{k: b[k] for k in ("id", "quote", "eta")} for b in job["bids"]],
         invoice_id=job["invoice_id"],
         budget=job["budget"],
         deadline_seconds=job["deadline_seconds"],
@@ -378,7 +378,18 @@ def receipt(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
     return data
 
 
-class Registration(Strict):
+class Limits(Strict):
+    per_job: PositiveInt32
+    daily: PositiveInt32
+
+    @model_validator(mode="after")
+    def check_limits(self):
+        if self.per_job > self.daily:
+            raise ValueError("Per-job limit cannot exceed the daily limit")
+        return self
+
+
+class Registration(Limits):
     name: str = Field(pattern=NAME)
     role: Literal["buyer", "seller"]
     per_job: PositiveInt32 = 10
@@ -435,9 +446,7 @@ def manage(
     return dict(account=account, action=action)
 
 
-class SpendingGrant(Strict):
-    per_job: PositiveInt32
-    daily: PositiveInt32
+class SpendingGrant(Limits):
     sellers: list[Annotated[str, Field(pattern=NAME)]] | None = Field(max_length=100)
 
 
@@ -555,11 +564,6 @@ def operations_view(agent=Depends(identity), db=Depends(get_db)):
 @app.get("/operations/jobs/{job_id}")
 def job_timeline(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
     return operations.timeline(db, agent, job_id)
-
-
-class Limits(Strict):
-    per_job: PositiveInt32
-    daily: PositiveInt32
 
 
 class Objectives(Strict):

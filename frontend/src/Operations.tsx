@@ -57,7 +57,17 @@ type Objective = {
   total: number;
 };
 type Summary = {
-  role: string;
+  jobs: Job[];
+  activity: Record<string, number>;
+} & (
+  | {
+      role: "buyer";
+      grant: { account: string; per_job: number; daily: number };
+    }
+  | OwnerSummary
+);
+type OwnerSummary = {
+  role: "owner";
   grant: {
     account: string;
     per_job: number;
@@ -67,8 +77,6 @@ type Summary = {
     target_pct: number;
   };
   agents: Agent[];
-  jobs: Job[];
-  activity: Record<string, number>;
   reliability: {
     groups: Objective[];
     violations: (Objective & {
@@ -96,7 +104,7 @@ type Detail = {
   seller: string | null;
   budget: number;
   deadline_seconds: number;
-  bids: {
+  bids?: {
     id: string;
     quote: number;
     counter: number | null;
@@ -157,6 +165,7 @@ async function request(
 }
 
 function awardReason(detail: Detail) {
+  if (!detail.bids) return "";
   const winner = detail.bids.find((b) => b.id === detail.seller);
   if (!winner) return "";
   const samePrice = detail.bids.filter(
@@ -201,10 +210,10 @@ function Timeline({ detail }: { detail: Detail }) {
           <strong>
             {short(detail.seller)} accepted {detail.price} cr
           </strong>
-          <p>{awardReason(detail)}</p>
+          {detail.bids && <p>{awardReason(detail)}</p>}
         </div>
       )}
-      {detail.bids.map((b) => (
+      {detail.bids?.map((b) => (
         <div key={b.id} className="line">
           <b>{short(b.id)}</b>
           <span>
@@ -241,7 +250,7 @@ function Targets({
   save,
   busy,
 }: {
-  data: Summary;
+  data: OwnerSummary;
   save: (path: string, body: object) => Promise<boolean>;
   busy: boolean;
 }) {
@@ -276,8 +285,10 @@ function Targets({
   }, [grant.ack_ms, grant.refund_ms, grant.target_pct, objectivesDirty]);
   async function submit(e: FormEvent<HTMLFormElement>, path: string) {
     e.preventDefault();
-    const values: Record<string, number> = {};
-    new FormData(e.currentTarget).forEach((v, k) => (values[k] = Number(v)));
+    const fields = path === "operations/limits" ? limits : objectives;
+    const values = Object.fromEntries(
+      Object.entries(fields).map(([name, value]) => [name, Number(value)]),
+    );
     const editVersion =
       path === "operations/limits"
         ? limitsEdit.current
@@ -298,7 +309,7 @@ function Targets({
         <h2>Buyer spending limits</h2>
         <p>
           {grant.account} · Simulated credits. Existing seller permissions stay
-          in place.
+          in place. The per-job limit cannot exceed the daily limit.
         </p>
         <label>
           Per job (cr)
@@ -308,7 +319,7 @@ function Targets({
             type="number"
             required
             min={1}
-            max={2147483647}
+            max={Number(limits.daily) || 2147483647}
             value={limits.per_job}
             onChange={(e) => {
               limitsEdit.current += 1;
@@ -494,6 +505,10 @@ export default function Operations({
       refresh((v) => v + 1);
       return true;
     } catch (e) {
+      if (e instanceof AuthError) {
+        logout();
+        return false;
+      }
       setFailed(true);
       setNotice((e as Error).message);
       return false;
@@ -556,7 +571,11 @@ export default function Operations({
     <>
       <nav aria-label="Workspace" className="ops-nav">
         {(Object.keys(pages) as Page[]).map((p) => {
-          if ((owner && p === "Marketplace") || (!owner && p === "Settings"))
+          if (
+            (owner && p === "Marketplace") ||
+            (!owner &&
+              !["Marketplace", "Overview", "Jobs", "Benchmarks"].includes(p))
+          )
             return null;
           const Icon = pages[p];
           return (
@@ -668,7 +687,7 @@ export default function Operations({
                     </div>
                   </>
                 )}
-                {page === "Agents" && (
+                {page === "Agents" && data.role === "owner" && (
                   <section className="card">
                     <h2>
                       <Users /> Workspace agents
@@ -804,7 +823,7 @@ export default function Operations({
                     )}
                   </div>
                 )}
-                {page === "SLO & reliability" && (
+                {page === "SLO & reliability" && data.role === "owner" && (
                   <>
                     <section className="card">
                       <h2>
@@ -882,7 +901,7 @@ export default function Operations({
                     </section>
                   </>
                 )}
-                {page === "Ledger" && (
+                {page === "Ledger" && data.role === "owner" && (
                   <section className="card">
                     <h2>
                       <BookOpen /> Latest 100 transfers
@@ -915,7 +934,7 @@ export default function Operations({
                     )}
                   </section>
                 )}
-                {page === "Settings" && owner && (
+                {page === "Settings" && data.role === "owner" && (
                   <Targets data={data} save={change} busy={busy} />
                 )}
               </>

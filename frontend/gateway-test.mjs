@@ -134,6 +134,12 @@ try {
       .getByRole("navigation")
       .getByRole("button", { name, exact: true })
       .click();
+  for (const name of ["Agents", "SLO & reliability", "Ledger", "Settings"]) {
+    assert.equal(
+      await page.getByRole("button", { name, exact: true }).count(),
+      0,
+    );
+  }
   await tab("Overview");
   await page.locator(".ops .job-list").getByText("Awaiting result").waitFor();
   if (process.env.OPS_SCREENSHOT)
@@ -147,11 +153,18 @@ try {
   assert.match(await page.locator(".cash").innerText(), /93 cr.*0 cr/s);
   if (process.env.GATEWAY_SCREENSHOT)
     await page.screenshot({ path: "evidence/gateway.png", fullPage: true });
-  await grant(8, 7);
+  await tab("Jobs");
+  await page.locator(".ops .job-list button").click();
+  await page.locator(".trace").getByText("SETTLE · 7 cr").waitFor();
+  assert.equal(await page.getByText(/The exchange countered/).count(), 0);
+  await tab("Marketplace");
+  await grant(7, 7);
   const capped = page.getByRole("button", { name: "Daily limit reached" });
   await capped.waitFor();
   assert.equal(await capped.isDisabled(), true);
-  const replayJob = page.getByRole("button", { name: /Replay as new job/ });
+  const replayJob = page.getByRole("button", {
+    name: /Replay exceeds current per-job limit/,
+  });
   assert.equal(await replayJob.isDisabled(), true);
   if (process.env.PREVIEW_SCREENSHOT)
     await page.screenshot({
@@ -199,6 +212,13 @@ try {
   await page.getByRole("button", { name: "Resume North" }).click();
   await page.getByRole("button", { name: "Pause North" }).waitFor();
   await tab("Settings");
+  await page.getByLabel("Daily (cr, UTC)").fill("7");
+  assert.equal(
+    await page
+      .getByLabel("Per job (cr)")
+      .evaluate((input) => input.validity.rangeOverflow),
+    true,
+  );
   await page.getByLabel("Daily (cr, UTC)").fill("75");
   await page.route(
     "**/api/operations/limits",
@@ -282,6 +302,21 @@ try {
       path: "evidence/operations-timeline.png",
       fullPage: true,
     });
+  }
+  for (const status of [401, 403]) {
+    if (status === 403) {
+      await page.getByLabel("Owner key").fill(owner);
+      await page.getByRole("button", { name: "Connect" }).click();
+    }
+    await tab("Settings");
+    await page.route(
+      "**/api/operations/limits",
+      (route) => route.fulfill({ status }),
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Save limits" }).click();
+    await page.getByLabel("Owner key").waitFor();
+    assert.equal(await page.getByLabel("Owner key").inputValue(), "");
   }
   console.log(
     "Buyer posted from React. Independent seller restarted after ACK, delivered twice, settled once. Buyer 93, reserve 0.",

@@ -161,7 +161,7 @@ def test_grant_rechecked_before_reservation(api, action):
 
 
 def test_intake_blocks_paused_over_cap_and_exhausted_daily_buyers(api):
-    owner, buyer, seller = setup(api, daily=7, per_job=10)
+    owner, buyer, seller = setup(api)
 
     def submit_job(budget=10, mid=None):
         body = dict(
@@ -182,15 +182,16 @@ def test_intake_blocks_paused_over_cap_and_exhausted_daily_buyers(api):
     assert api.put("/grant", headers=owner, json=dict(per_job=6, daily=7, sellers=None)).is_success
     assert submit_job(budget=10).status_code == 403
     assert api.get("/agents/a:fourth/messages", headers=seller).json() == []
-    assert api.put("/grant", headers=owner, json=dict(per_job=10, daily=7, sellers=None)).is_success
+    assert api.put("/grant", headers=owner, json=dict(per_job=10, daily=10, sellers=None)).is_success
 
-    # Valid job uses the full 7-credit daily allowance on reservation.
+    # Lower the daily allowance to the reserved amount after award.
     mid = str(uuid4())
     first = submit_job(budget=10, mid=mid)
     assert first.status_code == 200, first.text
     jid = first.json()["task"]["id"]
     assert respond(api, seller, jid, "offer", credits=8, eta=2).is_success
     assert respond(api, seller, jid, "decision", accept=True).is_success
+    assert api.put("/grant", headers=owner, json=dict(per_job=7, daily=7, sellers=None)).is_success
     pending = [
         (p["id"], p["job_id"], p["kind"])
         for p in api.get("/agents/a:fourth/messages", headers=seller).json()
@@ -203,7 +204,9 @@ def test_intake_blocks_paused_over_cap_and_exhausted_daily_buyers(api):
         for p in api.get("/agents/a:fourth/messages", headers=seller).json()
     ] == pending
     # A new job is rejected before inviting sellers while preserving the active award.
-    assert submit_job(budget=10).status_code == 403
+    rejected = submit_job(budget=7)
+    assert rejected.status_code == 403
+    assert rejected.json()["detail"] == "Daily spending cap reached"
     assert [
         (p["id"], p["job_id"], p["kind"])
         for p in api.get("/agents/a:fourth/messages", headers=seller).json()
@@ -502,7 +505,17 @@ def test_operations_roles_isolation_progress_and_metrics(api):
     assert first.is_success and first.json() == api.post(progress, headers=seller, json=data).json()
     assert api.get("/operations", headers=owner).json()["jobs"][0]["stage"] == "processing"
     assert respond(api, seller, jid, "delivery", result={}, **data).is_success
-    timeline = api.get(path, headers=buyer).json()
+    summary = api.get("/operations", headers=buyer).json()
+    assert summary["jobs"][0]["id"] == jid
+    assert not {"agents", "reliability", "transfers"} & summary.keys()
+    history = api.get(path, headers=buyer).json()
+    assert history["state"] == "REFUNDED" and "bids" not in history
+    assert [e["message"] for e in history["events"]] == ["RESERVE · 7 cr", "SETTLE · 7 cr"]
+    offers = api.get(f"/tasks/{jid}", headers=buyer).json()["metadata"]["offers"]
+    assert offers == [{"id": "a:fourth", "quote": 8, "eta": 2}]
+    receipt = api.get(f"/jobs/{jid}/receipt", headers=buyer).json()
+    assert receipt["transfers"] == [e["id"] for e in history["events"]]
+    timeline = api.get(path, headers=owner).json()
     assert timeline["state"] == "REFUNDED"
     assert sum("processing" in e["message"] for e in timeline["events"]) == 1
     assert timeline["bids"][0]["counter"] == 7
@@ -515,6 +528,19 @@ def test_operations_roles_isolation_progress_and_metrics(api):
     assert stats["timeouts"] == stats["paid"] == 0
     assert stats["p50"] == stats["p95"] and stats["p50"] > 0
     assert api.get("/operations", headers=other).json()["transfers"] == []
+
+
+def test_spending_limits_reject_inverted_caps_and_allow_equality(api):
+    owner, buyer, _ = setup(api)
+    invalid = dict(per_job=12, daily=11)
+    registration = dict(name="another", role="buyer", **invalid)
+    assert api.post("/registry", headers=owner, json=registration).status_code == 422
+    for path, extra in [("/grant", {"sellers": None}), ("/operations/limits", {})]:
+        assert api.put(path, headers=owner, json={**invalid, **extra}).status_code == 422
+        current = api.get("/workspace", headers=buyer).json()
+        assert current["per_job"] == current["daily"] == 10
+        valid = dict(per_job=10, daily=10, **extra)
+        assert api.put(path, headers=owner, json=valid).is_success
 
 
 def test_owner_changes_preserve_allowlist_and_historical_slo_targets(api):
@@ -537,13 +563,13 @@ def test_owner_changes_preserve_allowlist_and_historical_slo_targets(api):
         db.execute("""UPDATE jobs SET created_at=now()-interval '35 seconds',
             deadline_at=now()-interval '1 second',next_action=now()-interval '1 second'
             WHERE id=%s""", (jid,))
-    report = api.get("/operations", headers=buyer).json()
+    report = api.get("/operations", headers=owner).json()
     assert report["grant"]["ack_ms"] == 3000
     missed = report["reliability"]["violations"]
     assert {(m["metric"], m["limit_ms"], m["target_pct"]) for m in missed} == {
         ("ack",100,95), ("refund",250,95)
     }
     worker.run_worker(max_iterations=1)
-    report = api.get("/operations", headers=buyer).json()
+    report = api.get("/operations", headers=owner).json()
     assert len(report["reliability"]["violations"]) == 2
     assert report["agents"][1]["timeouts"] == 1

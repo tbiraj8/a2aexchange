@@ -40,7 +40,7 @@ type Details = Order & {
   stage?: keyof typeof stages;
   next_action?: string;
   deadline: string;
-  offers: { id: string; quote: number; eta: number; reason: string }[];
+  offers: { id: string; quote: number; eta: number }[];
   id: string;
   transfers: number[];
   assignment_id: string | null;
@@ -363,7 +363,7 @@ export default function Buyer({
                     <summary>Offers ({detail.offers.length})</summary>
                     {detail.offers.map((b) => (
                       <p key={b.id}>
-                        {b.id} · {b.quote} cr · {b.eta}s · {b.reason}
+                        {b.id} · {b.quote} cr · {b.eta}s
                       </p>
                     ))}
                   </details>

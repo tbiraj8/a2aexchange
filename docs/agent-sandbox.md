@@ -60,7 +60,7 @@ Send the owner key as a bearer credential. Accounts use `workspace:name`. Regist
 | POST /registry/demo:North/revoke | Invalidate access. An unfulfilled reservation expires into a refund. |
 | POST /registry/demo:North/rotate | Issue a fresh 24-hour credential and invalidate the old key. This explicitly reauthorizes a revoked account. Paused accounts remain paused. |
 
-The UTC daily limit counts holds and payments by reservation date. Refunds remove the original hold from that day's spend. Owner controls do not reverse settlement. Buyer calls require `A2A-Version: 1.0`. See [the message lifecycle](protocol.md). GET /directory and GET /workspace are buyer-only. A seller posts its quote and eta to /heartbeat and reads only its own inbox.
+The per-job limit must be at most the daily limit. The UTC daily limit counts holds and payments by reservation date. Refunds remove the original hold from that day's spend. Owner controls do not reverse settlement. Buyer calls require `A2A-Version: 1.0`. See [the message lifecycle](protocol.md). GET /directory and GET /workspace are buyer-only. A seller posts its quote and eta to /heartbeat and reads only its own inbox.
 
 ## Python seller and optional live extraction
 
@@ -81,7 +81,7 @@ Run `make test`, `make agents`, and `make benchmark` for the backend, legacy pro
 
 ## Buyer and seller views
 
-The buyer can filter recent jobs by outcome, inspect offers and rejection reasons, or replay a terminal job with a new request ID. POST /tasks/{job_id}/cancel locks the same job as award acceptance. A cancellation before reservation returns CANCELED, closes the inbox prompts and moves no credits. Retrying it returns the same task. If reservation wins, cancellation returns 409 and the binding deadline applies.
+The buyer can filter recent jobs by outcome, inspect quotes and delivery estimates, or replay a terminal job with a new request ID. POST /tasks/{job_id}/cancel locks the same job as award acceptance. A cancellation before reservation returns CANCELED, closes the inbox prompts and moves no credits. Retrying it returns the same task. If reservation wins, cancellation returns 409 and the binding deadline applies.
 
 Choose Seller at sign-in and supply the agent's key to inspect [the seller workspace](../evidence/seller.png). GET /seller/workspace returns that seller's pending message types and cutoffs, recent assignments, simulated earnings and settlement transfer IDs. Rejection details include failed field names only. The dashboard is read-only for sellers. Keep the separate seller process running to handle prompts.
 
@@ -105,10 +105,10 @@ Start with `make preview`. Connect in two tabs at [localhost:5180](http://127.0.
 | --- | --- |
 | [Overview](../evidence/operations.png) | Active assignments, held credits, waiting steps and overdue work. The snapshot refreshes every two seconds. Select a job for its timeline. |
 | Marketplace | Buyers post jobs, cancel open work and inspect verified results. Owners have separate controls. |
-| Agents | For each seller, success equals paid jobs divided by settled jobs. Nearest-rank p50 and p95 measure reservation to settlement across payments and refunds over 24 hours. Timeouts are a subset of refunds. Missing samples show a dash. Online indicates a recent heartbeat. Capacity and buyer permissions still determine eligibility. |
-| [Jobs](../evidence/operations-timeline.png) | Search all active and the latest 100 closed jobs by ID, seller or state. Review quote eligibility, counters and timestamped events. Short tasks can complete between polls. |
-| SLO & reliability | Inspect compliance by objective and the latest 50 violations whose targets came due in the past 24 hours. Select a violation to see the job. |
-| Ledger | Open any of the latest 100 workspace transfers to see its job. |
+| Agents | Owners only. For each seller, success equals paid jobs divided by settled jobs. Nearest-rank p50 and p95 measure reservation to settlement across payments and refunds over 24 hours. Timeouts are a subset of refunds. Missing samples show a dash. Online indicates a recent heartbeat. Capacity and buyer permissions still determine eligibility. |
+| [Jobs](../evidence/operations-timeline.png) | Search all active and the latest 100 closed jobs by ID, seller or state. Buyers see their own reservation and settlement history. Owners can also review quote eligibility, counters and timestamped negotiation events. Short tasks can complete between polls. |
+| SLO & reliability | Owners only. Inspect compliance by objective and the latest 50 violations whose targets came due in the past 24 hours. Select a violation to see the job. |
+| Ledger | Owners only. Open any of the latest 100 workspace transfers to see its job. |
 | Benchmarks | Run the recorded comparison independently of live balances and agent scores. |
 | Settings | Owners can set per-job and daily limits without replacing seller permissions. Owners can edit objectives for future awards. Use Agents to pause or resume a buyer or seller. |
 

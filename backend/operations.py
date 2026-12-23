@@ -15,8 +15,9 @@ def reader(db, account):
         raise HTTPException(403, "Buyer or owner required")
     buyer = db.execute(
         """SELECT account, per_job, daily, ack_ms, refund_ms, target_pct
-           FROM principals WHERE workspace=%s AND role='buyer'""",
-        (actor["workspace"],),
+           FROM principals WHERE workspace=%s AND role='buyer'
+             AND (%s OR account=%s)""",
+        (actor["workspace"], actor["role"] == "owner", account),
     ).fetchone()
     if not buyer:
         raise HTTPException(409, "Register a buyer first")
@@ -106,20 +107,25 @@ def overview(db, account):
         ) jobs ORDER BY next_action NULLS LAST,created_at DESC""",
         (buyer, buyer),
     ).fetchall()
+    summary = dict(role=actor["role"], activity=activity(db, buyer), jobs=jobs)
+    if actor["role"] == "buyer":
+        summary["grant"] = {k: grant[k] for k in ("account", "per_job", "daily")}
+        return summary
+
     transfers = db.execute(
         """SELECT t.id,t.job_id,t.at,t.phase,t.source,t.destination,t.amount
            FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE j.buyer_account=%s
            ORDER BY t.id DESC LIMIT 100""", (buyer,)
     ).fetchall()
     return dict(
-        role=actor["role"], grant=grant, activity=activity(db, buyer), jobs=jobs,
+        **summary, grant=grant,
         agents=performance(db, actor["workspace"], buyer),
         reliability=reliability(db, buyer), transfers=transfers,
     )
 
 
 def timeline(db, account, job_id):
-    _, grant = reader(db, account)
+    actor, grant = reader(db, account)
     job = db.execute(
         """SELECT id,state,reason,price,seller,budget,deadline_seconds,bids,processing_at
            FROM jobs WHERE id=%s AND buyer_account=%s AND transport='inbox'""",
@@ -127,6 +133,15 @@ def timeline(db, account, job_id):
     ).fetchone()
     if not job:
         raise HTTPException(404, "Unknown job")
+    if actor["role"] == "buyer":
+        # Free-text events can disclose other bids and counter decisions.
+        del job["bids"]
+        job["events"] = db.execute(
+            """SELECT id,at,phase || ' · ' || amount || ' cr' AS message
+               FROM transfers WHERE job_id=%s ORDER BY id""", (job_id,)
+        ).fetchall()
+        return job
+
     job["bids"] = [
         {k: bid.get(k) for k in ("id", "quote", "eta", "counter", "reason")}
         for bid in sorted(job["bids"], key=lambda bid: (bid["quote"], bid["id"]))
