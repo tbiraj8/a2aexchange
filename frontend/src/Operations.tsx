@@ -456,6 +456,7 @@ export default function Operations({
   const [hasLoadedMore, setHasLoadedMore] = useState(false);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditCursor, setAuditCursor] = useState<number | null>(null);
+  const [auditHasMore, setAuditHasMore] = useState(false);
   const [statementJobId, setStatementJobId] = useState("");
   useEffect(() => {
     let active = true,
@@ -480,8 +481,13 @@ export default function Operations({
           setData(summary);
           setDetail(job);
           if (audit) {
-            setAuditEvents(audit.events);
-            setAuditCursor(audit.next_before_id);
+            setAuditEvents((prev) => {
+              if (!auditHasMore || !prev.length) return audit.events;
+              const fresh = audit.events as AuditEvent[];
+              const seen = new Set(fresh.map((ev) => ev.id));
+              return [...fresh, ...prev.filter((ev) => !seen.has(ev.id))];
+            });
+            if (!auditHasMore) setAuditCursor(audit.next_before_id);
           }
           setError("");
         }
@@ -502,7 +508,7 @@ export default function Operations({
       active = false;
       clearTimeout(timer);
     };
-  }, [token, owner, selected, page, version]);
+  }, [token, owner, selected, page, version, auditHasMore]);
   function navigate(p: Page) {
     go(p);
     setNotice("");
@@ -514,6 +520,9 @@ export default function Operations({
     setExtraJobs([]);
     setJobsCursor(null);
     setHasLoadedMore(false);
+    setAuditEvents([]);
+    setAuditCursor(null);
+    setAuditHasMore(false);
   }
   async function loadMoreJobs() {
     const base = extraJobs.length ? extraJobs : (data?.jobs ?? []);
@@ -567,6 +576,7 @@ export default function Operations({
           ...(pageData.events as AuditEvent[]).filter((ev) => !seen.has(ev.id)),
         ];
       });
+      setAuditHasMore(true);
       setAuditCursor(pageData.next_before_id);
     } catch (e) {
       setFailed(true);
@@ -590,6 +600,10 @@ export default function Operations({
         },
       );
       if (!response.ok) {
+        if ([401, 403].includes(response.status)) {
+          logout();
+          return;
+        }
         const err = (await response.json().catch(() => null))?.detail;
         throw Error(
           typeof err === "string"
@@ -605,7 +619,7 @@ export default function Operations({
       link.href = url;
       link.download = "a2a-statement.csv";
       link.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setNotice("Statement CSV downloaded.");
     } catch (e) {
       setFailed(true);
@@ -1248,7 +1262,12 @@ export default function Operations({
                           {ev.target ? " → " + short(ev.target) : ""}
                         </span>
                         <span>{ev.reason ?? "—"}</span>
-                        <small>{time(ev.at)} UTC</small>
+                        <small>
+                          {time(ev.at)} UTC
+                          {ev.correlation_id
+                            ? " · " + ev.correlation_id.slice(0, 8)
+                            : ""}
+                        </small>
                       </div>
                     ))}
                     {!auditEvents.length && (

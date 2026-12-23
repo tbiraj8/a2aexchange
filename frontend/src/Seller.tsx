@@ -122,7 +122,7 @@ export function SellerView({
       link.href = url;
       link.download = `receipt-${jobId.slice(0, 8)}.json`;
       link.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       setReceiptError((error as Error).message);
     }

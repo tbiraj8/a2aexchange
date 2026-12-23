@@ -1165,7 +1165,7 @@ def operator_suspend(
     if not re.fullmatch(NAME, workspace):
         raise HTTPException(422, "Invalid workspace")
     if not db.execute(
-        "SELECT 1 FROM principals WHERE workspace=%s LIMIT 1", (workspace,)
+        "SELECT 1 FROM principals WHERE workspace=%s AND role<>'operator' LIMIT 1", (workspace,)
     ).fetchone():
         raise HTTPException(404, "Unknown workspace")
     before = controls.workspace_status(db, workspace)

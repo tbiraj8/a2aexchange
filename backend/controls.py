@@ -148,108 +148,137 @@ def enforce_rate_limit(db, account, bucket="api"):
 
 
 def _check_accounts_and_jobs(db, label, expected_accounts, buyer_accounts):
-    discrepancies = []
+    # Read accounts, jobs, and transfers in one SQL statement so READ COMMITTED
+    # callers never observe a torn snapshot across concurrent reserve/settle commits.
     account_ids = sorted(expected_accounts)
-    if account_ids:
-        actual_rows = {
-            row["id"]: row["credits"]
-            for row in db.execute(
-                "SELECT id, credits FROM accounts WHERE id = ANY(%s)", (account_ids,)
-            ).fetchall()
-        }
-        incoming = {
-            row["id"]: row["total"]
-            for row in db.execute(
-                """SELECT destination AS id, COALESCE(sum(amount), 0) AS total
-                   FROM transfers WHERE destination = ANY(%s) GROUP BY destination""",
-                (account_ids,),
-            ).fetchall()
-        }
-        outgoing = {
-            row["id"]: row["total"]
-            for row in db.execute(
-                """SELECT source AS id, COALESCE(sum(amount), 0) AS total
-                   FROM transfers WHERE source = ANY(%s) GROUP BY source""",
-                (account_ids,),
-            ).fetchall()
-        }
-        for aid in account_ids:
-            if aid not in actual_rows:
-                discrepancies.append(
-                    {"kind": "missing_account", "account": aid, "expected": expected_accounts[aid]}
-                )
-                continue
-            expected_balance = expected_accounts[aid] + incoming.get(aid, 0) - outgoing.get(aid, 0)
-            actual_balance = actual_rows[aid]
-            if actual_balance != expected_balance:
-                discrepancies.append(
-                    {
-                        "kind": "balance_mismatch",
-                        "account": aid,
-                        "expected": expected_balance,
-                        "actual": actual_balance,
-                    }
-                )
-
-    jobs = []
-    if buyer_accounts:
-        jobs = db.execute(
-            """SELECT id, buyer_account, seller, state, price, reserved
-               FROM jobs WHERE buyer_account = ANY(%s) ORDER BY id""",
-            (list(buyer_accounts),),
-        ).fetchall()
-        transfers_by_job = {}
-        if jobs:
-            job_ids = [j["id"] for j in jobs]
-            for row in db.execute(
-                """SELECT job_id, phase, source, destination, amount
-                   FROM transfers WHERE job_id = ANY(%s) ORDER BY id""",
-                (job_ids,),
-            ).fetchall():
-                transfers_by_job.setdefault(row["job_id"], []).append(row)
-        for job in jobs:
-            txs = {t["phase"]: t for t in transfers_by_job.get(job["id"], [])}
-            reserve_id = f"reserve/{job['id']}"
-            state = job["state"]
-            price = job["price"]
-            reserved = job["reserved"]
-            jid = str(job["id"])
-            if state in ("OPEN", "UNMATCHED", "UNFUNDED", "CANCELED"):
-                if txs or reserved != 0:
-                    discrepancies.append({"kind": "unexpected_transfer", "job_id": jid, "state": state})
-            elif state == "RESERVED":
-                r = txs.get("RESERVE")
-                if (
-                    not r
-                    or "SETTLE" in txs
-                    or r["source"] != job["buyer_account"]
-                    or r["destination"] != reserve_id
-                    or r["amount"] != price
-                    or reserved != price
-                ):
-                    discrepancies.append({"kind": "reserve_mismatch", "job_id": jid, "state": state})
-            elif state in ("PAID", "REFUNDED"):
-                r = txs.get("RESERVE")
-                s = txs.get("SETTLE")
-                expected_dest = job["seller"] if state == "PAID" else job["buyer_account"]
-                if (
-                    not r
-                    or not s
-                    or r["source"] != job["buyer_account"]
-                    or r["destination"] != reserve_id
-                    or r["amount"] != price
-                    or s["source"] != reserve_id
-                    or s["destination"] != expected_dest
-                    or s["amount"] != price
-                    or reserved != 0
-                ):
-                    discrepancies.append({"kind": "settlement_mismatch", "job_id": jid, "state": state})
-
+    openings = [expected_accounts[aid] for aid in account_ids]
+    buyers = list(buyer_accounts)
+    rows = db.execute(
+        """WITH expected_accounts(id, opening) AS (
+               SELECT * FROM unnest(%s::text[], %s::bigint[])
+           ),
+           incoming AS (
+               SELECT destination AS id, COALESCE(sum(amount), 0) AS total
+               FROM transfers WHERE destination = ANY(%s::text[])
+               GROUP BY destination
+           ),
+           outgoing AS (
+               SELECT source AS id, COALESCE(sum(amount), 0) AS total
+               FROM transfers WHERE source = ANY(%s::text[])
+               GROUP BY source
+           ),
+           account_issues AS (
+               SELECT
+                   CASE WHEN a.id IS NULL THEN 'missing_account' ELSE 'balance_mismatch' END AS kind,
+                   e.id AS account,
+                   NULL::text AS job_id,
+                   NULL::text AS state,
+                   e.opening + COALESCE(i.total, 0) - COALESCE(o.total, 0) AS expected,
+                   a.credits AS actual
+               FROM expected_accounts e
+               LEFT JOIN accounts a ON a.id = e.id
+               LEFT JOIN incoming i ON i.id = e.id
+               LEFT JOIN outgoing o ON o.id = e.id
+               WHERE a.id IS NULL
+                  OR a.credits <> (e.opening + COALESCE(i.total, 0) - COALESCE(o.total, 0))
+           ),
+           ws_jobs AS (
+               SELECT id, buyer_account, seller, state, price, reserved
+               FROM jobs WHERE buyer_account = ANY(%s::text[])
+           ),
+           job_tx AS (
+               SELECT
+                   j.id, j.buyer_account, j.seller, j.state, j.price, j.reserved,
+                   count(t.id) AS tx_count,
+                   max(CASE WHEN t.phase = 'RESERVE' THEN t.source END) AS r_src,
+                   max(CASE WHEN t.phase = 'RESERVE' THEN t.destination END) AS r_dst,
+                   max(CASE WHEN t.phase = 'RESERVE' THEN t.amount END) AS r_amt,
+                   max(CASE WHEN t.phase = 'SETTLE' THEN t.source END) AS s_src,
+                   max(CASE WHEN t.phase = 'SETTLE' THEN t.destination END) AS s_dst,
+                   max(CASE WHEN t.phase = 'SETTLE' THEN t.amount END) AS s_amt
+               FROM ws_jobs j
+               LEFT JOIN transfers t ON t.job_id = j.id
+               GROUP BY j.id, j.buyer_account, j.seller, j.state, j.price, j.reserved
+           ),
+           job_issues AS (
+               SELECT
+                   CASE
+                       WHEN state IN ('OPEN', 'UNMATCHED', 'UNFUNDED', 'CANCELED') THEN 'unexpected_transfer'
+                       WHEN state = 'RESERVED' THEN 'reserve_mismatch'
+                       ELSE 'settlement_mismatch'
+                   END AS kind,
+                   NULL::text AS account,
+                   id::text AS job_id,
+                   state::text AS state,
+                   NULL::bigint AS expected,
+                   NULL::bigint AS actual
+               FROM job_tx
+               WHERE (state IN ('OPEN', 'UNMATCHED', 'UNFUNDED', 'CANCELED')
+                      AND (tx_count <> 0 OR reserved <> 0))
+                  OR (state = 'RESERVED'
+                      AND (tx_count <> 1
+                           OR r_src IS DISTINCT FROM buyer_account
+                           OR r_dst IS DISTINCT FROM ('reserve/' || id::text)
+                           OR r_amt IS DISTINCT FROM price
+                           OR reserved <> price))
+                  OR (state = 'PAID'
+                      AND (tx_count <> 2
+                           OR r_src IS DISTINCT FROM buyer_account
+                           OR r_dst IS DISTINCT FROM ('reserve/' || id::text)
+                           OR r_amt IS DISTINCT FROM price
+                           OR s_src IS DISTINCT FROM ('reserve/' || id::text)
+                           OR s_dst IS DISTINCT FROM seller
+                           OR s_amt IS DISTINCT FROM price
+                           OR reserved <> 0))
+                  OR (state = 'REFUNDED'
+                      AND (tx_count <> 2
+                           OR r_src IS DISTINCT FROM buyer_account
+                           OR r_dst IS DISTINCT FROM ('reserve/' || id::text)
+                           OR r_amt IS DISTINCT FROM price
+                           OR s_src IS DISTINCT FROM ('reserve/' || id::text)
+                           OR s_dst IS DISTINCT FROM buyer_account
+                           OR s_amt IS DISTINCT FROM price
+                           OR reserved <> 0))
+           ),
+           counts AS (
+               SELECT count(*) AS jobs_checked FROM ws_jobs
+           )
+           SELECT c.jobs_checked, x.kind, x.account, x.job_id, x.state, x.expected, x.actual
+           FROM counts c
+           LEFT JOIN (
+               SELECT * FROM account_issues
+               UNION ALL
+               SELECT * FROM job_issues
+           ) x ON true
+           ORDER BY x.kind, x.account, x.job_id""",
+        (account_ids, openings, account_ids, account_ids, buyers),
+    ).fetchall()
+    jobs_checked = rows[0]["jobs_checked"] if rows else 0
+    discrepancies = []
+    for row in rows:
+        kind = row["kind"]
+        if kind is None:
+            continue
+        if kind == "missing_account":
+            discrepancies.append(
+                {"kind": kind, "account": row["account"], "expected": row["expected"]}
+            )
+        elif kind == "balance_mismatch":
+            discrepancies.append(
+                {
+                    "kind": kind,
+                    "account": row["account"],
+                    "expected": row["expected"],
+                    "actual": row["actual"],
+                }
+            )
+        else:
+            discrepancies.append({"kind": kind, "job_id": row["job_id"], "state": row["state"]})
     return {
         "ok": not discrepancies,
         "workspace": label,
         "accounts_checked": len(account_ids),
-        "jobs_checked": len(jobs),
+        "jobs_checked": jobs_checked,
         "discrepancies": discrepancies,
     }
 
@@ -298,12 +327,22 @@ def _csv_cell(value):
     if isinstance(value, int):
         return str(value)
     text = value.isoformat() if isinstance(value, datetime) else str(value)
-    if text and text[0] in FORMULA_PREFIXES and not _SIGNED_INT_RE.fullmatch(text):
-        return "'" + text
+    stripped = text.lstrip(" ")
+    if text and (text[0] in FORMULA_PREFIXES or (stripped and stripped[0] in FORMULA_PREFIXES)):
+        if not _SIGNED_INT_RE.fullmatch(text):
+            return "'" + text
     return text
 
 
+def _as_utc(value):
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
 def statement(db, workspace, buyer, *, job_id=None, since=None, until=None):
+    since = _as_utc(since)
+    until = _as_utc(until)
     balance = db.execute("SELECT credits FROM accounts WHERE id=%s", (buyer,)).fetchone()["credits"]
     held = db.execute(
         "SELECT COALESCE(sum(reserved), 0) AS held FROM jobs WHERE buyer_account=%s",

@@ -110,6 +110,8 @@ def test_redact_and_csv_formula_neutralization():
     assert rows[1][4] == "'+cmd"
     assert rows[1][5] == "'@evil"
     assert rows[1][7] == "-7"
+    assert controls._csv_cell(" =1+1") == "' =1+1"
+    assert controls._csv_cell("-12") == "-12"
 
 
 def test_audit_is_append_only_redacted_and_records_owner_actions(api):
@@ -162,12 +164,22 @@ def test_global_pause_and_workspace_suspension_stop_awards_but_allow_refunds(api
 
     assert api.put("/operator/awards", headers=operator, json={"paused": False, "reason": "Cleared"}).is_success
     assert api.put(
+        "/operator/workspaces/platform/suspension",
+        headers=operator,
+        json={"suspended": True, "reason": "Wrong target"},
+    ).status_code == 404
+    assert api.put(
         "/operator/workspaces/a/suspension",
         headers=operator,
         json={"suspended": True, "reason": "Policy review"},
     ).is_success
     assert send(api, buyer).status_code == 403
     assert api.get("/operations", headers=owner).json()["controls"]["workspace_suspended"] is True
+    assert api.put(
+        "/operator/workspaces/platform/suspension",
+        headers=operator,
+        json={"suspended": True, "reason": "Wrong target"},
+    ).status_code == 404
     assert api.put(
         "/operator/workspaces/a/suspension",
         headers=operator,
@@ -280,6 +292,7 @@ def test_statement_csv_pagination_activity_and_safe_offer_reasons(api):
 
     op_page = api.get("/operations/jobs", headers=owner, params={"state": "UNMATCHED", "limit": 2}).json()
     assert len(op_page["jobs"]) == 2 and op_page["next_before_id"] is not None
+    assert api.get("/operations/jobs", headers=owner, params={"q": "%"}).json()["jobs"] == []
 
     stmt = api.get("/operations/statement", headers=owner).json()
     assert stmt["opening_credits"] == 100

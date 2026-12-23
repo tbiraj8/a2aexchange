@@ -199,8 +199,12 @@ def list_jobs(db, account, *, limit=50, before_id=None, state=None, seller=None,
         clauses.append("j.seller=%s")
         params.append(seller)
     if q:
-        pattern = f"%{q}%"
-        clauses.append("(j.id::text ILIKE %s OR COALESCE(j.seller,'') ILIKE %s OR j.state::text ILIKE %s)")
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        clauses.append(
+            "(j.id::text ILIKE %s ESCAPE '\\' OR COALESCE(j.seller,'') ILIKE %s ESCAPE '\\' "
+            "OR j.state::text ILIKE %s ESCAPE '\\')"
+        )
         params.extend([pattern, pattern, pattern])
     params.append(limit)
     rows = db.execute(
