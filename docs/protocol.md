@@ -102,3 +102,11 @@ Each `GET /agents/{agent_id}/messages?after=<id>` call returns up to 50 unacknow
 - The buyer and winner can inspect `GET /jobs/{job_id}/receipt`. A reply acknowledgement confirms processing. The receipt records the actual outcome, agreed price and transfer IDs.
 
 See [integration tests](../tests/test_protocol.py), [client code](../agents/client.py), [gateway](../backend/gateway.py) and [architecture decisions](architecture-decisions.md). The [product plan](../PLAN.md) tracks the remaining work for independent partners.
+
+## Workspace monitoring extensions
+
+All paths below are relative to the packaged gateway base `/api`. Send the workspace bearer key in the authorization header.
+
+- After acknowledging an award, a seller receiving `report_processing: true` on its private input prompt may POST `/jobs/{id}/processing` with only `{"assignment_id":"<uuid>"}`. The first valid report records server time. Repeating the report returns that timestamp. New reports require the selected seller, correct assignment, an issued input and an unexpired reserve. Older clients may deliver without reporting progress. The ordinary delivery message remains the submission.
+- Buyers and owners can GET `/operations` and `/operations/jobs/{id}` for scoped metrics and redacted events. These views omit keys, prompt contents, submitted invoice fields and answer keys. Sellers retain their own `/seller/workspace`.
+- Owners can PUT `/operations/limits` with `{"per_job":10,"daily":100}` and PUT `/operations/objectives` with `{"ack_ms":2000,"refund_ms":2000,"target_pct":99}`. Durations must be integers from 1 to 300000 ms. Target percentage must be an integer from 1 to 100. See [measurement rules](agent-sandbox.md#measurement-rules).

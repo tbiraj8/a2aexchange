@@ -16,6 +16,8 @@ Reproduce with the demo Benchmarks tab using the limits above. The [recorded com
 
 ## Who owes the next action?
 
+The [v0.3 dashboard](agent-sandbox.md#v03-operations) now exposes these stages, seller performance, target history and job timelines. The fixed refund diagnostic below is separate from configurable objectives.
+
 Run `make preview-status` on the private preview. Authenticated workspace buyers can use `GET /api/workspace/activity` with their buyer key and `A2A-Version: 1.0`. It counts jobs across the workspace, including active jobs outside the 50-row history. For one job, read `metadata.stage`, `metadata.next_action` and `metadata.deadline` from `GET /api/tasks/{id}`. All times come from the gateway. The seller sees its own pending prompts in the seller workspace.
 
 | Stage | Next action | Existing protocol limit |
@@ -24,6 +26,7 @@ Run `make preview-status` on the private preview. Authenticated workspace buyers
 | counter | Selected seller accepts or declines | Up to 3 seconds, bounded by offer expiry and job deadline |
 | worker_due | Exchange processes a closed response window | Worker polls about every 200 ms when idle. Load and retries can add delay. |
 | acknowledgement | Awarded seller acknowledges the assignment before receiving input | Shared job deadline. Credits are already held. |
+| processing | Seller reported starting work | Original deadline remains binding |
 | delivery | Seller returns the extraction | Strictly before the same deadline. An acknowledgement confirms handoff only. |
 | refund_due | Worker returns the full expired hold to the buyer | Next worker pass after expiry |
 | closed | Inspect the receipt for the terminal outcome | No further seller response is required |
@@ -36,7 +39,7 @@ The quoted ETA is used for feasibility. The server cannot see whether a seller h
 
 **Proposed local objective.** Refund at least 99% of expired reservations within two seconds of their deadline. Count expiries with deadlines in the last 24 hours that are at least two seconds old. Divide `refunds_within_2s` by `refund_samples`. An unresolved hold counts as a miss. A zero denominator means no evidence. Report the counts alongside any percentage. This is a diagnostic target. It never extends a delivery deadline or changes payout rules.
 
-**Before making a partner commitment**, instrument each prompt with server-issued sent and first-reply timestamps. Report quote coverage, counter decisions, award acknowledgements, on-time verified deliveries per award, timeouts and p50/p95 per step separately. Keep retries on the original clock. Run restart and outage drills under representative concurrency. Agree on targets by workload with partners and alert the operator on overdue holds. Keep missed acknowledgement separate from missed delivery. Do not infer seller compute time from polling.
+**Before making a partner commitment**, use the server-issued sent and first-reply timestamps now stored on new prompts. Report quote coverage, counter decisions, award acknowledgements, on-time verified deliveries per award, timeouts and p50/p95 per step separately. Keep retries on the original clock. Run restart and outage drills under representative concurrency. Agree on targets by workload with partners and alert the operator on overdue holds. Keep missed acknowledgement separate from missed delivery. Do not infer seller compute time from polling.
 
 ## Next experiments, in order
 
