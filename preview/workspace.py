@@ -78,6 +78,7 @@ def status(wait):
             rows = principals(db)
             available = {entry["id"] for entry in discover(db, "preview")}
         pending = []
+        buyer_issue = None
         lines = []
         for name in KEYS:
             if name not in rows:
@@ -96,9 +97,13 @@ def status(wait):
                     state = "available (heartbeat current)"
                 else:
                     state = "heartbeat current, busy or outside buyer grant"
+            if name == "buyer" and state:
+                buyer_issue = state
             lines.append(f"{name}: {state or 'active'}")
-        if not pending or time.monotonic() >= deadline:
+        if buyer_issue or not pending or time.monotonic() >= deadline:
             print("\n".join(lines))
+            if wait and buyer_issue:
+                raise SystemExit("Buyer unavailable. Resolve the buyer status above before trading.")
             if not wait:
                 with connect() as db:
                     work = activity(db, "preview:buyer")

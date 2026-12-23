@@ -29,7 +29,7 @@ start() {
         compose up -d --build --no-deps --wait $active
     fi
     dashboard
-    workspace wait
+    workspace wait || return 1
     echo "Copy the buyer key privately with make preview-key | pbcopy (macOS) or make preview-key | wl-copy (Wayland)."
     echo "Select Buyer, connect and post demo-01 with 10 credits and 30 seconds."
 }
@@ -58,6 +58,20 @@ test_preview() {
         echo "Revoked key was accessible" >&2
         exit 1
     fi
+    compose exec -T db psql -U postgres -d exchange -v ON_ERROR_STOP=1 -c \
+        "UPDATE principals SET expires_at=clock_timestamp() WHERE account='preview:buyer'"
+    compose down
+    if output=$(start setup 2>&1); then
+        echo "Restart accepted an expired buyer key" >&2
+        exit 1
+    fi
+    echo "$output" | grep -F 'buyer: expired (run make preview-renew KEY=buyer)'
+    if echo "$output" | grep -Eq 'Copy the buyer key|Select Buyer'; then
+        echo "Restart suggested trading with an expired key" >&2
+        exit 1
+    fi
+    KEY=buyer start renew
+    check restart
 }
 
 case "$1" in

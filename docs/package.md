@@ -16,7 +16,7 @@ Open [the dashboard](http://127.0.0.1:5180). FastAPI serves the compiled React f
 
 ## First workspace
 
-For a fresh database, run these commands in a private shell with curl. Keep the owner key private. The dashboard accepts buyer or seller keys only.
+For a fresh database, run these commands in a private shell with curl. Keep the owner key private. Use it only for administration. Select Buyer, Seller or Owner in the dashboard and connect with the corresponding key.
 
 ```sh
 OWNER=$(docker compose exec -T gateway python -m backend.registry demo)
