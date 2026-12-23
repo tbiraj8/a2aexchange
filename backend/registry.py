@@ -2,6 +2,8 @@
 
 import argparse
 import hashlib
+import os
+from uuid import uuid4
 import re
 import secrets
 
@@ -63,6 +65,12 @@ def discover(db, workspace, skill=SKILL):
 
 def award_permission(db, job, seller, price):
     buyer = job["buyer_account"]
+    # Take the workspace gate before account locks. Suspension refunds existing
+    # holds under the exclusive gate and needs the same buyer account.
+    if buyer != "buyer":
+        blocked = awards_block_reason(db, buyer.split(":", 1)[0])
+        if blocked:
+            return blocked
     db.execute("SELECT id FROM accounts WHERE id=%s FOR NO KEY UPDATE", (buyer,))
     if buyer == "buyer":
         return None
@@ -79,9 +87,6 @@ def award_permission(db, job, seller, price):
     ).fetchone()
     if not grant or price > grant["per_job"]:
         return "Spending grant unavailable"
-    blocked = awards_block_reason(db, grant["workspace"])
-    if blocked:
-        return blocked
     reconciliation = reconcile_workspace(db, grant["workspace"])
     if not reconciliation["ok"]:
         record_audit(
@@ -129,4 +134,13 @@ if __name__ == "__main__":
                 parser.error("Unknown principal")
         else:
             owner = provision(db, args.workspace, principal_name, args.role, hours=168)
+        record_audit(
+            db,
+            actor=f"cli:uid:{os.geteuid()}",
+            workspace=args.workspace,
+            action="principal.rotate" if args.rotate else "principal.register",
+            target=f"{args.workspace}:{principal_name}",
+            after={"role": args.role, "hours": 168},
+            correlation_id=str(uuid4()),
+        )
     print(owner["token"])

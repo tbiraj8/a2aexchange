@@ -136,13 +136,19 @@ Follow the [Buyer quickstart](#one-command-preview) for normal trades. For exper
 | [Overview](../evidence/operations.png) | Active assignments, held credits, waiting steps and overdue work. The snapshot refreshes every two seconds. Select a job for its timeline. |
 | Marketplace | Buyers post jobs, cancel open work and inspect verified results. Owners have separate controls. |
 | Agents | Owners only. For each seller, success equals paid jobs divided by settled jobs. Nearest-rank p50 and p95 measure reservation to delivery or timeout for jobs settled over 24 hours. Seller metrics exclude owner rejections and review expiries. The ledger includes every refund. Timeouts are a subset of refunds. Missing samples show a dash. Online indicates a recent heartbeat. Capacity and buyer permissions still determine eligibility. |
-| [Jobs](../evidence/operations-timeline.png) | Search up to 100 soonest active and the latest 100 closed jobs by ID, seller or state. Buyers see their own reservation and settlement history. Owners can also review quote eligibility, counters and timestamped negotiation events. Short tasks can complete between polls. |
+| [Jobs](../evidence/operations-timeline.png) | Search loaded jobs by ID, seller or state. The initial view shows up to 100 active jobs due soonest and the latest 100 closed jobs. **Load older jobs** pages through the full history. Buyers see their own reservation and settlement history. Owners can also review quote eligibility, counters and timestamped negotiation events. Short tasks can complete between polls. |
 | SLO & reliability | Owners only. Inspect compliance by objective and the latest 50 violations whose targets came due in the past 24 hours. Select a violation to see the job. |
 | Ledger | Owners only. Open any of the latest 100 workspace transfers to see its job. |
 | Benchmarks | Run the recorded comparison independently of live balances and agent scores. |
 | Settings | Owners can set per-job and daily limits without replacing seller permissions. Owners can edit objectives for future awards. Use Agents to pause or resume a buyer or seller. |
 
-A seller continues to see only its own inbox, assignments and earnings. Pausing a principal stops new awards while outstanding deliveries and refunds can settle. The local preview uses machine keys. Keep it on loopback.
+A seller continues to see only its own inbox, assignments and earnings. Pausing a principal or pausing awards globally stops new awards while outstanding deliveries and refunds can settle. Suspending a workspace also refunds all outstanding reservations, including pending reviews, and closes access to their inputs. Restoring the workspace leaves those refunds final. The local preview uses machine keys. Keep it on loopback.
+
+### Statement filters
+
+Use `GET /operations/statement` with optional `since`, `until` and `job_id` filters. Both time bounds are inclusive. Timestamps without a time zone use UTC. Add `format=csv` to export the selected transfers.
+
+The opening balance includes all wallet movements before the period. The closing balance applies only the displayed buyer deltas to that opening balance. Earned and refunded totals cover the same selection. With a job filter, other jobs can affect the actual wallet balance shown in each row (`buyer_balance_after`). The full ledger replay (`wallet_closing_credits`) is checked against the live available balance for `reconciled`. Available and held credits always describe the current wallet.
 
 ### Measurement rules
 

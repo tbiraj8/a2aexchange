@@ -132,6 +132,7 @@ def test_audit_is_append_only_redacted_and_records_owner_actions(api):
     with connect() as db:
         with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
             db.execute("UPDATE audit_events SET action='tampered' WHERE id=%s", (event_id,))
+        db.rollback()
         with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
             db.execute("DELETE FROM audit_events WHERE id=%s", (event_id,))
 
@@ -301,3 +302,190 @@ def test_statement_csv_pagination_activity_and_safe_offer_reasons(api):
     csv_resp = api.get("/operations/statement", headers=owner, params={"format": "csv"})
     assert csv_resp.is_success
     assert csv_resp.headers["content-type"].startswith("text/csv")
+
+
+def assigned_job(api, buyer, seller, **options):
+    jid = send(api, buyer, **options).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
+    aid = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
+    assert respond(api, seller, "a:fourth", jid, "ack", assignment_id=aid).is_success
+    return jid, aid
+
+
+def deliver_demo(api, seller, jid, aid):
+    return respond(
+        api, seller, "a:fourth", jid, "delivery", assignment_id=aid,
+        result=dict(schema_version="invoice.extract.v1", currency="USD",
+                    vendor="Maple Wire", invoice_id="INV-1001", total_cents=1734),
+    )
+
+
+def test_suspension_closes_input_and_refunds_delivery_and_review_once(api):
+    owner, buyer, seller, operator = setup(api)
+    upload = api.post(
+        "/documents", headers={**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"},
+        content=b"Redacted text",
+    ).json()["id"]
+    jid, aid = assigned_job(api, buyer, seller, invoice_id=upload, verification="review")
+    path = f"/jobs/{jid}/input/{aid}"
+    assert api.get(path, headers=seller).is_success
+    prompt = api.get("/agents/a:fourth/messages", headers=seller).json()[0]
+    review, rid = assigned_job(api, buyer, seller, verification="review")
+    assert deliver_demo(api, seller, review, rid).is_success
+    assert api.get("/workspace", headers=buyer).json()["held"] == 14
+    for suspended in (True, True, False):
+        assert api.put("/operator/workspaces/a/suspension", headers=operator,
+                       json={"suspended": suspended, "reason": "Incident"}).is_success
+        assert api.get(path, headers=seller).status_code == 404
+        assert api.post(f"/jobs/{jid}/messages", headers=seller, json=dict(
+            type="delivery", prompt_id=prompt["id"], assignment_id=aid, result={}
+        )).status_code == 409
+        assert api.put(f"/jobs/{review}/review", headers=owner,
+                       json={"decision": "accept", "reason": "OK"}).status_code == 409
+    for job in (jid, review):
+        receipt = api.get(f"/jobs/{job}/receipt", headers=seller).json()
+        assert receipt["state"] == "REFUNDED" and len(receipt["transfers"]) == 2
+    wallet = api.get("/workspace", headers=buyer).json()
+    assert (wallet["credits"], wallet["held"]) == (100, 0)
+    assert api.get("/operations/reconciliation", headers=owner).json()["ok"]
+
+
+def test_overdue_review_count_clears_after_refund(api):
+    _, buyer, seller, operator = setup(api)
+    jid, aid = assigned_job(api, buyer, seller, verification="review")
+    assert deliver_demo(api, seller, jid, aid).is_success
+
+    def overdue():
+        return api.get("/operator/overview", headers=operator).json()["workspaces"][0]["overdue_jobs"]
+
+    assert overdue() == 0
+    with connect() as db:
+        db.execute("UPDATE jobs SET review_until=now(), next_action=now() WHERE id=%s", (jid,))
+    assert overdue() == 1
+    worker.run_worker(max_iterations=1)
+    assert overdue() == 0
+    assert api.get("/workspace", headers=buyer).json()["credits"] == 100
+
+
+def test_statement_separates_selected_movements_from_live_wallet(api):
+    owner, buyer, seller, _ = setup(api)
+    first, second = [assigned_job(api, buyer, seller) for _ in range(2)]
+    for jid, aid in (first, second):
+        assert deliver_demo(api, seller, jid, aid).is_success
+    with connect() as db:
+        for day, job in enumerate((first, second), 1):
+            db.execute("UPDATE transfers SET at=%s WHERE job_id=%s",
+                       (f"2026-01-0{day}T12:00:00Z", job[0]))
+
+    def statement(**filters):
+        return api.get("/operations/statement", headers=owner, params=filters).json()
+
+    monday = statement(until="2026-01-01T23:59:59Z")
+    assert (monday["opening_credits"], monday["closing_credits"]) == (100, 93)
+    assert monday["wallet_closing_credits"] == monday["available_credits"] == 86
+    tuesday = statement(since="2026-01-02T00:00:00Z")
+    assert (tuesday["opening_credits"], tuesday["closing_credits"]) == (93, 86)
+    for data in (monday, tuesday, statement(job_id=second[0])):
+        assert data["earned_by_sellers_credits"] == 7
+        assert data["closing_credits"] - data["opening_credits"] == -7
+        assert data["reconciled"] and len(data["movements"]) == 2
+
+
+def test_locked_upload_batch_does_not_hide_next_expired_upload(api):
+    from backend.documents import PURGE_BATCH_SIZE, purge_due
+
+    setup(api)
+    with connect() as db:
+        db.execute("""INSERT INTO invoices(id,document,buyer_account,input_hash,purge_at)
+                      SELECT 'expired-' || n,'test','a:buyer','hash',
+                             now() - interval '1 hour' + n * interval '1 second'
+                      FROM generate_series(1,%s) n""", (PURGE_BATCH_SIZE + 1,))
+    with connect() as locker, connect() as cleaner:
+        locker.execute("""SELECT id FROM invoices WHERE buyer_account='a:buyer'
+                          ORDER BY purge_at LIMIT %s FOR UPDATE""", (PURGE_BATCH_SIZE,))
+        cleaner.autocommit = True
+        cleaner.execute("SET lock_timeout='1s'")
+        assert purge_due(cleaner) == 1
+        assert cleaner.execute("SELECT document FROM invoices WHERE id=%s",
+                               (f"expired-{PURGE_BATCH_SIZE + 1}",)).fetchone()["document"] == ""
+
+
+def test_stale_request_cannot_reset_newer_rate_window(api, monkeypatch):
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("AGENT_RATE_LIMIT_PER_MINUTE", "1")
+    with connect() as db:
+        future = db.execute("""INSERT INTO rate_limits VALUES
+            ('a:buyer','api',date_trunc('minute', now()) + interval '2 minutes',1)
+            RETURNING window_start""").fetchone()["window_start"]
+        with pytest.raises(HTTPException) as error:
+            controls.enforce_rate_limit(db, "a:buyer")
+        assert error.value.status_code == 429
+        assert db.execute("SELECT window_start,count FROM rate_limits").fetchone() == {
+            "window_start": future, "count": 2,
+        }
+
+
+def test_cli_audits_operator_creation_and_rotation_without_credentials(api):
+    import subprocess
+    import sys
+    from backend.registry import digest
+
+    for flags, action in (([], "principal.register"), (["--rotate"], "principal.rotate")):
+        token = subprocess.check_output(
+            [sys.executable, "-m", "backend.registry", "platform", "--role", "operator", *flags],
+            text=True,
+        ).strip()
+        with connect() as db:
+            row = db.execute("SELECT * FROM audit_events ORDER BY id DESC LIMIT 1").fetchone()
+        assert row["actor"].startswith("cli:uid:") and row["correlation_id"]
+        assert row["action"] == action and row["target"] == "platform:operator"
+        assert row["after_state"]["role"] == "operator"
+        assert token not in str(row) and digest(token) not in str(row)
+
+
+def test_accepted_counter_holds_control_locks_until_commit(api):
+    from backend.registry import award_permission
+
+    _, buyer, seller, _ = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    with connect() as award, connect() as operator:
+        job = award.execute("SELECT * FROM jobs WHERE id=%s FOR UPDATE", (jid,)).fetchone()
+        assert award_permission(award, job, "a:fourth", 7) is None
+        operator.autocommit = True
+        operator.execute("SET lock_timeout='200ms'")
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            operator.execute("UPDATE system_controls SET awards_paused=true WHERE id=1")
+        assert not operator.execute(
+            "SELECT pg_try_advisory_xact_lock(1, hashtext('a')) AS acquired"
+        ).fetchone()["acquired"]
+        award.commit()
+        operator.execute("UPDATE system_controls SET awards_paused=true WHERE id=1")
+    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
+    assert api.get("/workspace", headers=buyer).json()["held"] == 0
+
+
+def test_concurrent_suspension_audit_records_previous_committed_state(api):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    _, _, _, operator = setup(api)
+    barrier = Barrier(2)
+
+    def change(flag):
+        barrier.wait(timeout=5)
+        return api.put("/operator/workspaces/a/suspension", headers=operator,
+                       json={"suspended": flag, "reason": f"operator decision {flag}"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(change, (True, False)))
+    assert all(result.is_success for result in results)
+    with connect() as db:
+        first, second = db.execute(
+            """SELECT before_state,after_state FROM audit_events
+               WHERE action LIKE 'operator.workspace_%' ORDER BY id"""
+        ).fetchall()
+    assert first["before_state"] == {"suspended": False, "reason": None}
+    assert second["before_state"] == first["after_state"]

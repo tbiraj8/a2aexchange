@@ -525,35 +525,27 @@ export default function Operations({
     setAuditHasMore(false);
   }
   async function loadMoreJobs() {
-    const base = extraJobs.length ? extraJobs : (data?.jobs ?? []);
-    const oldest = hasLoadedMore
-      ? jobsCursor
-      : [...base]
-          .sort(
-            (x, y) =>
-              x.created_at.localeCompare(y.created_at) ||
-              x.id.localeCompare(y.id),
-          )
-          .at(0)?.id;
-    if (!oldest) return;
+    if (hasLoadedMore && !jobsCursor) return;
+    // The overview mixes soonest active and latest closed jobs. Only the
+    // chronological history endpoint can supply a gap-free cursor.
     setBusy(true);
     setNotice("");
     try {
-      const pageData = await request(
-        token,
-        `operations/jobs?limit=50&before_id=${encodeURIComponent(oldest)}`,
-      );
+      const visible = new Set(mergedJobs.map((job) => job.id));
+      const history: Job[] = [];
+      let cursor = jobsCursor;
+      do {
+        const params = new URLSearchParams({ limit: "50" });
+        if (cursor) params.set("before_id", cursor);
+        const pageData = await request(token, `operations/jobs?${params}`);
+        const batch: Job[] = pageData.jobs;
+        history.push(...batch);
+        cursor = pageData.next_before_id;
+        if (batch.some((job) => !visible.has(job.id))) break;
+      } while (cursor);
       setHasLoadedMore(true);
-      setExtraJobs((prev) => {
-        const seen = new Set(
-          (prev.length ? prev : (data?.jobs ?? [])).map((j) => j.id),
-        );
-        return [
-          ...(prev.length ? prev : (data?.jobs ?? [])),
-          ...(pageData.jobs as Job[]).filter((j) => !seen.has(j.id)),
-        ];
-      });
-      setJobsCursor(pageData.next_before_id);
+      setExtraJobs((prev) => [...prev, ...history]);
+      setJobsCursor(cursor);
     } catch (e) {
       setFailed(true);
       setNotice((e as Error).message);

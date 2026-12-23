@@ -99,7 +99,11 @@ def workspace_status(db, workspace):
 
 
 def awards_block_reason(db, workspace):
-    global_state = system_status(db)
+    # Hold both gates through commit. A workspace may have no controls row yet.
+    db.execute("SELECT pg_advisory_xact_lock_shared(1, hashtext(%s))", (workspace,))
+    global_state = db.execute(
+        "SELECT awards_paused FROM system_controls WHERE id=1 FOR SHARE"
+    ).fetchone()
     if global_state["awards_paused"]:
         return "New awards paused by operator"
     ws_state = workspace_status(db, workspace)
@@ -128,11 +132,11 @@ def enforce_rate_limit(db, account, bucket="api"):
            VALUES (%s, %s, %s, 1)
            ON CONFLICT (account, bucket) DO UPDATE
            SET count = CASE
-               WHEN rate_limits.window_start = EXCLUDED.window_start
+               WHEN rate_limits.window_start >= EXCLUDED.window_start
                THEN rate_limits.count + 1
                ELSE 1
            END,
-           window_start = EXCLUDED.window_start
+           window_start = GREATEST(rate_limits.window_start, EXCLUDED.window_start)
            RETURNING count""",
         (account, bucket, window_start),
     ).fetchone()["count"]
@@ -354,7 +358,10 @@ def statement(db, workspace, buyer, *, job_id=None, since=None, until=None):
            WHERE j.buyer_account=%s ORDER BY t.id ASC""",
         (buyer,),
     ).fetchall()
-    running = OPENING_BUYER_CREDITS
+    # Replay the full wallet for reconciliation and actual per-transfer balances.
+    # The statement applies only selected deltas to the period opening balance.
+    wallet = opening = OPENING_BUYER_CREDITS
+    selected_delta = 0
     earned = 0
     refunded = 0
     movements = []
@@ -364,18 +371,20 @@ def statement(db, workspace, buyer, *, job_id=None, since=None, until=None):
             signed -= row["amount"]
         if row["destination"] == buyer:
             signed += row["amount"]
+        wallet += signed
+        if since is not None and row["at"] < since:
+            opening += signed
+            continue
+        if until is not None and row["at"] > until:
+            continue
+        if job_id is not None and row["job_id"] != job_id:
+            continue
+        selected_delta += signed
         if row["phase"] == "SETTLE":
             if row["destination"] == buyer:
                 refunded += row["amount"]
             else:
                 earned += row["amount"]
-        running += signed
-        if job_id is not None and row["job_id"] != job_id:
-            continue
-        if since is not None and row["at"] < since:
-            continue
-        if until is not None and row["at"] > until:
-            continue
         movements.append(
             {
                 "id": row["id"],
@@ -386,7 +395,7 @@ def statement(db, workspace, buyer, *, job_id=None, since=None, until=None):
                 "destination": row["destination"],
                 "amount": row["amount"],
                 "signed_buyer_delta": signed,
-                "buyer_balance_after": running,
+                "buyer_balance_after": wallet,
                 "job_state": row["state"],
             }
         )
@@ -394,13 +403,14 @@ def statement(db, workspace, buyer, *, job_id=None, since=None, until=None):
         "workspace": workspace,
         "account": buyer,
         "unit": "simulated_credits",
-        "opening_credits": OPENING_BUYER_CREDITS,
+        "opening_credits": opening,
         "available_credits": balance,
         "held_credits": held,
         "earned_by_sellers_credits": earned,
         "refunded_credits": refunded,
-        "closing_credits": running,
-        "reconciled": running == balance,
+        "closing_credits": opening + selected_delta,
+        "wallet_closing_credits": wallet,
+        "reconciled": wallet == balance,
         "generated_at": datetime.now(timezone.utc),
         "movements": movements,
     }

@@ -1062,8 +1062,8 @@ def operator_overview(agent=Depends(identity), db=Depends(get_db)):
                   count(j.id) FILTER (WHERE j.state='REFUNDED') AS refunded,
                   count(j.id) FILTER (WHERE j.state='UNMATCHED') AS unmatched,
                   count(j.id) FILTER (WHERE j.state='UNFUNDED') AS unfunded,
-                  count(j.id) FILTER (WHERE j.state='RESERVED' AND j.review_until IS NULL
-                      AND j.deadline_at<=now()) AS overdue_jobs
+                  count(j.id) FILTER (WHERE j.state='RESERVED'
+                      AND COALESCE(j.review_until, j.deadline_at)<=now()) AS overdue_jobs
            FROM principals p
            JOIN accounts a ON a.id=p.account
            LEFT JOIN workspace_controls wc ON wc.workspace=p.workspace
@@ -1168,6 +1168,8 @@ def operator_suspend(
         "SELECT 1 FROM principals WHERE workspace=%s AND role<>'operator' LIMIT 1", (workspace,)
     ).fetchone():
         raise HTTPException(404, "Unknown workspace")
+    # Serialize even the first suspension, when there is no row to lock.
+    db.execute("SELECT pg_advisory_xact_lock(1, hashtext(%s))", (workspace,))
     before = controls.workspace_status(db, workspace)
     db.execute(
         """INSERT INTO workspace_controls (workspace, suspended, reason, updated_by, updated_at)
@@ -1177,6 +1179,17 @@ def operator_suspend(
                updated_by=EXCLUDED.updated_by, updated_at=EXCLUDED.updated_at""",
         (workspace, body.suspended, body.reason.strip(), agent),
     )
+    if body.suspended:
+        # Closing the assignments also closes inbox, private input and delivery
+        # access. Lock all jobs before touching their accounts.
+        holds = db.execute(
+            """SELECT j.* FROM jobs j JOIN principals p ON p.account=j.buyer_account
+               WHERE p.workspace=%s AND j.state='RESERVED'
+               ORDER BY j.id FOR UPDATE OF j""",
+            (workspace,),
+        ).fetchall()
+        for job in holds:
+            settle(db, job, None, suspended=True)
     controls.record_audit(
         db,
         actor=agent,

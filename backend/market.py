@@ -107,13 +107,17 @@ def close(db, jid, state, reason, bids):
     event(db, jid, reason)
 
 
-def settle(db, job, simulated, actual=None, *, decision=None, reviewer=None, reason=None):
+def settle(db, job, simulated, actual=None, *, decision=None, reviewer=None, reason=None, suspended=False):
     """The caller holds the job lock, including during review and expiry."""
     if job["state"] != "RESERVED":
         raise ValueError("Settlement requires an active reserve")
     db.execute("""SELECT id FROM accounts WHERE id IN (%s,%s)
                   ORDER BY id FOR NO KEY UPDATE""", (job["buyer_account"],job["seller"]))
-    if job["review_until"]:
+    if suspended:
+        passed = False
+        checks = job["delivery"] or []
+        reason = "Workspace suspended by operator"
+    elif job["review_until"]:
         expired = clock(db, simulated) >= job["review_until"]
         if not expired and decision is None:
             return

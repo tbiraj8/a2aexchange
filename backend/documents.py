@@ -107,7 +107,7 @@ def purge_due(db, *, exclude_ids=(), failed_ids=None, skipped_ids=None):
         f"""SELECT id,buyer_account FROM invoices i WHERE purge_at <= clock_timestamp()
            AND document <> '' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.invoice_id=i.id
            AND state IN ('OPEN','RESERVED')){exclude_sql}
-           ORDER BY purge_at,id LIMIT %s""",
+           ORDER BY purge_at,id LIMIT %s FOR UPDATE SKIP LOCKED""",
         [*params, PURGE_BATCH_SIZE],
     ).fetchall()
     progressed = 0
