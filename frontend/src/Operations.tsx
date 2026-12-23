@@ -658,6 +658,7 @@ export default function Operations({
                           <ListChecks /> Waiting on
                         </h2>
                         {Object.entries({
+                          "Owner review required": a.review_required,
                           "Seller quotes": a.quotes,
                           "Counter decisions": a.counter,
                           "Award acknowledgements": a.acknowledgement,
@@ -809,17 +810,7 @@ export default function Operations({
                           <form
                             className="card"
                             key={detail.id}
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              const form = new FormData(e.currentTarget);
-                              const button = (e.nativeEvent as SubmitEvent)
-                                .submitter as HTMLButtonElement | null;
-                              if (button)
-                                void change("jobs/" + detail.id + "/review", {
-                                  decision: button.value,
-                                  reason: form.get("reason"),
-                                });
-                            }}
+                            onSubmit={(e) => e.preventDefault()}
                           >
                             <h2>Review delivery</h2>
                             <p>
@@ -858,12 +849,33 @@ export default function Operations({
                               />
                             </label>
                             <div className="pair">
-                              <button disabled={busy} value="reject">
-                                Reject and refund
-                              </button>
-                              <button disabled={busy} value="accept">
-                                Accept and pay
-                              </button>
+                              {(
+                                [
+                                  ["reject", "Reject and refund"],
+                                  ["accept", "Accept and pay"],
+                                ] as const
+                              ).map(([decision, text]) => (
+                                <button
+                                  key={decision}
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={(e) => {
+                                    const form = e.currentTarget.form;
+                                    if (!form || !form.reportValidity()) return;
+                                    void change(
+                                      "jobs/" + detail.id + "/review",
+                                      {
+                                        decision,
+                                        reason: new FormData(form).get(
+                                          "reason",
+                                        ),
+                                      },
+                                    );
+                                  }}
+                                >
+                                  {text}
+                                </button>
+                              ))}
                             </div>
                           </form>
                         )}

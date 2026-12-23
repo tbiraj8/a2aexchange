@@ -197,11 +197,15 @@ def serve(client, max_iterations=None):
                 ).raise_for_status()
                 heartbeat_at = time.monotonic() + 30
             for prompt in poll_messages(client):
-                if prompt["kind"] == "input" and prompt["payload"].get("report_processing"):
+                private_declined = (
+                    prompt["kind"] == "input"
+                    and prompt["payload"].get("private_input")
+                    and not accepts_private_input()
+                )
+                if prompt["kind"] == "input" and prompt["payload"].get("report_processing") and not private_declined:
                     if not report_processing(client, prompt):
                         continue
-                if (prompt["kind"] == "input" and prompt["payload"].get("private_input")
-                        and accepts_private_input()):
+                if prompt["kind"] == "input" and prompt["payload"].get("private_input") and not private_declined:
                     data = prompt["payload"]
                     response = client.get(f"/jobs/{prompt['job_id']}/input/{data['assignment_id']}")
                     if response.status_code == 404:

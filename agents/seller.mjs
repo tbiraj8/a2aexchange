@@ -87,8 +87,14 @@ while (true) {
         }
         if (p.kind === "input" && p.payload.private_input) {
           const response = await request(path + "/input/" + p.payload.assignment_id, null, 5000);
-          if (response.status === 404) continue;
-          if (!response.ok) throw Error("Input unavailable");
+          if (response.status === 404) {
+            response.body?.cancel().catch(() => {});
+            continue;
+          }
+          if (!response.ok) {
+            response.body?.cancel().catch(() => {});
+            throw Error("Input unavailable");
+          }
           p.payload.document = (await response.json()).document;
         }
         const reply = { prompt_id: p.id, ...respond(p) };

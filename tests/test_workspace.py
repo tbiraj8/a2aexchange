@@ -856,3 +856,24 @@ def test_upload_limit_keeps_older_uploads_available(api):
     assert len(uploads) == MAX_ACTIVE_UPLOADS
     assert any(u["id"] == "upload-1" for u in uploads)
     assert policy_order(api, buyer, str(uuid4()), invoice_id="upload-1").is_success
+
+
+def test_nul_bytes_and_prestream_upload_checks(api):
+    from backend.main import contains_nul
+
+    owner, buyer, _ = setup(api)
+    assert not contains_nul({"note": r"\u0000"})
+    assert contains_nul({"note": "a\x00b"})
+    assert policy_order(api, buyer, str(uuid4()), invoice_id="a\x00b").status_code == 422
+    assert api.delete("/documents/bad%00id", headers=buyer).status_code == 422
+    assert api.post("/registry/a%00b/pause", headers=owner).status_code == 422
+    assert api.post(
+        "/documents",
+        headers={**buyer, "Content-Type": "image/png", "X-Approved-Redacted": "yes"},
+        content=b"not allowed",
+    ).status_code == 415
+    assert api.post(
+        "/documents",
+        headers={**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes", "Content-Length": "9999999"},
+        content=b"tiny",
+    ).status_code == 413

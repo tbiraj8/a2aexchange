@@ -1,7 +1,7 @@
 name: a2aexchange
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       POSTGRES_DB: exchange
       POSTGRES_PASSWORD: local-demo
@@ -30,6 +30,7 @@ services:
       retries: 10
   worker:
     build: .
+    init: true
     command: python -m backend.worker
     restart: on-failure
     environment:
@@ -40,7 +41,7 @@ services:
   ui:
     build: ./frontend
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:5173:8080"
     depends_on:
       api:
         condition: service_healthy

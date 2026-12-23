@@ -23,7 +23,7 @@ from backend.exchange import NAMES, handle
 from backend.market import close, event, settle
 from backend.tasks import TASKS
 from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS
-from backend.main import JobRequest, PositiveInt32, connect, create_job, lifespan
+from backend.main import JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
 
 app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
 MEDIA = "application/a2a+json"
@@ -173,10 +173,17 @@ class Order(Strict):
     weights: Weights | None = None
     verification: str = "answer_key"
 
-    invoice_id: str
+    invoice_id: str = Field(min_length=1, max_length=200)
     budget: PositiveInt32
     deadline_seconds: PositiveInt32
     scenario: Literal["correct"] = "correct"
+
+    @field_validator("invoice_id")
+    @classmethod
+    def no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Invalid invoice_id")
+        return value
 
     @model_validator(mode="after")
     def compatible(self):
@@ -263,16 +270,23 @@ async def upload(request: Request, credentials=Depends(upload_credentials)):
     if request.headers.get("x-approved-redacted") != "yes":
         raise HTTPException(422, "Confirm approval and redaction before uploading")
     mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if mime not in ("application/pdf", "text/plain"):
+        raise HTTPException(415, "Expected a PDF or UTF-8 text")
+    declared = request.headers.get("content-length", "").strip()
+    if declared.isascii() and declared.isdigit() and int(declared) > documents.MAX_UPLOAD:
+        raise HTTPException(413, "Upload exceeds 2 MiB")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > documents.MAX_UPLOAD:
             raise HTTPException(413, "Upload exceeds 2 MiB")
         data.extend(chunk)
-    return await run_in_threadpool(save_upload, credentials, bytes(data), mime)
+    return await run_in_threadpool(save_upload, credentials, data, mime)
 
 
 @app.delete("/documents/{key}")
 def erase_upload(key: str, agent=Depends(buyer), db=Depends(get_db)):
+    if "\x00" in key or len(key) > 200:
+        raise HTTPException(422, "Invalid upload ID")
     principal(db, agent, "buyer")
     documents.erase(db, agent, key)
     return {"deleted": True}
@@ -433,7 +447,7 @@ def respond(
     if not job or not prompt:
         raise HTTPException(404, "Unknown prompt")
     payload = body.model_dump(mode="json")
-    if len(json.dumps(payload)) > 8192 or "\\u0000" in json.dumps(payload):
+    if len(json.dumps(payload)) > 8192 or contains_nul(payload):
         raise HTTPException(422, "Reply too large")
     if prompt["reply"] is None:
         handle(db, job, prompt, payload)
@@ -549,6 +563,8 @@ def manage(
     agent=Depends(identity),
     db=Depends(get_db),
 ):
+    if "\x00" in account or len(account) > 100:
+        raise HTTPException(422, "Invalid account")
     owner = principal(db, agent, "owner")
     target = db.execute(
         """SELECT role, revoked FROM principals

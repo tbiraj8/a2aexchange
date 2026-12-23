@@ -110,6 +110,8 @@ def status(wait):
                 print("Waiting for sellers: {quotes} quotes, {counter} decisions, "
                       "{acknowledgement} acknowledgements, {delivery} deliveries "
                       "({processing} processing)".format(**work))
+                if work.get("review_required"):
+                    print("Waiting for owner review: {review_required}".format(**work))
                 print("Worker due: {worker_due} matching steps, {refund_due} refunds. "
                       "Held: {held} cr".format(**work))
                 print("Last 24h: {paid} paid, {refunded} refunded, {expired} expired".format(**work))

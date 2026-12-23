@@ -35,6 +35,7 @@ services:
       retries: 30
   worker:
     <<: *backend
+    init: true
     command: python -m backend.worker
     restart: on-failure
 volumes:

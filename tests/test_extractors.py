@@ -198,3 +198,19 @@ def test_ollama_rejects_invalid_models_and_incomplete_responses(monkeypatch):
             configure("ollama")
     for data in (dict(done=False), dict(done=True, done_reason="length")):
         assert decode("ollama", data) == ("incomplete", None)
+    assert decode("ollama", dict(error="model not found")) == ("error", None)
+
+
+def test_extractor_bounds_response_size(monkeypatch):
+    from backend import extractors
+
+    monkeypatch.setenv("OLLAMA_MODEL", "local:small")
+
+    def handler(req):
+        return httpx.Response(200, content=b"{" + b"a" * (extractors.MAX_RESPONSE_BYTES + 10) + b"}")
+
+    async def run_big():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await extract(client, configure("ollama"), "invoice", 30)
+
+    assert asyncio.run(run_big()).status == "malformed"

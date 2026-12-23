@@ -101,7 +101,8 @@ def overview(db, account):
         f"""SELECT * FROM (
           (SELECT j.id,j.state,j.created_at,j.deadline_at,j.next_action,j.seller,j.price,
                   {STAGE_SQL} AS stage FROM jobs j
-           WHERE j.buyer_account=%s AND j.state IN ('OPEN','RESERVED'))
+           WHERE j.buyer_account=%s AND j.state IN ('OPEN','RESERVED')
+           ORDER BY j.next_action NULLS LAST,j.created_at DESC,j.id DESC LIMIT 100)
           UNION ALL
           (SELECT id,state,created_at,deadline_at,next_action,seller,price,'closed'
            FROM jobs WHERE buyer_account=%s AND state NOT IN ('OPEN','RESERVED')

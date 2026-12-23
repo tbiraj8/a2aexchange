@@ -32,6 +32,8 @@ export function Remaining({ deadline }: { deadline: string }) {
   );
 }
 
+class AuthError extends Error {}
+
 export default function Seller({ token }: { token: string }) {
   const [summary, setSummary] = useState<Summary>();
   const [message, setMessage] = useState("Connecting…");
@@ -39,17 +41,19 @@ export default function Seller({ token }: { token: string }) {
     let active = true;
     let timer: number;
     async function refresh() {
+      let stop = false;
       try {
         const response = await fetch("/api/seller/workspace", {
           cache: "no-store",
           headers: { Authorization: "Bearer " + token },
         });
-        if (!response.ok)
-          throw Error(
-            [401, 403].includes(response.status)
-              ? "Seller access denied. Disconnect and use an active seller key."
-              : "Unable to load seller activity.",
-          );
+        if (!response.ok) {
+          if ([401, 403].includes(response.status))
+            throw new AuthError(
+              "Seller access denied. Disconnect and use an active seller key.",
+            );
+          throw Error("Unable to load seller activity.");
+        }
         const data = await response.json();
         if (active) {
           setSummary(data);
@@ -57,11 +61,14 @@ export default function Seller({ token }: { token: string }) {
         }
       } catch (error) {
         if (active) {
-          setSummary(undefined);
           setMessage((error as Error).message);
+          if (error instanceof AuthError) {
+            stop = true;
+            setSummary(undefined);
+          }
         }
       }
-      if (active) timer = window.setTimeout(refresh, 1500);
+      if (active && !stop) timer = window.setTimeout(refresh, 1500);
     }
     refresh();
     return () => {
@@ -70,7 +77,12 @@ export default function Seller({ token }: { token: string }) {
     };
   }, [token]);
   if (!summary) return <p role="status">{message}</p>;
-  return <SellerView summary={summary} />;
+  return (
+    <>
+      {message && <p role="alert">{message}</p>}
+      <SellerView summary={summary} />
+    </>
+  );
 }
 export function SellerView({
   summary,

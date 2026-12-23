@@ -3,27 +3,46 @@ import hashlib
 import logging
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from uuid import uuid4
 
+import psycopg
 from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
+TRANSIENT_DB_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 MAX_ACTIVE_UPLOADS = 100
 MAX_UPLOAD = 2 * 1024 * 1024
 MAX_TEXT = 32768
+PURGE_BATCH_SIZE = 20
+PDF_SEMAPHORE = threading.BoundedSemaphore(2)
 
 
 def extract_text(data, mime):
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Upload exceeds 2 MiB")
     if mime == "application/pdf" and data.startswith(b"%PDF-"):
+        if not PDF_SEMAPHORE.acquire(blocking=False):
+            raise HTTPException(
+                503,
+                "PDF parser busy. Retry shortly.",
+                headers={"Retry-After": "1"},
+            )
         try:
             data = subprocess.run(
                 [sys.executable, "-I", str(Path(__file__).with_name("pdf_text.py"))],
                 input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 env={}, timeout=5, check=True,
             ).stdout
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 2:
+                raise HTTPException(413, "Extracted text exceeds 32 KiB") from None
+            raise HTTPException(422, "Use a simple text PDF with 1–5 pages") from None
         except (subprocess.SubprocessError, OSError):
             raise HTTPException(422, "Use a simple text PDF with 1–5 pages") from None
+        finally:
+            PDF_SEMAPHORE.release()
     elif mime != "text/plain" or data.startswith(b"%PDF-"):
         raise HTTPException(415, "Expected a PDF or UTF-8 text")
     if len(data) > MAX_TEXT:
@@ -32,6 +51,8 @@ def extract_text(data, mime):
         text = data.decode("utf-8-sig").replace("\r\n", "\n").strip()
     except UnicodeError:
         raise HTTPException(422, "Invalid UTF-8 text") from None
+    if mime == "text/plain" and text.startswith("%PDF-"):
+        raise HTTPException(415, "Expected a PDF or UTF-8 text")
     if not text or any(not c.isprintable() and c not in "\n\t\u00a0" for c in text):
         raise HTTPException(422, "Expected readable invoice text")
     return text
@@ -76,18 +97,40 @@ def erase(db, buyer, key):
     db.execute("UPDATE invoices SET document='' WHERE id=%s", (key,))
 
 
-def purge_due(db):
+def purge_due(db, *, exclude_ids=(), failed_ids=None):
+    params = []
+    exclude_sql = ""
+    if exclude_ids:
+        exclude_sql = " AND NOT (i.id = ANY(%s))"
+        params.append(list(exclude_ids))
     rows = db.execute(
-        """SELECT id,buyer_account FROM invoices i WHERE purge_at <= clock_timestamp()
+        f"""SELECT id,buyer_account FROM invoices i WHERE purge_at <= clock_timestamp()
            AND document <> '' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.invoice_id=i.id
-           AND state IN ('OPEN','RESERVED')) ORDER BY purge_at LIMIT 20 FOR UPDATE SKIP LOCKED"""
+           AND state IN ('OPEN','RESERVED')){exclude_sql}
+           ORDER BY purge_at,id LIMIT %s""",
+        [*params, PURGE_BATCH_SIZE],
     ).fetchall()
     for row in rows:
         try:
-            # Under the worker transaction this becomes a savepoint per upload.
+            # With autocommit=True (worker), each row commits and releases locks immediately.
+            # Inside an outer transaction, this creates a per-row savepoint.
             with db.transaction():
+                locked = db.execute(
+                    """SELECT 1 FROM invoices i WHERE id=%s AND buyer_account=%s
+                       AND purge_at <= clock_timestamp() AND document <> ''
+                       AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.invoice_id=i.id
+                           AND state IN ('OPEN','RESERVED')) FOR UPDATE SKIP LOCKED""",
+                    (row["id"], row["buyer_account"]),
+                ).fetchone()
+                if not locked:
+                    continue
                 erase(db, row["buyer_account"], row["id"])
+        except TRANSIENT_DB_ERRORS:
+            raise
         except Exception:
-            if db.closed:
+            if db.closed or db.broken:
                 raise
+            if failed_ids is not None:
+                failed_ids.append(row["id"])
             logger.exception("Upload cleanup failed for %s", row["id"])
+    return len(rows)

@@ -1,4 +1,4 @@
-import { useState, useEffect, FormEvent } from "react";
+import { useState, useEffect, useRef, FormEvent } from "react";
 import { FileText, History, Radio, Receipt, ShieldCheck } from "lucide-react";
 import { Remaining } from "./Seller";
 import "./gateway.css";
@@ -35,8 +35,7 @@ const stages = {
   processing: "Seller reports processing the assigned invoice",
   worker_due:
     "The response window closed. Waiting for the exchange to continue matching",
-  refund_due:
-    "Delivery deadline passed. Waiting for the exchange to refund the reserve",
+  refund_due: "Deadline passed. Waiting for the exchange to refund the reserve",
   closed: "Settlement updated. Refreshing the receipt",
 };
 type Details = Order & {
@@ -66,6 +65,10 @@ type Order = {
 type Pending = { id: string; data: Order };
 // A definitive rejection allows editing. A lost response must retry the same ID.
 class OrderRejected extends Error {}
+class AuthError extends Error {}
+const MIN_UPLOAD_RETENTION_MS = 20 * 60 * 1000;
+const isUploadUsable = (u?: { purge_at: string }) =>
+  !!u && Date.parse(u.purge_at) > Date.now() + MIN_UPLOAD_RETENTION_MS;
 
 export default function Buyer({
   token,
@@ -90,6 +93,7 @@ export default function Buyer({
   const [pending, setPending] = useState<Pending>();
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
+  const mutationVersion = useRef(0);
   async function api(path: string, body?: object) {
     if (preview) return preview(path, body);
     const response = await fetch("/api/" + path, {
@@ -114,7 +118,9 @@ export default function Buyer({
         ) {
           setData(undefined);
           setDetail(undefined);
-          throw Error("Buyer access denied. Reconnect with an active key.");
+          throw new AuthError(
+            "Buyer access denied. Reconnect with an active key.",
+          );
         }
         throw new OrderRejected(
           typeof result?.detail === "string"
@@ -125,7 +131,9 @@ export default function Buyer({
       if ([401, 403].includes(response.status)) {
         setData(undefined);
         setDetail(undefined);
-        throw Error("Buyer access denied. Reconnect with an active key.");
+        throw new AuthError(
+          "Buyer access denied. Reconnect with an active key.",
+        );
       }
       throw Error("Gateway returned " + response.status);
     }
@@ -136,10 +144,16 @@ export default function Buyer({
     let active = true;
     let timer: number;
     async function refresh() {
+      let stop = false;
+      const startedVersion = mutationVersion.current;
       try {
         const snapshot: Workspace = await api("workspace");
         if (!active) return;
-        setData(snapshot);
+        setData((current) =>
+          mutationVersion.current === startedVersion
+            ? snapshot
+            : { ...snapshot, uploads: current?.uploads ?? snapshot.uploads },
+        );
         const id = selected || snapshot.jobs[0]?.id;
         if (id) {
           const receipt = await api("jobs/" + id + "/receipt");
@@ -153,9 +167,13 @@ export default function Buyer({
         }
         if (active) setStatus("");
       } catch (err) {
-        if (active) setStatus((err as Error).message);
+        if (active) {
+          setStatus((err as Error).message);
+          if (err instanceof AuthError) stop = true;
+        }
       }
-      if (active) timer = window.setTimeout(refresh, preview ? 300 : 1500);
+      if (active && !stop)
+        timer = window.setTimeout(refresh, preview ? 300 : 1500);
     }
     refresh();
     return () => {
@@ -166,9 +184,16 @@ export default function Buyer({
   async function changeDocument(file?: File) {
     setBusy(true);
     setUploadError("");
+    mutationVersion.current += 1;
     try {
       if (file && (!file.size || file.size > 2097152))
         throw Error("Choose a nonempty file up to 2 MiB.");
+      const normalizedMime =
+        file && (file.type === "application/pdf" || file.type === "text/plain")
+          ? file.type
+          : file?.name.toLowerCase().endsWith(".pdf")
+            ? "application/pdf"
+            : "text/plain";
       const response = await fetch(
         "/api/documents" + (file ? "" : "/" + encodeURIComponent(invoice)),
         {
@@ -177,11 +202,7 @@ export default function Buyer({
             Authorization: "Bearer " + token,
             "A2A-Version": "1.0",
             ...(file && {
-              "Content-Type":
-                file.type ||
-                (file.name.toLowerCase().endsWith(".pdf")
-                  ? "application/pdf"
-                  : "text/plain"),
+              "Content-Type": normalizedMime,
               "X-Approved-Redacted": "yes",
             }),
           },
@@ -199,6 +220,7 @@ export default function Buyer({
                 response.status +
                 "). Please retry.",
         );
+      mutationVersion.current += 1;
       if (!file) setDetail(undefined);
       setData(
         (current) =>
@@ -311,8 +333,9 @@ export default function Buyer({
       </section>
     );
   const upload = data.uploads?.find((u) => u.id === invoice);
+  const uploadExpired = !!upload && !isUploadUsable(upload);
   const dailyLimit = data.spent >= data.daily;
-  const unavailable = invoice.startsWith("upload-") && !upload;
+  const unavailable = invoice.startsWith("upload-") && !isUploadUsable(upload);
   const cannotStart =
     unavailable || data.paused || dailyLimit || !data.sellers.length;
   return (
@@ -412,9 +435,9 @@ export default function Buyer({
             {upload && (
               <>
                 <p>
-                  Removal scheduled for{" "}
-                  {new Date(upload.purge_at).toLocaleString()}. Use a seller
-                  that supports this format.
+                  {uploadExpired
+                    ? "Less than 20 minutes remain before scheduled removal. Delete this upload or choose another invoice."
+                    : `Removal scheduled for ${new Date(upload.purge_at).toLocaleString()}. Use a seller that supports this format.`}
                 </p>
                 <button
                   type="button"
@@ -654,8 +677,8 @@ export default function Buyer({
                       !!pending ||
                       cannotStart ||
                       (detail.invoice_id.startsWith("upload-") &&
-                        !data.uploads?.some(
-                          (u) => u.id === detail.invoice_id,
+                        !isUploadUsable(
+                          data.uploads?.find((u) => u.id === detail.invoice_id),
                         )) ||
                       detail.budget > data.per_job
                     }

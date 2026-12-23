@@ -12,7 +12,7 @@ from backend.market import event, SELLERS
 from backend.tasks import TASKS
 from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PAGE_LIMIT = 50
@@ -20,6 +20,19 @@ MAX_PAGE_LIMIT = 200
 DEFAULT_EVENT_LIMIT = 200
 MAX_EVENT_LIMIT = 500
 MAX_BIGINT = 9223372036854775807
+MAX_SSE_STREAMS = 16
+MAX_SSE_SECONDS = 300
+_active_sse_streams = 0
+
+
+def contains_nul(value) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(contains_nul(k) or contains_nul(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(contains_nul(item) for item in value)
+    return False
 
 
 def connect():
@@ -53,10 +66,17 @@ PositiveInt32 = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    invoice_id: str
+    invoice_id: str = Field(min_length=1, max_length=200)
     budget: PositiveInt32
     deadline_seconds: PositiveInt32
     scenario: Literal["correct", "wrong_total", "expired"] = "correct"
+
+    @field_validator("invoice_id")
+    @classmethod
+    def no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Invalid invoice_id")
+        return value
 
 
 @app.post("/jobs", status_code=201, responses={200: {"description": "Replay"}})
@@ -275,35 +295,49 @@ def parse_last_event_id(raw: str | None) -> int:
 @app.get("/jobs/{job_id}/events")
 async def stream(job_id: UUID, request: Request):
     import asyncio
+    import time
     from fastapi.encoders import jsonable_encoder
 
+    global _active_sse_streams
     start_cursor = parse_last_event_id(request.headers.get("last-event-id"))
+    if _active_sse_streams >= MAX_SSE_STREAMS:
+        raise HTTPException(
+            503,
+            "Too many active event streams",
+            headers={"Retry-After": "5"},
+        )
+    _active_sse_streams += 1
 
     async def updates():
+        global _active_sse_streams
         cursor = start_cursor
-        async with await psycopg.AsyncConnection.connect(
-                os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as db:
-            while True:
-                if await request.is_disconnected():
-                    return
-                status = await db.execute(
-                    "SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'",
-                    (job_id,),
-                )
-                job = await status.fetchone()
-                if not job:
-                    return
-                changes = await db.execute(
-                    "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id",
-                    (job_id, cursor))
-                rows = await changes.fetchall()
-                for row in rows:
-                    cursor = row["id"]
-                    yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
-                if not job["next_action"]:
-                    yield "event: closed\ndata: {}\n\n"
-                    return
-                await asyncio.sleep(0.5)
+        deadline = time.monotonic() + MAX_SSE_SECONDS
+        try:
+            async with await psycopg.AsyncConnection.connect(
+                    os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as db:
+                while time.monotonic() < deadline:
+                    if await request.is_disconnected():
+                        return
+                    status = await db.execute(
+                        "SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'",
+                        (job_id,),
+                    )
+                    job = await status.fetchone()
+                    if not job:
+                        return
+                    changes = await db.execute(
+                        "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id",
+                        (job_id, cursor))
+                    rows = await changes.fetchall()
+                    for row in rows:
+                        cursor = row["id"]
+                        yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
+                    if not job["next_action"]:
+                        yield "event: closed\ndata: {}\n\n"
+                        return
+                    await asyncio.sleep(0.5)
+        finally:
+            _active_sse_streams -= 1
 
     return StreamingResponse(updates(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
