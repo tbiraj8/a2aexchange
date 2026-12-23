@@ -124,8 +124,8 @@ def marketplace():
         "skill": SKILL,
         "unit": "simulated_credits",
         "pricing_version": "counter.v1",
-        "verifier_modes": ["answer_key", "invariant"],
-        "canonicalization_version": "canon.v1",
+        "verifier_modes": ["answer_key"],
+        "verifier_versions": ["legacy.v1", "usd.v1"],
         "agent_card": "/.well-known/agent-card.json",
         "auth": {"scheme": "Bearer", "storage": "sha256_hashed_at_rest"},
         "onboarding": {
@@ -141,6 +141,11 @@ def marketplace():
         "settlement": {
             "idempotency": "request_id_per_buyer_account",
             "late_or_invalid_outcome": "full_refund",
+            "outcomes": ["PAID", "REFUNDED", "UNMATCHED", "UNFUNDED", "CANCELED"],
+        },
+        "roadmap": {
+            "verifier_modes": ["invariant"],
+            "canonicalization_version": "canon.v1",
             "unseen_invoice_outcome": "REVIEW_REQUIRED",
         },
     }

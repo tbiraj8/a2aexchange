@@ -209,6 +209,31 @@ def test_delivery_schema_accepts_invariant_line_items_and_marketplace_metadata(a
     assert all(c["ok"] for c in verify_invariant(delivery.result))
     meta = api.get("/.well-known/marketplace.json").raise_for_status().json()
     assert meta["unit"] == "simulated_credits"
-    assert meta["canonicalization_version"] == "canon.v1"
-    assert meta["settlement"]["unseen_invoice_outcome"] == "REVIEW_REQUIRED"
+    assert meta["verifier_modes"] == ["answer_key"]
+    assert meta["verifier_versions"] == ["legacy.v1", "usd.v1"]
+    assert "canonicalization_version" not in meta
+    assert meta["settlement"]["outcomes"] == [
+        "PAID",
+        "REFUNDED",
+        "UNMATCHED",
+        "UNFUNDED",
+        "CANCELED",
+    ]
+    assert meta["roadmap"]["verifier_modes"] == ["invariant"]
+    assert meta["roadmap"]["canonicalization_version"] == "canon.v1"
+    assert meta["roadmap"]["unseen_invoice_outcome"] == "REVIEW_REQUIRED"
     assert meta["onboarding"]["public_registration"] is False
+    # Verify advertised intake rejects unknown invoices rather than routing to review.
+    unknown = api.post(
+        "/message:send",
+        headers={"Authorization": "Bearer demo-buyer", "A2A-Version": "1.0", "Content-Type": "application/a2a+json"},
+        json=dict(
+            message=dict(
+                role="ROLE_USER",
+                messageId=str(uuid4()),
+                parts=[dict(data=dict(invoice_id="unseen-invoice", budget=10, deadline_seconds=30))],
+            ),
+            configuration=dict(returnImmediately=True),
+        ),
+    )
+    assert unknown.status_code == 404

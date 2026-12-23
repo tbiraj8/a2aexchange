@@ -101,7 +101,7 @@ def live_delivery(prompt):
     # Commit intent before a potentially billed call. An interrupted attempt
     # with unknown outcome is never automatically charged again.
     journal_path = os.environ["SELLER_JOURNAL"]
-    fd = os.open(journal_path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(journal_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     os.close(fd)
     os.chmod(journal_path, 0o600)
     with closing(sqlite3.connect(journal_path)) as journal, journal:

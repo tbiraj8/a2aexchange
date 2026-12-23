@@ -68,7 +68,7 @@ Workspace seller results require exactly five fields. Send `schema_version` equa
 
 GET /jobs/{job_id}/receipt includes the unit, pricing and verification versions, creation, reservation, deadline and settlement timestamps, a SHA-256 fingerprint of the UTF-8 input and transfer IDs. To check the receipt checksum, remove `sha256`, serialize the remaining JSON with sorted keys, compact separators and literal UTF-8, then compute SHA-256. The checksum allows comparison across retries. It is unsigned and cannot authenticate an issuer.
 
-GET /.well-known/marketplace.json publishes read-only discovery metadata covering `simulated_credits`, verifier modes, canonicalization (`canon.v1`), onboarding conformance steps, and settlement rules.
+GET /.well-known/marketplace.json publishes read-only discovery metadata for the live gateway (`simulated_credits`, `answer_key` verification with `legacy.v1`/`usd.v1`, onboarding conformance steps, and supported outcomes), with planned capabilities (`invariant`, `canon.v1`, `REVIEW_REQUIRED`) listed separately under `roadmap`.
 
 ## Public browser preview
 

@@ -164,7 +164,10 @@ function App() {
     [online, setOnline] = useState(false);
   const [now, setNow] = useState(Date.now());
   const pending = useRef({ body: "", id: "" }),
-    seq = useRef(0);
+    seq = useRef(0),
+    lookupSeq = useRef(0),
+    selectedRef = useRef("");
+  selectedRef.current = selected;
   function navigate(index: number) {
     if (browserDemo)
       history.replaceState(
@@ -190,6 +193,20 @@ function App() {
       if (request === seq.current) {
         setData(value);
         setOnline(true);
+        const current = selectedRef.current;
+        if (current && value.jobs.some((j: Job) => j.id === current)) {
+          setFetchedJob(null);
+        } else if (current && !browserDemo) {
+          const lookup = ++lookupSeq.current;
+          try {
+            const latest = await api("jobs/" + current);
+            if (lookup === lookupSeq.current && selectedRef.current === current) {
+              setFetchedJob(latest);
+            }
+          } catch {
+            // Keep existing job view visible while offline; next poll retries.
+          }
+        }
       }
     } catch {
       if (request === seq.current) setOnline(false);
@@ -244,6 +261,9 @@ function App() {
         request_id: pending.current.id,
       });
       pending.current.body = "";
+      lookupSeq.current += 1;
+      selectedRef.current = result.id;
+      setFetchedJob(null);
       select(result.id);
       await refresh();
     } catch {
@@ -253,8 +273,11 @@ function App() {
     }
   }
   function open(j: Job) {
+    lookupSeq.current += 1;
+    selectedRef.current = j.id;
     setFetchedJob(j);
     select(j.id);
+    setError("");
     setInvoice(j.invoice_id);
     setBudget(String(j.budget));
     setDeadline(String(j.deadline_seconds));
@@ -559,6 +582,7 @@ function App() {
               </div>
             ) : (
               <section className="card list">
+                {error && <p role="alert">{error}</p>}
                 {page === 1
                   ? data.jobs.map((j) => (
                       <button key={j.id} onClick={() => open(j)}>
@@ -584,10 +608,13 @@ function App() {
                             return;
                           }
                           if (browserDemo) return;
+                          const lookup = ++lookupSeq.current;
                           try {
-                            open(await api("jobs/" + t.job_id));
+                            const loaded = await api("jobs/" + t.job_id);
+                            if (lookup === lookupSeq.current) open(loaded);
                           } catch {
-                            setError("Could not load that job's details.");
+                            if (lookup === lookupSeq.current)
+                              setError("Could not load that job's details.");
                           }
                         }}
                       >

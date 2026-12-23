@@ -60,26 +60,44 @@ def test_ten_percent_gate_uses_exact_integer_cross_products():
 
         cases = {}
         for i in range(count):
-            b_cost = base_value if primary == "cost" else 100
-            r_cost = route_value if primary == "cost" else 100
-            b_rev = base_value if primary == "review" else 10
-            r_rev = route_value if primary == "review" else 10
+            a_wins = i % 2 == 0
+            winner_val = route_value
+            loser_val = 200 - route_value
+            a_metric = winner_val if a_wins else loser_val
+            b_metric = loser_val if a_wins else winner_val
             cases[str(i)] = dict(
                 layout=str(i % 5),
                 budget=10,
                 deadline_seconds=10,
                 attempts={
-                    "a": attempt(9, b_cost, b_rev),
-                    "b": attempt(5, r_cost, r_rev),
+                    "a": attempt(
+                        5 if a_wins else 9,
+                        a_metric if primary == "cost" else 100,
+                        a_metric if primary == "review" else 10,
+                    ),
+                    "b": attempt(
+                        9 if a_wins else 5,
+                        b_metric if primary == "cost" else 100,
+                        b_metric if primary == "review" else 10,
+                    ),
                 },
             )
         return Study(approved_held_out=True, primary=primary, cases=cases), dict.fromkeys(
             cases, label
         )
 
-    # Exact 10% improvement (90 / 100) passes; 1 unit over (91 / 100) fails.
-    for primary in ("cost", "review"):
+    # Exact 10% improvement (90 vs 100) passes; 1 unit over (91 vs 100) fails.
+    for primary, metric in (("cost", "cost_per_success"), ("review", "review_per_job")):
         study_pass, labels_pass = make_study(primary, 100, 90)
-        assert evaluate(study_pass, labels_pass)["passed"] is True
+        report_pass = evaluate(study_pass, labels_pass)
+        assert report_pass["baseline_index"] is not None
+        assert report_pass["direct"][report_pass["baseline_index"]][metric] == 100
+        assert report_pass["routed"][metric] == 90
+        assert report_pass["passed"] is True
+
         study_fail, labels_fail = make_study(primary, 100, 91)
-        assert evaluate(study_fail, labels_fail)["passed"] is False
+        report_fail = evaluate(study_fail, labels_fail)
+        assert report_fail["baseline_index"] is not None
+        assert report_fail["direct"][report_fail["baseline_index"]][metric] == 100
+        assert report_fail["routed"][metric] == 91
+        assert report_fail["passed"] is False

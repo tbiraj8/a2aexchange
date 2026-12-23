@@ -191,11 +191,23 @@ def test_intake_blocks_paused_over_cap_and_exhausted_daily_buyers(api):
     jid = first.json()["task"]["id"]
     assert respond(api, seller, jid, "offer", credits=8, eta=2).is_success
     assert respond(api, seller, jid, "decision", accept=True).is_success
-    # Idempotent replay still succeeds after daily cap is exhausted.
+    pending = [
+        (p["id"], p["job_id"], p["kind"])
+        for p in api.get("/agents/a:fourth/messages", headers=seller).json()
+    ]
+    assert pending and all(job_id == jid and kind == "award" for _, job_id, kind in pending)
+    # Idempotent replay still succeeds after daily cap is exhausted without new prompts.
     assert submit_job(budget=10, mid=mid).status_code == 200
-    # A new job is rejected before inviting sellers.
+    assert [
+        (p["id"], p["job_id"], p["kind"])
+        for p in api.get("/agents/a:fourth/messages", headers=seller).json()
+    ] == pending
+    # A new job is rejected before inviting sellers while preserving the active award.
     assert submit_job(budget=10).status_code == 403
-    assert api.get("/agents/a:fourth/messages", headers=seller).json() == []
+    assert [
+        (p["id"], p["job_id"], p["kind"])
+        for p in api.get("/agents/a:fourth/messages", headers=seller).json()
+    ] == pending
 
 
 def test_workspace_reuses_single_db_connection_per_request(api, monkeypatch):
