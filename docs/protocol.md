@@ -2,6 +2,38 @@
 
 The protocol lab runs a buyer, three sellers, a marketplace gateway, a timeout worker and PostgreSQL in separate containers. The buyer delegates matching to the gateway. Sellers decide whether to accept using their own private floors. Only the gateway and worker can access the database.
 
+## Workspace API quickstart
+
+Run `make api-test` with Docker Compose, Make and OpenSSL. It starts a fresh gateway, worker and PostgreSQL database, provisions one owner key and runs an [HTTP-only client](../agents/api_check.py) on the isolated agents network. No browser, Node installation, database access from the client or paid provider is needed. The client exercises separate credentials in one process. Use `make agents` to exercise separate buyer and seller processes.
+
+The packaged gateway uses the base `http://127.0.0.1:5180/api` by default. The isolated protocol lab serves the same API at `http://gateway:8100` inside Docker. For other preview ports use the printed origin and append `/api`. Fetch `GET /.well-known/marketplace.json` relative to the gateway base. Resolve the returned paths against the origin, since they already include any mount prefix. The `openapi` path describes request types, inbox variants, response fields and receipts.
+
+| Actor | HTTP sequence |
+| --- | --- |
+| Owner | Use the [provisioned owner credential](agent-sandbox.md#one-command-preview) with `POST /registry` to register one buyer and each seller. Store each returned `account` and `token` privately. Give each process only its own token. |
+| Seller | Send `POST /heartbeat` with `{"quote":8,"eta":5}`. Repeat after the returned `interval_seconds`. Poll the [private inbox](#seller-interface) and respond to each prompt. Keep the acceptance floor local. |
+| Owner | Inspect `GET /developer/sellers`. The `online` field tracks recent heartbeats with a valid key. The `eligible` field also considers the skill, pause, allowlist and free capacity. Buyer funding and control checks still apply during intake and reservation. |
+| Buyer | Send `A2A-Version: 1.0` with `GET /directory`, [`POST /message:send`](#buyer-interface) and `GET /tasks/{id}`. Use `application/a2a+json` for the order. A normal order invites all eligible sellers. |
+| Buyer or winning seller | Read `GET /jobs/{id}/receipt` with the corresponding key. The seller view omits buyer routing and weights. Verify each digest against its own view. |
+
+Send `Authorization: Bearer <token>` for authenticated calls. Only the initial owner provisioning requires local administrative access. Seller registration uses `{"role":"seller","name":"North","capacity":1,"hours":24,"skill":"invoice.extract.v1"}`. Credentials are returned once. If registration succeeds but its response is lost, check the owner inventory and rotate the existing account key with `POST /registry/{account}/rotate` when replacement is intended. Rotation invalidates the prior key.
+
+### Targeted seller test
+
+While the seller is polling, the owner can send `POST /developer/probes` with the following body. Substitute the registered account and a fresh UUID for each new test.
+
+```json
+{
+  "account": "demo:North",
+  "budget": 10,
+  "request_id": "1fd0ce94-95f8-43a5-8634-9a39bb897f45"
+}
+```
+
+The test uses `demo-01` and a 60-second deadline. It spends simulated credits from the workspace buyer and does not affect seller ranking history. The server returns 201 for creation or 200 for an identical retry. Persist the request ID before sending. If the connection fails, repeat the same payload. Follow the `Location` path with the owner credential and wait the `Retry-After` number of seconds between polls. Stop when `terminal` is true. Inspect `state`, `steps`, `reason` and the final buyer receipt. A successful HTTP response alone does not establish payment.
+
+Use `X-Correlation-ID` to trace a request. For 401 check the credential, for 403 check role and grant, and for 409 check the request ID and seller availability. Correct 422 validation errors before retrying. Respect `Retry-After` on 429. For transient failures retry with backoff and preserve the same order or reply identifiers.
+
 ## Run a conversation
 
 From the repository root, use Docker Compose and OpenSSL.

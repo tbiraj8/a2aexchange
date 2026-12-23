@@ -28,7 +28,7 @@ def history(db, job):
     rows = db.execute(
         """SELECT seller, count(*) AS samples, count(*) FILTER (WHERE state='PAID') AS paid
            FROM jobs WHERE buyer_account=%s AND skill=%s AND state IN ('PAID','REFUNDED')
-           AND reason IS DISTINCT FROM 'Review expired' GROUP BY seller""",
+           AND probe_seller IS NULL AND reason IS DISTINCT FROM 'Review expired' GROUP BY seller""",
         (job["buyer_account"], job["skill"]),
     )
     return {r["seller"]: (r["paid"], r["samples"]) for r in rows}

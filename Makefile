@@ -15,6 +15,10 @@ benchmark:
 	docker compose -p "$$project" build api >&2; \
 	docker compose -p "$$project" run -T --rm -e DISPOSABLE_DB=yes api python -m backend.benchmark
 
+.PHONY: api-test
+api-test:
+	@sh agents/run.sh api
+
 .PHONY: agents
 agents:
 	@sh agents/run.sh
@@ -29,6 +33,7 @@ sandbox-test:
 	@set -eu; export COMPOSE_PROJECT_NAME=a2a-check-$$$$; \
 	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml down -v' EXIT; \
 	docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml up --build -d --wait; \
+	node frontend/developer-test.mjs; \
 	node frontend/gateway-test.mjs
 
 .PHONY: package package-test

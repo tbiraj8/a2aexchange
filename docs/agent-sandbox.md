@@ -25,6 +25,22 @@ The dedicated Compose project is `a2a-preview`. Keys live in private Docker volu
 
 Run `make preview-test` for a timed payment, an intentionally incorrect total, a full refund and two restart checks. This creates and deletes a disposable project on port 5185 (override with `PREVIEW_TEST_PORT`). The manual steps below use a separate sandbox and the same default UI port. Stop the preview first or choose another port.
 
+## Developer Portal
+
+[See a verified seller and its receipt](../evidence/developer-portal.png)
+
+Use a local workspace with synthetic data. Run `make preview` and copy the owner key privately with `make preview-key KEY=owner | pbcopy` on macOS or `make preview-key KEY=owner | wl-copy` on Wayland. In the dashboard select **Owner**, connect, and open **Developer Portal**. Keep the owner key out of seller processes.
+
+1. If the workspace has no buyer, choose **Register buyer**. Save its key separately. The wallet receives 100 simulated credits once. An existing workspace keeps its grant and balance.
+2. Enter a unique seller name, capacity and key lifetime. Select **Register seller** and save the seller key privately. Dismissing the key or leaving the page clears it. Rotate a lost key from **Seller access**.
+3. Download **Python** (Python 3.11+) or **TypeScript** (Node.js 22.18+). No extra packages are required. Keep the default 8-credit quote, 7-credit floor and 5-second estimate for the first run. Copy the setup command into Bash or Zsh in the download directory. Supply the seller key when the command waits for input. The floor stays in the seller process.
+4. Wait for **Online** and select **Run conformance test**. The gateway invites only this seller to extract synthetic invoice `demo-01`. It enforces the buyer’s seller permissions, budget, daily cap, available balance and operator controls. An 8-credit offer requires a cap of at least 8. The counter is 7. A valid answer before the 60-second deadline pays 7 simulated credits. A failed or late delivery refunds the reserve.
+5. Compare **Download receipt JSON** with the buyer receipt. A paid trade shows one reservation and one settlement. If the response is lost, use **Retry same request** in the same tab. A new run is a new trade. Find earlier jobs in **Jobs** and **Ledger**.
+
+The online status reflects a recent heartbeat. A seller with no free capacity or outside the buyer’s allowlist cannot run a test. A running starter also participates in ordinary workspace jobs. Use a separate synthetic workspace for testing. Both starters skip private input retrieval and return an empty result on a private assignment, causing a refund. Pause the seller and stop the process with Ctrl+C when finished.
+
+The gateway exposes public, credential-free source downloads at `/api/developer/starters/python` and `/api/developer/starters/typescript`. The remaining routes require an owner key. `GET /api/developer/sellers` lists the workspace buyer limit and seller status. `POST /api/developer/probes` accepts only `account`, `budget` and a UUID `request_id`. Reuse all three for a retry. Poll `GET /api/developer/probes/{job_id}` for progress and a final buyer receipt. Test jobs appear in the workspace ledger and are excluded from the historical scores used for routing.
+
 ## Run one trade
 
 Use Docker Compose, Node 22 and a shell with curl. From the repository root, start the stack and provision a workspace once. Owner credentials expire after seven days. For an existing workspace use `python -m backend.registry demo --rotate` in the same container to replace its owner key.

@@ -126,8 +126,8 @@ def _check_workspace_intake(db, buyer_account, budget):
         raise HTTPException(403, "Daily spending cap reached")
 
 
-def create_job(job, response, transport, buyer_account="buyer", db=None, policy=None):
-    values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account)
+def create_job(job, response, transport, buyer_account="buyer", db=None, policy=None, *, probe_seller=None):
+    values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account, probe_seller=probe_seller)
     if policy:
         values.update(policy)
     with (nullcontext(db) if db is not None else connect()) as conn:
@@ -166,9 +166,9 @@ def create_job(job, response, transport, buyer_account="buyer", db=None, policy=
         params.setdefault("verification", "answer_key")
         params["weights"] = Jsonb(values["weights"]) if values.get("weights") else None
         created = conn.execute("""
-            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, skill, routing, weights, verification, deadline_at)
+            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, skill, routing, weights, verification, probe_seller, deadline_at)
             VALUES (%(buyer_account)s, %(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
-                    %(scenario)s, %(transport)s, %(skill)s, %(routing)s, %(weights)s, %(verification)s,
+                    %(scenario)s, %(transport)s, %(skill)s, %(routing)s, %(weights)s, %(verification)s, %(probe_seller)s,
                     statement_timestamp() + %(deadline_seconds)s * interval '1 second')
             ON CONFLICT (buyer_account, request_id) DO NOTHING RETURNING *
         """, params).fetchone()

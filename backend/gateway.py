@@ -9,8 +9,8 @@ from secrets import compare_digest, token_urlsafe
 from typing import Annotated, Any, Literal, get_args
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response, Request, Query
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response, Request, Query
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.types.json import Jsonb
@@ -18,14 +18,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 
 from starlette.concurrency import run_in_threadpool
 
-from backend import controls, documents, operations
+from backend import api_models as wire, controls, developer, documents, operations
 from backend.activity import STAGE_SQL, activity
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
 from backend.market import close, event, settle
 from backend.tasks import TASKS
 from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS
-from backend.main import JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
+from backend.main import ROOT, JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
 
 app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
 _CORRELATION_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -38,6 +38,8 @@ async def correlation_middleware(request: Request, call_next):
     request.state.correlation_id = correlation_id
     response = await call_next(request)
     response.headers["X-Correlation-ID"] = correlation_id
+    if "authorization" in request.headers:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -143,7 +145,8 @@ def card():
 
 
 @app.get("/.well-known/marketplace.json")
-def marketplace():
+def marketplace(request: Request):
+    root = request.scope.get("root_path", "").rstrip("/")
     return {
         "schema_version": "marketplace.v1",
         "skill": SKILL,
@@ -157,10 +160,31 @@ def marketplace():
         },
         "verifier_modes": ["answer_key"],
         "verifier_versions": ["legacy.v1", "usd.v1"],
-        "agent_card": "/.well-known/agent-card.json",
+        "agent_card": root + "/.well-known/agent-card.json",
+        "openapi": root + "/openapi.json",
         "auth": {"scheme": "Bearer", "storage": "sha256_hashed_at_rest"},
         "onboarding": {
             "public_registration": False,
+            "owner": {
+                "register": root + "/registry",
+                "sellers": root + "/developer/sellers",
+                "start_probe": root + "/developer/probes",
+                "probe_status": root + "/developer/probes/{job_id}",
+            },
+            "seller": {
+                "heartbeat": root + "/heartbeat",
+                "inbox": root + "/agents/{agent_id}/messages",
+                "reply": root + "/jobs/{job_id}/messages",
+                "receipt": root + "/jobs/{job_id}/receipt",
+            },
+            "buyer": {
+                "version_header": {"A2A-Version": "1.0"},
+                "directory": root + "/directory",
+                "send": root + "/message:send",
+                "task": root + "/tasks/{job_id}",
+            },
+            "probe": {"invoice_id": "demo-01", "deadline_seconds": 60,
+                      "spends_workspace_credits": True, "targets_one_seller": True},
             "conformance_steps": [
                 "offer_decision_ack_delivery_paid",
                 "idempotent_replay_and_409_conflict",
@@ -329,8 +353,13 @@ def private_input(job_id: UUID, assignment: UUID, agent=Depends(identity), db=De
     return JSONResponse(row, headers={"Cache-Control": "no-store"})
 
 
-@app.post("/message:send")
-def send(body: Send, agent=Depends(buyer), db=Depends(get_db)):
+class TaskResponse(JSONResponse):
+    media_type = MEDIA
+
+
+@app.post("/message:send", response_class=TaskResponse, response_model=wire.Submitted,
+          response_model_exclude_unset=True)
+def send(body: Annotated[Send, Body(media_type=MEDIA)], agent=Depends(buyer), db=Depends(get_db)):
     message = body.message
     order = message.parts[0].data.model_dump()
     policy = {k: order.pop(k) for k in ("skill", "routing", "weights", "verification")}
@@ -348,10 +377,10 @@ def send(body: Send, agent=Depends(buyer), db=Depends(get_db)):
         db=db,
         policy=policy,
     )
-    return JSONResponse({"task": task(job)}, media_type=MEDIA)
+    return {"task": task(job)}
 
 
-@app.post("/tasks/{job_id}/cancel")
+@app.post("/tasks/{job_id}/cancel", response_model=wire.Task, response_model_exclude_unset=True)
 def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     job = db.execute(
         """SELECT * FROM jobs WHERE id=%s AND transport='inbox'
@@ -369,7 +398,7 @@ def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     return task(job)
 
 
-@app.get("/tasks/{job_id}")
+@app.get("/tasks/{job_id}", response_model=wire.Task, response_class=TaskResponse, response_model_exclude_unset=True)
 def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     job = db.execute(
         f"""SELECT j.*, {STAGE_SQL} AS stage FROM jobs j
@@ -393,10 +422,10 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
         budget=job["budget"],
         deadline_seconds=job["deadline_seconds"],
     )
-    return JSONResponse(response, media_type=MEDIA)
+    return response
 
 
-@app.get("/agents/{agent_id}/messages")
+@app.get("/agents/{agent_id}/messages", response_model=list[wire.InboxItem], response_model_exclude_unset=True)
 def inbox(
     agent_id: str,
     after: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0,
@@ -452,7 +481,7 @@ class Delivery(Reply):
         return value
 
 
-@app.post("/jobs/{job_id}/messages")
+@app.post("/jobs/{job_id}/messages", response_model=wire.MessageAck, response_model_exclude_unset=True)
 def respond(
     job_id: UUID,
     body: Annotated[Offer | Decision | Ack | Delivery, Field(discriminator="type")],
@@ -481,8 +510,12 @@ def respond(
     return {"acknowledged": prompt["id"], "job_id": job_id}
 
 
-@app.get("/jobs/{job_id}/receipt")
+@app.get("/jobs/{job_id}/receipt", response_model=wire.Receipt, response_model_exclude_unset=True)
 def receipt(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
+    return _receipt(db, job_id, agent)
+
+
+def _receipt(db, job_id, agent):
     result = db.execute(
         """SELECT j.id,j.assignment_id,j.seller,j.price,j.state,j.reason,j.skill,
         j.routing,j.weights,j.verification,j.review_until,
@@ -621,7 +654,93 @@ class SuspensionControl(RequiredReason):
     suspended: StrictBool
 
 
-@app.post("/registry", status_code=201)
+@app.get("/developer/starters/{language}")
+def download_starter(language: Literal["python", "typescript"]):
+    filename = {"python": "seller.py", "typescript": "seller.ts"}[language]
+    return FileResponse(
+        ROOT / "backend" / "starters" / filename,
+        filename=filename,
+        media_type="text/plain",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/developer/sellers", response_model=wire.Inventory, response_model_exclude_unset=True)
+def developer_sellers(agent=Depends(identity), db=Depends(get_db)):
+    owner = principal(db, agent, "owner")
+    return developer.workspace_sellers(db, owner["workspace"])
+
+
+class Probe(Strict):
+    account: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,39}:[A-Za-z][A-Za-z0-9_-]{0,39}$")
+    request_id: UUID
+    budget: PositiveInt32
+
+
+def _probe_result(db, workspace, job_id, response):
+    report = developer.probe_status(db, workspace, job_id)
+    buyer_account = report.pop("buyer_account")
+    report["receipt"] = (
+        _receipt(db, job_id, buyer_account) if report["stage"] == "closed" else None
+    )
+    if not report["terminal"]:
+        response.headers["Retry-After"] = "1"
+    return report
+
+
+@app.post(
+    "/developer/probes", status_code=201, response_model=wire.ProbeReport,
+    responses={
+        200: {"model": wire.ProbeReport, "description": "Existing request, no additional charge"},
+        201: {"description": "Created", "headers": {
+            "Location": {"schema": {"type": "string"}, "description": "Poll this job path"},
+            "Retry-After": {"schema": {"type": "integer"}, "description": "Seconds until polling"},
+        }},
+        409: {"description": "Seller unavailable, buyer missing or request ID conflict"},
+    },
+)
+def run_probe(body: Probe, request: Request, response: Response, agent=Depends(identity), db=Depends(get_db)):
+    """Owner only. Send a synthetic invoice to one seller using the buyer's simulated credits.
+
+    Retry an uncertain submission with identical account, budget and request_id.
+    Follow Location using the same owner key until terminal is true.
+    """
+    workspace = principal(db, agent, "owner")["workspace"]
+    if not db.execute(
+        "SELECT 1 FROM principals WHERE account=%s AND workspace=%s AND role='seller'",
+        (body.account, workspace),
+    ).fetchone():
+        raise HTTPException(404, "Unknown seller")
+    buyer_row = db.execute(
+        "SELECT account FROM principals WHERE workspace=%s AND role='buyer'", (workspace,)
+    ).fetchone()
+    if not buyer_row:
+        raise HTTPException(409, "Register a buyer first")
+    # Reuse normal grant, control, idempotency and settlement checks. Only the
+    # fixed synthetic task may be targeted, never an arbitrary buyer document.
+    response.status_code = 201
+    job = create_job(
+        JobRequest(request_id=body.request_id, invoice_id="demo-01",
+                   budget=body.budget, deadline_seconds=60),
+        response, "inbox", buyer_row["account"], db=db, probe_seller=body.account,
+    )
+    if response.status_code == 201:
+        controls.record_audit(
+            db, actor=agent, workspace=workspace, action="developer.probe",
+            target=str(job["id"]), after={"account": body.account, "budget": body.budget},
+            correlation_id=correlation_id(request),
+        )
+    response.headers["Location"] = request.url_for("get_probe", job_id=job["id"]).path
+    return _probe_result(db, workspace, job["id"], response)
+
+
+@app.get("/developer/probes/{job_id}", response_model=wire.ProbeReport, response_model_exclude_unset=True)
+def get_probe(job_id: UUID, response: Response, agent=Depends(identity), db=Depends(get_db)):
+    owner = principal(db, agent, "owner")
+    return _probe_result(db, owner["workspace"], job_id, response)
+
+
+@app.post("/registry", status_code=201, response_model=wire.Credential)
 def register(
     body: Registration,
     request: Request,
@@ -764,7 +883,7 @@ class Heartbeat(Strict):
     eta: PositiveInt32
 
 
-@app.post("/heartbeat")
+@app.post("/heartbeat", response_model=wire.HeartbeatAck, response_model_exclude_unset=True)
 def heartbeat(body: Heartbeat, agent=Depends(identity), db=Depends(get_db)):
     principal(db, agent, "seller")
     db.execute(
@@ -775,7 +894,7 @@ def heartbeat(body: Heartbeat, agent=Depends(identity), db=Depends(get_db)):
     return {"interval_seconds": 30}
 
 
-@app.get("/directory")
+@app.get("/directory", response_model=list[wire.Listing], response_model_exclude_unset=True)
 def directory(agent=Depends(buyer), db=Depends(get_db)):
     return discover(db, principal(db, agent, "buyer")["workspace"])
 

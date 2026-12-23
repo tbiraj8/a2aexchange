@@ -489,3 +489,122 @@ def test_concurrent_suspension_audit_records_previous_committed_state(api):
         ).fetchall()
     assert first["before_state"] == {"suspended": False, "reason": None}
     assert second["before_state"] == first["after_state"]
+
+
+def test_portal_inventory_and_probe_access_are_scoped_to_owner(api):
+    with connect() as db:
+        owner = headers(provision(db, "a", "owner", "owner")["token"])
+        outsider = headers(provision(db, "b", "owner", "owner")["token"])
+    assert api.get("/developer/sellers", headers=owner).json() == {"buyer": None, "sellers": []}
+    seller = register(api, owner, "fourth")
+    register(api, outsider, "other")
+    probe = dict(account="a:fourth", request_id=str(uuid4()), budget=10)
+    assert api.post("/developer/probes", headers=owner, json=probe).status_code == 409
+    buyer = register(api, owner, "buyer", "buyer")
+    auditor = register(api, owner, "audit", "auditor")
+    for actor in (buyer, seller, auditor):
+        assert api.get("/developer/sellers", headers=actor).status_code == 403
+        assert api.post("/developer/probes", headers=actor, json=probe).status_code == 403
+    assert api.get("/developer/sellers").status_code == 401
+    catalog = api.get("/developer/sellers", headers=owner)
+    assert catalog.headers["cache-control"] == "no-store"
+    assert catalog.json()["buyer"] == {"account": "a:buyer", "per_job": 10}
+    assert [row["account"] for row in catalog.json()["sellers"]] == ["a:fourth"]
+    assert catalog.json()["sellers"][0]["online"] is False
+    assert "token" not in catalog.text and "floor" not in catalog.text
+    assert api.post("/developer/probes", headers=outsider, json=probe).status_code == 404
+    assert api.post("/developer/probes", headers=owner, json=probe).status_code == 409
+    assert api.post("/developer/probes", headers=owner, json={**probe, "invoice_id": "demo-02"}).status_code == 422
+
+
+def test_probe_respects_buyer_grant_and_operator_controls(api):
+    owner, buyer, seller, operator = setup(api)
+    probe = dict(account="a:fourth", request_id=str(uuid4()), budget=10)
+    assert api.post("/developer/probes", headers=owner, json={**probe, "budget": 11}).status_code == 403
+    assert api.put("/operator/awards", headers=operator, json=dict(paused=True, reason="test")).is_success
+    assert api.post("/developer/probes", headers=owner, json=probe).status_code == 503
+    assert api.put("/operator/awards", headers=operator, json=dict(paused=False, reason="test")).is_success
+    assert api.put("/grant", headers=owner, json=dict(per_job=10, daily=100, sellers=[])).is_success
+    assert api.post("/developer/probes", headers=owner, json=probe).status_code == 409
+    assert api.get("/workspace", headers=buyer).json()["jobs"] == []
+
+
+@pytest.mark.parametrize("correct", [True, False])
+def test_probe_targets_one_seller_replays_and_reconciles(api, correct):
+    from concurrent.futures import ThreadPoolExecutor
+    from backend.routing import history
+
+    owner, buyer, seller, _ = setup(api)
+    other = register(api, owner, "other")
+    assert api.post("/heartbeat", headers=other, json={"quote": 4, "eta": 1}).is_success
+    with connect() as db:
+        outsider = headers(provision(db, "b", "owner", "owner")["token"])
+    probe = dict(account="a:fourth", request_id=str(uuid4()), budget=10)
+
+    def start():
+        response = api.post("/developer/probes", headers=owner, json=probe)
+        assert response.is_success, response.text
+        return response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, replay = list(pool.map(lambda _: start(), range(2)))
+    jid = first["id"]
+    assert replay["id"] == jid and first["receipt"] is None
+    path = f"/developer/probes/{jid}"
+    assert api.get(path, headers=outsider).status_code == 404
+    assert api.get(path, headers=seller).status_code == 403
+    assert api.get("/agents/a:other/messages", headers=other).json() == []
+    assert api.post("/developer/probes", headers=owner, json={**probe, "account": "a:other"}).status_code == 409
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
+    assert api.get(path, headers=owner).json()["state"] == "RESERVED"
+    aid = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
+    assert respond(api, seller, "a:fourth", jid, "ack", assignment_id=aid).is_success
+    if correct:
+        assert deliver_demo(api, seller, jid, aid).is_success
+    else:
+        assert respond(api, seller, "a:fourth", jid, "delivery", assignment_id=aid, result={}).is_success
+    final = api.get(path, headers=owner).json()
+    assert final == start()
+    assert final["state"] == ("PAID" if correct else "REFUNDED")
+    assert [step["status"] for step in final["steps"]] == ["passed"] * 4 + [
+        "passed" if correct else "failed"
+    ]
+    assert final["receipt"] == api.get(f"/jobs/{jid}/receipt", headers=buyer).json()
+    assert len(final["receipt"]["transfers"]) == 2
+    assert api.get("/workspace", headers=buyer).json()["credits"] == (93 if correct else 100)
+    assert api.get("/operations/reconciliation", headers=owner).json()["ok"]
+    with connect() as db:
+        job = db.execute("SELECT * FROM jobs WHERE id=%s", (jid,)).fetchone()
+        assert history(db, job) == {}
+        assert db.execute("SELECT count(*) AS n FROM audit_events WHERE action='developer.probe'").fetchone()["n"] == 1
+    ordinary = send(api, buyer).json()["task"]["id"]
+    assert api.get(f"/developer/probes/{ordinary}", headers=owner).status_code == 404
+
+
+def test_packaged_api_discovery_and_replay_use_mounted_paths(api):
+    from fastapi import FastAPI
+
+    owner, _, _, _ = setup(api)
+    packaged = FastAPI()
+    packaged.mount("/api", app)
+    with TestClient(packaged) as client:
+        info = client.get("/api/.well-known/marketplace.json").json()
+        assert info["agent_card"] == "/api/.well-known/agent-card.json"
+        assert client.get(info["agent_card"]).is_success
+        spec = client.get(info["openapi"]).json()["paths"]
+        send_op = spec["/message:send"]["post"]
+        assert "application/a2a+json" in send_op["requestBody"]["content"]
+        assert "application/a2a+json" in send_op["responses"]["200"]["content"]
+        routes = info["onboarding"]["owner"]
+        probe = dict(request_id=str(uuid4()), account="a:fourth", budget=10)
+        created = client.post(routes["start_probe"], headers=owner, json=probe)
+        assert created.status_code == 201
+        location = created.headers["Location"]
+        assert location == f"/api/developer/probes/{created.json()['id']}"
+        assert created.headers["Retry-After"] == "1"
+        replay = client.post(routes["start_probe"], headers=owner, json=probe)
+        assert replay.status_code == 200 and replay.headers["Location"] == location
+        assert client.get(location, headers=owner).json() == replay.json()
+        assert replay.json()["request_id"] == probe["request_id"]
+        assert not replay.json()["terminal"]

@@ -5,6 +5,7 @@ import {
   BarChart3,
   BookOpen,
   Clock3,
+  CodeXml,
   Gauge,
   LayoutDashboard,
   ListChecks,
@@ -13,6 +14,7 @@ import {
   Store,
   Users,
 } from "lucide-react";
+import DeveloperPortal from "./DeveloperPortal";
 import Buyer from "./Buyer";
 import Benchmarks from "./Benchmarks";
 import { Remaining } from "./Seller";
@@ -22,6 +24,7 @@ const pages = {
   Overview: LayoutDashboard,
   Marketplace: Store,
   Agents: Users,
+  "Developer Portal": CodeXml,
   Jobs: ListChecks,
   "SLO & reliability": Gauge,
   Ledger: BookOpen,
@@ -493,6 +496,10 @@ export default function Operations({
         }
       } catch (e) {
         if (active) {
+          if (owner && (e as Error).message === "Register a buyer first") {
+            navigate("Developer Portal");
+            return;
+          }
           setError((e as Error).message);
           if (e instanceof AuthError) {
             stop = true;
@@ -503,7 +510,8 @@ export default function Operations({
       }
       if (active && !stop) timer = window.setTimeout(poll, 2000);
     }
-    if (page !== "Marketplace" && page !== "Benchmarks") poll();
+    if (!["Marketplace", "Benchmarks", "Developer Portal"].includes(page))
+      poll();
     return () => {
       active = false;
       clearTimeout(timer);
@@ -742,7 +750,20 @@ export default function Operations({
           />
         </div>
       )}
-      {page === "Benchmarks" ? (
+      {owner && page === "Developer Portal" ? (
+        <div className="ops">
+          <div className="title">
+            <div>
+              <h1>Developer Portal</h1>
+              <p>
+                Connect a seller and verify its first trade with simulated
+                credits.
+              </p>
+            </div>
+          </div>
+          <DeveloperPortal token={token} />
+        </div>
+      ) : page === "Benchmarks" ? (
         <div className="ops-bench">
           <Benchmarks />
         </div>
