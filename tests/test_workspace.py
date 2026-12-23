@@ -427,7 +427,14 @@ def test_receipt_digest_matches_redacted_terms_and_is_stable(api):
     assert respond(api, seller, jid, "decision", accept=True).is_success
     path = f"/jobs/{jid}/receipt"
     receipt = api.get(path, headers=buyer).json()
-    assert receipt == api.get(path, headers=seller).json()
+    seller_receipt = api.get(path, headers=seller).json()
+    assert "routing" not in seller_receipt and "weights" not in seller_receipt
+    assert receipt["routing"] == "best_value"
+    assert seller_receipt == api.get(path, headers=seller).json()
+    seller_digest = seller_receipt.pop("sha256")
+    assert seller_digest == hashlib.sha256(json.dumps(
+        seller_receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()).hexdigest()
     assert receipt["unit"] == "simulated_credits"
     assert receipt["price"] == 7 and receipt["verifier_version"] == "usd.v1"
     digest = receipt.pop("sha256")
@@ -598,7 +605,7 @@ def test_policy_is_validated_and_bound_to_retries(api):
     assert policy_order(api, buyer, mid, **options, verification="review").status_code == 409
 
 
-@pytest.mark.parametrize("decision", ["accept", "reject", "expire", "wrong", "unkeyed"])
+@pytest.mark.parametrize("decision", ["accept", "reject", "expire", "expired_reject", "wrong", "unkeyed"])
 def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeypatch):
     options = {"verification": "review"}
     if decision == "unkeyed":
@@ -617,7 +624,7 @@ def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeyp
                   schema_version="invoice.extract.v1", total_cents=1734 + (decision == "wrong"))
     assert respond(api, seller, jid, "delivery", assignment_id=assignment, result=result).is_success
     url = f"/jobs/{jid}/review"
-    body = dict(decision="reject" if decision == "reject" else "accept", reason="Checked source")
+    body = dict(decision="reject" if decision in ("reject", "expired_reject") else "accept", reason="Checked source")
     if decision == "wrong":
         assert api.put(url, headers=owner, json=body).status_code == 409
     else:
@@ -631,19 +638,41 @@ def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeyp
         path = "/operations/jobs/" + jid
         assert api.get(path, headers=owner).json()["review"]["fields"] == result
         assert "review" not in api.get(path, headers=buyer).json()
-        if decision == "expire":
+        from backend.market import advance
+        with connect() as db:
+            assert not advance(db, jid)
+        if decision in ("expire", "expired_reject"):
             with connect() as db:
                 db.execute("""UPDATE jobs SET review_until=now(),next_action=now()
                               WHERE id=%s""", (jid,))
+            if decision == "expired_reject":
+                assert api.put(url, headers=owner, json=body).status_code == 409
+                assert len(ledger(jid)) == 2
             with ThreadPoolExecutor(2) as pool:
                 worker_run = pool.submit(worker.run_worker, max_iterations=1)
-                assert api.put(url, headers=owner, json=body).status_code in (200, 409)
+                assert api.put(url, headers=owner, json=body).status_code == 409
                 worker_run.result()
+            assert api.put(url, headers=owner, json=body).status_code == 409
+            from backend.routing import history
+            with connect() as db:
+                job = db.execute("SELECT * FROM jobs WHERE id=%s", (jid,)).fetchone()
+                assert history(db, job) == {}
         else:
             with ThreadPoolExecutor(2) as pool:
                 replies = list(pool.map(lambda _: api.put(url, headers=owner, json=body), range(2)))
             assert all(r.is_success for r in replies)
             assert api.put(url, headers=owner, json=dict(body, reason="Changed")).status_code == 409
+    agents = api.get("/operations", headers=owner).json()["agents"]
+    stats = next(a for a in agents if a["account"] == "a:fourth")
+    if decision in ("reject", "expire", "expired_reject"):
+        assert stats["settled"] == stats["refunds"] == 0 and stats["p95"] is None
+    if decision == "accept":
+        assert stats["paid"] == 1
+        with connect() as db:
+            delivery_ms = db.execute("""SELECT ceil(extract(epoch FROM p.replied_at-j.reserved_at)*1000) AS ms
+                FROM jobs j JOIN prompts p ON p.job_id=j.id WHERE j.id=%s AND p.kind='input'""",
+                (jid,)).fetchone()["ms"]
+        assert stats["p50"] == stats["p95"] == delivery_ms
     entries = ledger(jid)
     assert len(entries) == 2 and entries[0]["amount"] == entries[1]["amount"] == 7
     assert entries[1]["destination"] == ("a:fourth" if decision == "accept" else "a:buyer")
@@ -733,3 +762,97 @@ def test_private_input_only_for_acknowledged_winner_and_deletion_preserves_recei
         db.execute("UPDATE invoices SET purge_at=now() WHERE id=%s", (other,))
         purge_due(db)
     assert other not in api.get("/workspace", headers=buyer).text
+
+
+def test_pdf_parsing_releases_connection_and_rechecks_token(api, monkeypatch):
+    from contextlib import contextmanager
+    from backend import documents, gateway
+    from test_documents import sample_pdf
+
+    owner, buyer, _ = setup(api)
+    opened = []
+    original = documents.extract_text
+
+    @contextmanager
+    def tracked():
+        with connect() as db:
+            opened.append(db)
+            yield db
+
+    def parse(data, mime):
+        assert opened and all(db.closed for db in opened)
+        return original(data, mime)
+
+    monkeypatch.setattr(gateway, "connect", tracked)
+    monkeypatch.setattr(documents, "extract_text", parse)
+    headers = {**buyer, "Content-Type": "application/pdf ; version=1", "X-Approved-Redacted": "yes"}
+    key = api.post("/documents", headers=headers, content=sample_pdf()).raise_for_status().json()["id"]
+    with connect() as db:
+        assert db.execute("SELECT document FROM invoices WHERE id=%s", (key,)).fetchone()["document"] == "Invoice ABC"
+
+    def revoke(data, mime):
+        assert api.post("/registry/a:buyer/revoke", headers=owner).is_success
+        return "Invoice"
+
+    monkeypatch.setattr(documents, "extract_text", revoke)
+    assert api.post("/documents", headers=headers, content=sample_pdf()).status_code == 401
+
+
+def test_upload_policy_and_retention_boundaries(api):
+    _, buyer, _ = setup(api)
+    headers = {**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"}
+    key = api.post("/documents", headers=headers, content=b"invoice").json()["id"]
+    mid = str(uuid4())
+    assert policy_order(api, buyer, mid, invoice_id=key, deadline_seconds=301).status_code == 422
+    assert policy_order(api, buyer, mid, invoice_id=key, verification="answer_key").status_code == 422
+    job = policy_order(api, buyer, mid, invoice_id=key).json()["task"]["id"]
+    assert policy_order(api, buyer, mid, invoice_id=key, verification="answer_key").status_code == 409
+    assert policy_order(api, buyer, mid, invoice_id=key, verification="review").json()["task"]["id"] == job
+    with connect() as db:
+        db.execute("UPDATE invoices SET purge_at=now()+interval '19 minutes' WHERE id=%s", (key,))
+    assert policy_order(api, buyer, str(uuid4()), invoice_id=key).status_code == 404
+
+
+def test_cleanup_isolates_failed_uploads_and_defers_active_jobs(api, monkeypatch):
+    from backend import documents
+
+    _, buyer, seller = setup(api, daily=100)
+    headers = {**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"}
+    keys = [api.post("/documents", headers=headers, content=b"invoice").json()["id"] for _ in range(4)]
+    first, held = [policy_order(api, buyer, str(uuid4()), invoice_id=k).json()["task"]["id"]
+                   for k in keys[:2]]
+    assert respond(api, seller, held, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, held, "decision", accept=True).is_success
+    original = documents.erase
+
+    def fail_one(db, account, key):
+        original(db, account, key)
+        if key == keys[2]:
+            db.execute("SELECT 1 / 0")
+
+    monkeypatch.setattr(documents, "erase", fail_one)
+    with connect() as db:
+        db.execute("UPDATE invoices SET purge_at=now() WHERE id=ANY(%s)", (keys,))
+        documents.purge_due(db)
+    with connect() as db:
+        remaining = db.execute("SELECT id FROM invoices WHERE buyer_account='a:buyer' AND document<>''").fetchall()
+        assert {row["id"] for row in remaining} == set(keys[:3])
+    assert not ledger(first) and len(ledger(held)) == 1
+
+
+def test_upload_limit_keeps_older_uploads_available(api):
+    from backend.documents import MAX_ACTIVE_UPLOADS
+
+    _, buyer, _ = setup(api)
+    with connect() as db:
+        db.execute("""INSERT INTO invoices(id,document,buyer_account,input_hash,purge_at)
+            SELECT 'upload-' || n,'text','a:buyer','hash',now()+interval '1 day'
+            FROM generate_series(1,%s) n""", (MAX_ACTIVE_UPLOADS - 1,))
+    headers = {**buyer, "Content-Type": "text/plain", "X-Approved-Redacted": "yes"}
+    with ThreadPoolExecutor(2) as pool:
+        replies = pool.map(lambda _: api.post("/documents", headers=headers, content=b"text"), range(2))
+        assert sorted(r.status_code for r in replies) == [201, 409]
+    uploads = api.get("/workspace", headers=buyer).json()["uploads"]
+    assert len(uploads) == MAX_ACTIVE_UPLOADS
+    assert any(u["id"] == "upload-1" for u in uploads)
+    assert policy_order(api, buyer, str(uuid4()), invoice_id="upload-1").is_success

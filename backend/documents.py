@@ -1,5 +1,6 @@
 """Approved workspace inputs. Raw uploads never enter storage or agent prompts."""
 import hashlib
+import logging
 import subprocess
 import sys
 from pathlib import Path
@@ -7,6 +8,8 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+logger = logging.getLogger(__name__)
+MAX_ACTIVE_UPLOADS = 100
 MAX_UPLOAD = 2 * 1024 * 1024
 MAX_TEXT = 32768
 
@@ -34,8 +37,20 @@ def extract_text(data, mime):
     return text
 
 
-def store(db, buyer, data, mime):
-    text = extract_text(data, mime)
+def store(db, buyer, token_hash, text):
+    # Serialize concurrent inserts for the last slot without locking the wallet.
+    if not db.execute(
+        """SELECT account FROM principals WHERE account=%s AND role='buyer'
+           AND token_hash=%s AND NOT revoked AND expires_at>clock_timestamp() FOR UPDATE""",
+        (buyer, token_hash),
+    ).fetchone():
+        raise HTTPException(401, "Active buyer credential required")
+    used = db.execute(
+        "SELECT count(*) AS n FROM invoices WHERE buyer_account=%s AND document<>''",
+        (buyer,),
+    ).fetchone()["n"]
+    if used >= MAX_ACTIVE_UPLOADS:
+        raise HTTPException(409, "Upload limit reached. Delete an existing upload first.")
     return db.execute(
         """INSERT INTO invoices(id,document,buyer_account,input_hash,purge_at)
            VALUES (%s,%s,%s,%s,clock_timestamp()+interval '24 hours') RETURNING id,purge_at""",
@@ -68,4 +83,11 @@ def purge_due(db):
            AND state IN ('OPEN','RESERVED')) ORDER BY purge_at LIMIT 20 FOR UPDATE SKIP LOCKED"""
     ).fetchall()
     for row in rows:
-        erase(db, row["buyer_account"], row["id"])
+        try:
+            # Under the worker transaction this becomes a savepoint per upload.
+            with db.transaction():
+                erase(db, row["buyer_account"], row["id"])
+        except Exception:
+            if db.closed:
+                raise
+            logger.exception("Upload cleanup failed for %s", row["id"])

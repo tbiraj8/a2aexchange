@@ -171,8 +171,11 @@ export function compare(
   if (
     !values.every((v) => Number.isInteger(v) && v >= 0) ||
     values.reduce((a, b) => a + b, 0) !== 100
-  )
-    throw Error("Custom percentages must total 100.");
+  ) {
+    if (strategy === "custom")
+      throw Error("Custom percentages must total 100.");
+    custom = defaults;
+  }
   const weights = {
     best_value: defaults,
     cheapest: { quality: 0, cost: 100, speed: 0 },

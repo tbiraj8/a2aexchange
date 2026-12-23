@@ -237,18 +237,38 @@ def task(job):
     return result
 
 
+def upload_credentials(
+    auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    a2a_version: Annotated[str | None, Header()] = None,
+):
+    # End authentication before consuming the body, even for a slow client.
+    with connect() as db:
+        account = identity(auth, db)
+        if account == "buyer":
+            raise HTTPException(403, "Workspace buyer required")
+        buyer(account, a2a_version, db)
+    return account, digest(auth.credentials)
+
+
+def save_upload(credentials, data, mime):
+    text = documents.extract_text(data, mime)
+    with connect() as db:
+        # Reauthorize after parsing so a revoked or rotated key cannot insert.
+        account, token_hash = credentials
+        return documents.store(db, account, token_hash, text)
+
+
 @app.post("/documents", status_code=201)
-async def upload(request: Request, agent=Depends(buyer), db=Depends(get_db)):
-    principal(db, agent, "buyer")
+async def upload(request: Request, credentials=Depends(upload_credentials)):
     if request.headers.get("x-approved-redacted") != "yes":
         raise HTTPException(422, "Confirm approval and redaction before uploading")
-    mime = request.headers.get("content-type", "").split(";")[0].lower()
+    mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > documents.MAX_UPLOAD:
             raise HTTPException(413, "Upload exceeds 2 MiB")
         data.extend(chunk)
-    return await run_in_threadpool(documents.store, db, agent, bytes(data), mime)
+    return await run_in_threadpool(save_upload, credentials, bytes(data), mime)
 
 
 @app.delete("/documents/{key}")
@@ -281,7 +301,8 @@ def send(body: Send, agent=Depends(buyer), db=Depends(get_db)):
     policy = {k: order.pop(k) for k in ("skill", "routing", "weights", "verification")}
     if agent == "buyer" and (policy["verification"] != "answer_key" or policy["routing"]):
         raise HTTPException(422, "Configurable policies require a workspace")
-    if agent != "buyer" and not TASKS[policy["skill"]].has_key(order["invoice_id"]):
+    if (agent != "buyer" and "verification" not in message.parts[0].data.model_fields_set
+            and not TASKS[policy["skill"]].has_key(order["invoice_id"])):
         policy["verification"] = "review"
     policy["routing"] = policy["routing"] or ("cheapest" if agent == "buyer" else "best_value")
     job = create_job(
@@ -436,7 +457,10 @@ def receipt(job_id: UUID, agent=Depends(identity), db=Depends(get_db)):
     ).fetchone()
     if not result:
         raise HTTPException(404, "Unknown assignment")
-    workspace = result.pop("buyer_account") != "buyer"
+    account = result.pop("buyer_account")
+    workspace = account != "buyer"
+    if account != agent:
+        del result["routing"], result["weights"]
     document = result.pop("document")
     fingerprint = result.pop("input_hash")
     result.update(
@@ -473,7 +497,10 @@ def review(job_id: UUID, body: Review, agent=Depends(identity), db=Depends(get_d
     if job["state"] == "RESERVED":
         settle(db, job, None, decision=body.decision, reviewer=agent, reason=body.reason)
         job = db.execute("SELECT * FROM jobs WHERE id=%s", (job_id,)).fetchone()
-    elif (job["reviewed_by"] != agent or job["review_reason"] != body.reason
+    # Returning the conflict response commits any expiry refund made above.
+    if job["reason"] == "Review expired":
+        return JSONResponse({"detail": "Review expired. Credits refunded."}, status_code=409)
+    if (job["reviewed_by"] != agent or job["review_reason"] != body.reason
           or (job["state"] == "PAID") != (body.decision == "accept")):
         raise HTTPException(409, "Review already closed")
     return {"state": job["state"], "reason": job["reason"]}
@@ -623,7 +650,7 @@ def workspace(agent=Depends(buyer), db=Depends(get_db)):
             "SELECT id FROM invoices WHERE buyer_account IS NULL ORDER BY id")],
         uploads=db.execute(
             """SELECT id,purge_at FROM invoices WHERE buyer_account=%s AND document<>''
-               ORDER BY purge_at DESC LIMIT 50""", (agent,)
+               ORDER BY purge_at DESC,id DESC""", (agent,)
         ).fetchall(),
     )
 

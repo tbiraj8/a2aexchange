@@ -141,3 +141,12 @@ test("all policies match the Python replay and direct attempts stay fixed", () =
     compare(replay, 10, 30, "custom", { quality: 0, speed: 1, cost: 0 }),
   );
 });
+
+test("incomplete custom weights cannot block fastest routing", () => {
+  const report = compare(replay, 11, 30, "fastest", {
+    quality: NaN,
+    cost: 30,
+    speed: 10,
+  });
+  assert.deepEqual(report, compare(replay, 11, 30, "fastest"));
+});

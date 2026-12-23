@@ -688,9 +688,10 @@ export default function Operations({
                       <Users /> Workspace agents
                     </h2>
                     <p>
-                      Last 24 hours · Success is paid jobs divided by settled
-                      jobs. Latency runs from reservation to settlement,
-                      including refunds. Timeouts are included in refunds.
+                      Last 24 hours · Success is the paid share of settled jobs,
+                      excluding owner rejections and review expiries. Latency
+                      runs from reservation to delivery or timeout. Delivery
+                      timeouts count as refunds.
                     </p>
                     <div className="scroll">
                       <table>
@@ -835,6 +836,15 @@ export default function Operations({
                               ([field, value]) => (
                                 <p key={field}>
                                   {field} · {value}
+                                  {field === "total_cents" &&
+                                    typeof value === "number" &&
+                                    Number.isSafeInteger(value) &&
+                                    " (" +
+                                      (value / 100).toLocaleString("en-US", {
+                                        style: "currency",
+                                        currency: "USD",
+                                      }) +
+                                      ")"}
                                 </p>
                               ),
                             )}

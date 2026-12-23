@@ -131,7 +131,16 @@ try {
   await page.getByRole("button", { name: "Ledger" }).click();
   assert.equal(await page.locator(".list button").count(), 6);
   await page.getByRole("button", { name: "Benchmarks" }).click();
-  await page.getByText("Results · 11 cr / 30s").waitFor({ timeout: 3000 });
+  await page.getByText("Best Value · 11 cr / 30s").waitFor({ timeout: 3000 });
+  const failures = page.getByRole("table", { name: "Invoice results" }).locator("tbody tr");
+  assert.equal(await failures.count(), 3);
+  const focus = page.getByLabel("Focus strategy");
+  const compare = page.getByRole("button", { name: "Run comparison" });
+  await focus.selectOption("custom");
+  await page.getByLabel("Quality (%)").fill("");
+  await focus.selectOption("cheapest");
+  await compare.click();
+  await page.getByText("Cheapest · 11 cr / 30s").waitFor({ timeout: 3000 });
   assert.equal(await page.locator("tbody").last().locator("tr").count(), 4);
   await page.getByText("Standard alone cost less per success").waitFor({ timeout: 3000 });
   if (process.env.BENCH_SCREENSHOT) {

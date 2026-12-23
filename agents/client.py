@@ -61,6 +61,10 @@ def purchase(client):
         assert len(receipt["transfers"]) == 2
 
 
+def accepts_private_input():
+    return os.getenv("EXTRACTOR", "recorded") in ("recorded", "ollama") or os.getenv("ALLOW_UPLOADS") == "yes"
+
+
 def answer(prompt):
     data = prompt["payload"]
     if prompt["kind"] == "quote.request":
@@ -73,7 +77,7 @@ def answer(prompt):
         raise ValueError("Unknown prompt")
     extractor = os.getenv("EXTRACTOR", "recorded")
     if extractor != "recorded":
-        if data.get("private_input") and extractor != "ollama" and os.getenv("ALLOW_UPLOADS") != "yes":
+        if data.get("private_input") and not accepts_private_input():
             return delivery(data["assignment_id"], {})
         return live_delivery(prompt)
     match = re.fullmatch(
@@ -196,7 +200,8 @@ def serve(client, max_iterations=None):
                 if prompt["kind"] == "input" and prompt["payload"].get("report_processing"):
                     if not report_processing(client, prompt):
                         continue
-                if prompt["kind"] == "input" and prompt["payload"].get("private_input"):
+                if (prompt["kind"] == "input" and prompt["payload"].get("private_input")
+                        and accepts_private_input()):
                     data = prompt["payload"]
                     response = client.get(f"/jobs/{prompt['job_id']}/input/{data['assignment_id']}")
                     if response.status_code == 404:

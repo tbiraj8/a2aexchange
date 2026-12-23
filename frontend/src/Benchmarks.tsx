@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChartColumn, Download, Play, Search } from "lucide-react";
 import replay from "./replay.json";
-import { compare, strategies, defaults, type Strategy } from "./compare";
+import { compare, strategies, type Strategy } from "./compare";
 import "./benchmarks.css";
 
 const seconds = (value: number | null) => (value === null ? "—" : value + "s");
@@ -10,6 +10,7 @@ const cost = (value: number | null) =>
 
 export default function Benchmarks() {
   const [report, setReport] = useState(() => compare(replay, 11, 30));
+  const [focus, setFocus] = useState<Strategy>("best_value");
   const [error, setError] = useState("");
   const [provider, setProvider] = useState(0);
   const [issues, setIssues] = useState(true);
@@ -35,12 +36,14 @@ export default function Benchmarks() {
                 replay,
                 Number(form.get("budget")),
                 Number(form.get("deadline")),
-                String(form.get("strategy")) as Strategy,
-                {
-                  quality: Number(form.get("quality")),
-                  cost: Number(form.get("cost")),
-                  speed: Number(form.get("speed")),
-                },
+                focus,
+                focus === "custom"
+                  ? {
+                      quality: Number(form.get("quality")),
+                      cost: Number(form.get("cost")),
+                      speed: Number(form.get("speed")),
+                    }
+                  : report.weights.custom,
               ),
             );
             setProvider(0);
@@ -87,7 +90,14 @@ export default function Benchmarks() {
         </label>
         <label>
           Focus strategy
-          <select name="strategy">
+          <select
+            name="strategy"
+            value={focus}
+            onChange={(e) => {
+              setFocus(e.target.value as Strategy);
+              setError("");
+            }}
+          >
             {Object.entries(strategies).map(([key, label]) => (
               <option key={key} value={key}>
                 {label}
@@ -95,11 +105,10 @@ export default function Benchmarks() {
             ))}
           </select>
         </label>
-        <details>
-          <summary>Custom weights</summary>
-          {Object.entries(defaults).map(([key, v]) => (
+        {focus === "custom" &&
+          Object.entries(report.weights.custom).map(([key, v]) => (
             <label key={key}>
-              {key} (%)
+              {key[0].toUpperCase() + key.slice(1)} (%)
               <input
                 className="num"
                 type="number"
@@ -111,7 +120,6 @@ export default function Benchmarks() {
               />
             </label>
           ))}
-        </details>
         <button className="post">
           <Play />
           Run comparison

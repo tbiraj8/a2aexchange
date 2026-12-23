@@ -9,6 +9,7 @@ import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from backend.market import event, SELLERS
+from backend.tasks import TASKS
 from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,7 +36,7 @@ def initialize():
                 db.execute(path.read_text())
         invoices = json.loads((ROOT / "tests/fixtures/invoices.json").read_text())
         for key, document in invoices.items():
-            db.execute("INSERT INTO invoices VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            db.execute("INSERT INTO invoices (id, document) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                        (key, document))
 
 
@@ -111,9 +112,14 @@ def create_job(job, response, transport, buyer_account="buyer", db=None, policy=
         if source["buyer_account"]:
             if not source["usable"] or not source["present"]:
                 raise HTTPException(404, "Upload expired or deleted")
-            if job.deadline_seconds > 300 or values.get("verification") != "review":
-                raise HTTPException(422, "Uploads require review and a deadline of at most 300s")
+            if job.deadline_seconds > 300:
+                raise HTTPException(422, "Uploads require a deadline of at most 300s")
         if buyer_account != "buyer":
+            task = TASKS[values.get("skill", "invoice.extract.v1")]
+            if values.get("verification") != "review" and (
+                source["buyer_account"] or not task.has_key(job.invoice_id)
+            ):
+                raise HTTPException(422, "This invoice requires owner review")
             _check_workspace_intake(conn, buyer_account, job.budget)
         params = dict(values)
         params.setdefault("skill", "invoice.extract.v1")

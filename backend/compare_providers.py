@@ -118,8 +118,9 @@ async def compare(client, providers, limit, budget, deadline, live=False):
 async def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
-        "--live", action="store_true", help="Use OpenAI, Gemini and local Ollama on synthetic text"
+        "--live", action="store_true", help="Use OpenAI and Gemini on synthetic text"
     )
+    parser.add_argument("--ollama", action="store_true", help="Include local Ollama in live mode")
     parser.add_argument("--limit", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--budget", type=int, default=11, help="Simulated credits per invoice")
     parser.add_argument("--deadline", type=int, default=30, help="Seconds per provider")
@@ -129,6 +130,7 @@ async def main():
     try:
         providers = [
             configure(name) if args.live else Provider(name, "recorded", "") for name in OFFERS
+            if not args.live or name != "ollama" or args.ollama
         ]
     except ValueError as error:
         parser.error(str(error))

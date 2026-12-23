@@ -188,19 +188,35 @@ export default function Buyer({
           body: file,
         },
       );
-      const result = await response.json();
-      if (!response.ok)
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result)
         throw Error(
-          typeof result.detail === "string"
+          typeof result?.detail === "string"
             ? result.detail
-            : "Document request failed.",
+            : response.status === 413
+              ? "Upload too large. Choose a smaller file."
+              : "Document request failed (" +
+                response.status +
+                "). Please retry.",
         );
       if (!file) setDetail(undefined);
-      const snapshot = await api("workspace");
-      setData(snapshot);
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            uploads: file
+              ? [
+                  result,
+                  ...(current.uploads ?? []).filter((u) => u.id !== result.id),
+                ]
+              : current.uploads?.filter((u) => u.id !== invoice),
+          },
+      );
       setInvoice(file ? result.id : "");
+      return true;
     } catch (err) {
       setUploadError((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -327,8 +343,7 @@ export default function Buyer({
                   const form = e.currentTarget;
                   const file = new FormData(form).get("file");
                   if (file instanceof File) {
-                    await changeDocument(file);
-                    form.reset();
+                    if (await changeDocument(file)) form.reset();
                   }
                 }}
               >

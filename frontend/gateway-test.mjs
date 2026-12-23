@@ -353,7 +353,27 @@ try {
     .getByLabel("Invoice file")
     .setInputFiles("tests/fixtures/redacted.txt");
   await page.getByLabel(/I have approval/).check();
-  await page.getByRole("button", { name: "Upload invoice" }).click();
+  const upload = page.getByRole("button", { name: "Upload invoice" });
+  await page.route(
+    "**/api/documents",
+    (route) =>
+      route.fulfill({
+        status: 502,
+        contentType: "text/html",
+        body: "<html>Bad gateway</html>",
+      }),
+    { times: 1 },
+  );
+  await upload.click();
+  await page
+    .getByText("Document request failed (502). Please retry.")
+    .waitFor();
+  assert.equal(await page.getByLabel(/I have approval/).isChecked(), true);
+  assert.match(
+    await page.getByLabel("Invoice file").inputValue(),
+    /redacted.txt$/,
+  );
+  await upload.click();
   await page.getByText(/Owner review required ·/).waitFor();
   await page.getByRole("button", { name: "Post job" }).click();
   await page.getByText(/Owner review ·/).waitFor();
@@ -373,6 +393,7 @@ try {
     .getByText(/Copper Works/, { exact: false })
     .first()
     .waitFor();
+  await page.getByText("total_cents · 3105 ($31.05)").waitFor();
   await page.getByLabel("Reason", { exact: true }).fill("Compared with source");
   await page.getByRole("button", { name: "Reject and refund" }).click();
   await page

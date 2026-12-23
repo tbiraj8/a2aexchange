@@ -28,9 +28,11 @@ def performance(db, workspace, buyer):
     return db.execute(
         """WITH samples AS (
             SELECT j.seller, j.state, j.reason,
-                   ceil(extract(epoch FROM t.at-j.reserved_at)*1000) AS ms
+                   ceil(extract(epoch FROM coalesce(d.replied_at,t.at)-j.reserved_at)*1000) AS ms
             FROM jobs j JOIN transfers t ON t.job_id=j.id AND t.phase='SETTLE'
+            LEFT JOIN prompts d ON d.job_id=j.id AND d.kind='input' AND d.recipient=j.seller
             WHERE j.buyer_account=%s AND t.at >= now()-interval '24 hours'
+              AND j.reason NOT IN ('Review expired','Review rejected')
         ), scores AS (
             SELECT seller, count(*) AS settled, count(*) FILTER (WHERE state='PAID') AS paid,
                    count(*) FILTER (WHERE state='REFUNDED') AS refunds,

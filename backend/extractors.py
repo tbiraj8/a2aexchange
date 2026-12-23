@@ -50,7 +50,9 @@ def configure(name):
     key = os.getenv(prefix + "_API_KEY", "").strip()
     model = os.getenv(prefix + "_MODEL", "").strip()
     if name == "ollama":
-        if not re.fullmatch(r"[a-zA-Z0-9._-]+(:[a-zA-Z0-9._-]+)?", model):
+        if len(model) > 100 or not re.fullmatch(
+            r"(?:[a-zA-Z0-9][a-zA-Z0-9._-]*/)*[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[a-zA-Z0-9._-]+)?", model
+        ):
             raise ValueError("Set OLLAMA_MODEL to an installed local model and optional tag")
         return Provider(name, model, "")
     if not re.fullmatch(r"[!-~]+", key) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", model):

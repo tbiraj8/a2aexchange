@@ -9,7 +9,7 @@ Live mode sends the text in [invoices.json](../tests/fixtures/invoices.json) to 
 1. Choose an OpenAI model supporting [Chat Completions structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs) and a Gemini model supporting [generateContent JSON schema](https://ai.google.dev/api/generate-content). Supply their model IDs through `OPENAI_MODEL` and `GEMINI_MODEL`.
 2. Load `OPENAI_API_KEY` and `GEMINI_API_KEY` in the local shell from a secret manager. All provider settings are checked before the first request. Keep secrets out of files, command arguments and browser settings.
 3. Optionally set `OPENAI_NANODOLLARS_PER_TOKEN` and `GEMINI_NANODOLLARS_PER_TOKEN`. Each takes two positive integers separated by a comma, input first and output second. For example, `100,400` would model $0.10 per million input tokens and $0.40 per million output tokens. These are example rates only.
-4. Set `OLLAMA_MODEL` to an installed local model tag. Run the comparison on the same host as the Ollama service at `127.0.0.1:11434`. The adapter uses no cloud credentials. Start with the single-invoice command below. It makes at most three requests, one per eligible provider. Each request caps generated tokens at 1,024. There are no automatic retries. Increase `--limit` up to 10 only after reviewing cost and results.
+4. Start with the single-invoice command below. Live mode uses OpenAI and Gemini by default. For a third provider, add `--ollama` and set `OLLAMA_MODEL` to a local model tag of up to 100 characters, such as `library/llama3.2:latest`. Run this option on the host serving Ollama at `127.0.0.1:11434`. The comparison makes one request per eligible provider. Each request caps generated tokens at 1,024. There are no automatic retries. Increase `--limit` up to 10 only after reviewing cost and results.
 
 ```sh
 python -m backend.compare_providers --live --limit 1 --budget 11 --deadline 30
@@ -19,7 +19,7 @@ Use Python 3.13 with the backend requirements installed. Omit `--live` to replay
 
 ## Interpreting the report
 
-The OpenAI slot quotes 8 credits and 20 seconds, Gemini 11 credits and 8 seconds, and Ollama 6 credits and 25 seconds. These are simulated terms. Local inference cost is unknown. Best Value ranks eligible offers before each invoice, using only earlier routed settlements for quality. At 11 credits and 30 seconds all three qualify. At 15 seconds only Gemini qualifies.
+The OpenAI slot quotes 8 credits and 20 seconds, Gemini 11 credits and 8 seconds, and Ollama 6 credits and 25 seconds. These are simulated terms. Local inference cost is unknown. Best Value ranks eligible offers before each invoice, using only earlier routed settlements for quality. At 11 credits and 30 seconds all enabled providers qualify. At 15 seconds only Gemini qualifies.
 
 Each eligible provider runs once per invoice. The routed row reuses the chosen direct attempt. Do not add routed costs to the direct totals. Only an exact match on vendor, invoice ID and integer cents before the deadline earns simulated credits. Equality is late. Unmatched invoices stay in the submitted count. Refunds, errors, abstentions and timeouts remain visible. No ledger writes occur.
 

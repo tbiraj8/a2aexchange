@@ -43,7 +43,12 @@ def advance(db, jid=None, simulated=None, *, exclude_ids=(), claimed=None):
     if claimed is not None:
         claimed.append(job["id"])
     now = clock(db, simulated)
-    if now < job["next_action"] and (job["review_until"] or now < job["deadline_at"]):
+    if job["review_until"]:
+        if now < job["review_until"]:
+            return False
+        settle(db, job, simulated)
+        return True
+    if now < job["next_action"] and now < job["deadline_at"]:
         return False
     jid = job["id"]
     bids = job["bids"]
