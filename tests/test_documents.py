@@ -37,20 +37,38 @@ def sample_pdf(pages=1, text=True, *, encrypted=False, feature=None, repeat=1):
 
 def test_pdf_converts_to_text_and_rejects_unsupported_uploads():
     assert extract_text(sample_pdf(), "application/pdf") == "Invoice ABC"
-    for data, mime in [
-        (sample_pdf(2, repeat=1600), "application/pdf"),
-        (sample_pdf(encrypted=True), "application/pdf"),
-        (b"\xff", "text/plain"),
-        ("text\u202e".encode(), "text/plain"),
-        (sample_pdf(6), "application/pdf"),
-        (sample_pdf(text=False), "application/pdf"),
-        (sample_pdf(), "text/plain"),
-        (b"%PDF-broken", "application/pdf"),
-        (b"Invoice", "image/png"),
-        (b"x" * 32769, "text/plain"),
+    for data, mime, status in [
+        (sample_pdf(2, repeat=1600), "application/pdf", 413),
+        (sample_pdf(1, repeat=3000), "application/pdf", 413),
+        (sample_pdf(encrypted=True), "application/pdf", 422),
+        (b"\xef\xbb\xbf%PDF-1.4\n", "text/plain", 415),
+        (b"\xff", "text/plain", 422),
+        ("text\u202e".encode(), "text/plain", 422),
+        (sample_pdf(6), "application/pdf", 422),
+        (sample_pdf(text=False), "application/pdf", 422),
+        (sample_pdf(), "text/plain", 415),
+        (b"%PDF-broken", "application/pdf", 422),
+        (b"Invoice", "image/png", 415),
+        (b"x" * 32769, "text/plain", 413),
+        (b"x" * (2 * 1024 * 1024 + 1), "text/plain", 413),
     ]:
-        with pytest.raises(HTTPException):
+        with pytest.raises(HTTPException) as error:
             extract_text(data, mime)
+        assert error.value.status_code == status
+
+
+def test_pdf_parser_semaphore_returns_503_when_saturated(monkeypatch):
+    from backend import documents
+
+    class _BusySemaphore:
+        def acquire(self, blocking=True):
+            return False
+
+    monkeypatch.setattr(documents, "PDF_SEMAPHORE", _BusySemaphore())
+    with pytest.raises(HTTPException) as error:
+        extract_text(sample_pdf(), "application/pdf")
+    assert error.value.status_code == 503
+    assert error.value.headers["Retry-After"] == "1"
 
 
 @pytest.mark.parametrize("feature", ["/OpenAction", "/AA", "/AcroForm", "/Names", "/Annots"])

@@ -15,6 +15,10 @@ benchmark:
 	docker compose -p "$$project" build api >&2; \
 	docker compose -p "$$project" run -T --rm -e DISPOSABLE_DB=yes api python -m backend.benchmark
 
+.PHONY: api-test
+api-test:
+	@sh agents/run.sh api
+
 .PHONY: agents
 agents:
 	@sh agents/run.sh
@@ -29,6 +33,7 @@ sandbox-test:
 	@set -eu; export COMPOSE_PROJECT_NAME=a2a-check-$$$$; \
 	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml down -v' EXIT; \
 	docker compose -p "$$COMPOSE_PROJECT_NAME" -f compose.sandbox.yaml up --build -d --wait; \
+	node frontend/developer-test.mjs; \
 	node frontend/gateway-test.mjs
 
 .PHONY: package package-test
@@ -62,3 +67,18 @@ package-test: package
 .PHONY: preview preview-status preview-stop preview-key preview-renew preview-test
 preview preview-status preview-stop preview-key preview-renew preview-test:
 	@sh preview/run.sh $@
+
+.PHONY: beta-test
+beta-test:
+	@sh agents/interop/run.sh
+
+.PHONY: rehearsal study
+rehearsal:
+	@image=$$(docker build -q .) && docker run --rm --network none "$$image" python -m backend.rehearsal
+
+study:
+	@test -f "$(STUDY)" && test -f "$(LABELS)" || { echo "Provide STUDY and LABELS file paths" >&2; exit 2; }
+	@image=$$(docker build -q .) && docker run --rm --network none --read-only \
+	  --mount "type=bind,src=$(abspath $(STUDY)),dst=/study.json,readonly" \
+	  --mount "type=bind,src=$(abspath $(LABELS)),dst=/labels.json,readonly" \
+	  "$$image" python -B -m backend.validate_providers /study.json /labels.json

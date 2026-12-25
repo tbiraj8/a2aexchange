@@ -3,6 +3,7 @@
 from fastapi import HTTPException
 
 from backend.activity import STAGE_SQL, activity
+from backend.controls import reconcile_workspace, system_status, workspace_status
 from backend.registry import principal
 
 
@@ -11,13 +12,13 @@ def reader(db, account):
     db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
     actor = principal(db, account)
-    if actor["role"] not in ("buyer", "owner"):
-        raise HTTPException(403, "Buyer or owner required")
+    if actor["role"] not in ("buyer", "owner", "auditor"):
+        raise HTTPException(403, "Buyer, owner or auditor required")
     buyer = db.execute(
         """SELECT account, per_job, daily, ack_ms, refund_ms, target_pct
            FROM principals WHERE workspace=%s AND role='buyer'
              AND (%s OR account=%s)""",
-        (actor["workspace"], actor["role"] == "owner", account),
+        (actor["workspace"], actor["role"] in ("owner", "auditor"), account),
     ).fetchone()
     if not buyer:
         raise HTTPException(409, "Register a buyer first")
@@ -49,7 +50,7 @@ def performance(db, workspace, buyer):
                coalesce(s.settled,0) AS settled,coalesce(s.paid,0) AS paid,
                coalesce(s.refunds,0) AS refunds,coalesce(s.timeouts,0) AS timeouts,s.p50,s.p95
         FROM principals p LEFT JOIN scores s ON s.seller=p.account
-        WHERE p.workspace=%s AND p.role!='owner' ORDER BY p.role,p.account""",
+        WHERE p.workspace=%s AND p.role IN ('buyer','seller') ORDER BY p.role,p.account""",
         (buyer, workspace),
     ).fetchall()
 
@@ -101,7 +102,8 @@ def overview(db, account):
         f"""SELECT * FROM (
           (SELECT j.id,j.state,j.created_at,j.deadline_at,j.next_action,j.seller,j.price,
                   {STAGE_SQL} AS stage FROM jobs j
-           WHERE j.buyer_account=%s AND j.state IN ('OPEN','RESERVED'))
+           WHERE j.buyer_account=%s AND j.state IN ('OPEN','RESERVED')
+           ORDER BY j.next_action NULLS LAST,j.created_at DESC,j.id DESC LIMIT 100)
           UNION ALL
           (SELECT id,state,created_at,deadline_at,next_action,seller,price,'closed'
            FROM jobs WHERE buyer_account=%s AND state NOT IN ('OPEN','RESERVED')
@@ -109,7 +111,15 @@ def overview(db, account):
         ) jobs ORDER BY next_action NULLS LAST,created_at DESC""",
         (buyer, buyer),
     ).fetchall()
-    summary = dict(role=actor["role"], activity=activity(db, buyer), jobs=jobs)
+    global_state = system_status(db)
+    ws_state = workspace_status(db, actor["workspace"])
+    controls = {
+        "awards_paused": global_state["awards_paused"],
+        "paused_reason": global_state["paused_reason"],
+        "workspace_suspended": ws_state["suspended"],
+        "suspended_reason": ws_state["reason"],
+    }
+    summary = dict(role=actor["role"], activity=activity(db, buyer), jobs=jobs, controls=controls)
     if actor["role"] == "buyer":
         summary["grant"] = {k: grant[k] for k in ("account", "per_job", "daily")}
         return summary
@@ -119,10 +129,17 @@ def overview(db, account):
            FROM transfers t JOIN jobs j ON j.id=t.job_id WHERE j.buyer_account=%s
            ORDER BY t.id DESC LIMIT 100""", (buyer,)
     ).fetchall()
+    reconciliation = reconcile_workspace(db, actor["workspace"])
     return dict(
-        **summary, grant=grant,
+        **summary,
+        grant=grant,
         agents=performance(db, actor["workspace"], buyer),
-        reliability=reliability(db, buyer), transfers=transfers,
+        reliability=reliability(db, buyer),
+        transfers=transfers,
+        reconciliation={
+            "ok": reconciliation["ok"],
+            "discrepancy_count": len(reconciliation["discrepancies"]),
+        },
     )
 
 
@@ -144,7 +161,7 @@ def timeline(db, account, job_id):
         ).fetchall()
         return job
 
-    if job["state"] == "RESERVED" and job["review_until"]:
+    if actor["role"] == "owner" and job["state"] == "RESERVED" and job["review_until"]:
         row = db.execute(
             """SELECT i.document,j.delivery FROM jobs j JOIN invoices i ON i.id=j.invoice_id
                WHERE j.id=%s""", (job_id,)
@@ -159,3 +176,68 @@ def timeline(db, account, job_id):
         "SELECT id,at,message FROM events WHERE job_id=%s ORDER BY id", (job_id,)
     ).fetchall()
     return job
+
+
+def list_jobs(db, account, *, limit=50, before_id=None, state=None, seller=None, q=None):
+    _, grant = reader(db, account)
+    buyer = grant["account"]
+    clauses = ["j.buyer_account=%s", "j.transport='inbox'"]
+    params = [buyer]
+    if before_id is not None:
+        cursor = db.execute(
+            "SELECT created_at, id FROM jobs WHERE id=%s AND buyer_account=%s AND transport='inbox'",
+            (before_id, buyer),
+        ).fetchone()
+        if not cursor:
+            raise HTTPException(404, "Unknown cursor job")
+        clauses.append("(j.created_at, j.id) < (%s, %s)")
+        params.extend([cursor["created_at"], cursor["id"]])
+    if state:
+        clauses.append("j.state=%s")
+        params.append(state)
+    if seller:
+        clauses.append("j.seller=%s")
+        params.append(seller)
+    if q:
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        clauses.append(
+            "(j.id::text ILIKE %s ESCAPE '\\' OR COALESCE(j.seller,'') ILIKE %s ESCAPE '\\' "
+            "OR j.state::text ILIKE %s ESCAPE '\\')"
+        )
+        params.extend([pattern, pattern, pattern])
+    params.append(limit)
+    rows = db.execute(
+        f"""SELECT j.id,j.state,j.created_at,j.deadline_at,j.next_action,j.seller,j.price,
+                   {STAGE_SQL} AS stage
+            FROM jobs j WHERE {' AND '.join(clauses)}
+            ORDER BY j.created_at DESC, j.id DESC LIMIT %s""",
+        params,
+    ).fetchall()
+    return {
+        "jobs": rows,
+        "next_before_id": str(rows[-1]["id"]) if len(rows) == limit else None,
+    }
+
+
+def list_audit(db, account, *, limit=50, before_id=None):
+    actor, _ = reader(db, account)
+    if actor["role"] not in ("owner", "auditor"):
+        raise HTTPException(403, "Owner or auditor required")
+    clauses = ["workspace=%s"]
+    params = [actor["workspace"]]
+    if before_id is not None:
+        clauses.append("id < %s")
+        params.append(before_id)
+    params.append(limit)
+    rows = db.execute(
+        f"""SELECT id, at, actor, workspace, action, target, before_state, after_state,
+                   reason, correlation_id
+            FROM audit_events WHERE {' AND '.join(clauses)}
+            ORDER BY id DESC LIMIT %s""",
+        params,
+    ).fetchall()
+    return {
+        "events": rows,
+        "next_before_id": rows[-1]["id"] if len(rows) == limit else None,
+    }

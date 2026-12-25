@@ -395,11 +395,56 @@ try {
     .waitFor();
   await page.getByText("total_cents · 3105 ($31.05)").waitFor();
   await page.getByLabel("Reason", { exact: true }).fill("Compared with source");
+  let submittedOnEnter = false;
+  const onReviewRequest = (req) => {
+    if (req.method() === "PUT" && req.url().includes("/review"))
+      submittedOnEnter = true;
+  };
+  page.on("request", onReviewRequest);
+  await page.getByLabel("Reason", { exact: true }).press("Enter");
+  await page.waitForTimeout(200);
+  page.off("request", onReviewRequest);
+  assert.equal(submittedOnEnter, false);
   await page.getByRole("button", { name: "Reject and refund" }).click();
   await page
     .locator(".trace")
     .getByText(/Review rejected/)
     .waitFor();
+  // An older active review must not hide the gap after 100 recent closures.
+  const history = Array.from({ length: 151 }, (_, index) => ({
+    id: randomUUID(),
+    created_at: new Date(Date.now() - index * 1000).toISOString(),
+    state: index === 150 ? "RESERVED" : "PAID",
+    stage: index === 150 ? "review_required" : "closed",
+  }));
+  await page.route("**/api/operations", async (route) => {
+    const response = await route.fetch();
+    const summary = await response.json();
+    summary.jobs = [history[150], ...history.slice(0, 100)];
+    await route.fulfill({ response, json: summary });
+  });
+  await page.route(
+    (url) => url.pathname === "/api/operations/jobs",
+    async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const before = params.get("before_id");
+      const start = history.findIndex((job) => job.id === before) + 1;
+      const jobs = history.slice(start, start + Number(params.get("limit")));
+      await route.fulfill({
+        json: {
+          jobs,
+          next_before_id:
+            start + jobs.length < history.length ? jobs.at(-1).id : null,
+        },
+      });
+    },
+  );
+  await page.getByRole("button", { name: "Load older jobs" }).click();
+  await page
+    .locator(".job-list")
+    .getByText(history[149].id.slice(0, 8))
+    .waitFor();
+  assert.equal(await page.locator(".job-list button").count(), 151);
   console.log(
     "Best Value settled once after restart. Custom review held and refunded 7 credits.",
   );

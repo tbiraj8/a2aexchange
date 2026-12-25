@@ -1,0 +1,81 @@
+.dev-portal,
+.dev-portal .dev-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.dev-portal .dev-columns {
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+}
+.dev-portal .dev-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.dev-portal section > label,
+.dev-portal .dev-fields {
+  margin-top: 18px;
+}
+.dev-portal .dev-actions,
+.dev-portal .dev-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.dev-portal .dev-heading {
+  justify-content: space-between;
+  margin: 0 0 12px;
+}
+.dev-portal .dev-heading h2,
+.dev-portal .dev-actions .trade-action {
+  margin: 0;
+}
+.dev-portal .dev-actions .trade-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+}
+.dev-portal .dev-actions .trade-action:hover:not(:disabled) {
+  background: #e7e2ff;
+}
+.dev-portal .dev-actions .danger,
+.dev-portal .tag.Revoked,
+.dev-portal .tag.Expired {
+  background: #ffedef;
+  color: #a62b33;
+}
+.dev-portal .dev-key {
+  border-color: #9986ee;
+}
+.dev-portal .dev-key input,
+.dev-portal code {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+.dev-portal pre {
+  padding: 17px;
+  color: #efeaff;
+  background: #282247;
+  border-radius: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dev-portal .post {
+  margin-bottom: 0;
+}
+@media (max-width: 940px) {
+  .dev-portal .dev-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .dev-portal .dev-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

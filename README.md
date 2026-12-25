@@ -14,6 +14,12 @@ A2A Exchange is a local marketplace simulator for that decision. A buyer agent c
 
 **v0.2 developer preview** — Run `make preview` with Docker Compose and Make. Open the printed dashboard URL and follow the [Buyer quickstart](docs/agent-sandbox.md#one-command-preview) to post a synthetic invoice and inspect the receipt. Both reference sellers start automatically. [Workspace routing and review](docs/agent-sandbox.md#routing-and-review) supports five seller selection strategies, with Best Value as the default, and optional owner review before payment.
 
+**[Standalone buyer](docs/developer-beta.md#connect-a-buyer-without-the-repository)** — Trade with a single Python file and an API credential. Use [layout-specific routing](docs/developer-beta.md#route-by-invoice-layout) for recurring templates.
+
+**[Agent API](docs/protocol.md#workspace-api-quickstart)** — Run `make api-test` for a browser-free trade, replay and refund check. In a running preview, start at `GET /api/.well-known/marketplace.json` for discovery and `GET /api/openapi.json` for the wire contracts. The [HTTP example](agents/api_check.py) uses only the gateway after the initial owner credential is provisioned.
+
+**Optional [Developer Portal](docs/agent-sandbox.md#developer-portal)** — Connect as Owner to register a seller, download a Python or TypeScript starter, and check its first synthetic trade from quote to receipt. The test spends simulated credits from your workspace.
+
 **Experimental v0.3 Operations** — The Owner tab is optional. Use it for [seller performance, negotiation details, transfers and settings](docs/agent-sandbox.md#v03-operations). See the [release milestones](docs/developer-preview-plan.md#release-milestones).
 
 **Self-hosted preview** — Run `make package` to build [the workspace bundle](docs/package.md) at `dist/a2aexchange.tar.gz`. FastAPI serves the React dashboard and gateway on one port. The worker uses the same image in a separate container. See [the local sandbox](docs/agent-sandbox.md) for source builds.
@@ -107,9 +113,12 @@ returns HTTP 409. Scenarios are `correct`, `wrong_total` and `expired`.
 
 | Command | Effect |
 | --- | --- |
+| `make beta-test` | Exercise an isolated Go seller, 100 trades, replay, restart and backup recovery ([beta runbook](docs/developer-beta.md)) |
+| `make rehearsal` | Compare pooled and layout-specific history against individual parsers on two 100-invoice runs ([synthetic results](evidence/beta-rehearsal.json)) |
+| `make api-test` | Run buyer, seller and owner HTTP checks in an isolated workspace with disposable PostgreSQL |
 | `make test` | Run Pytest with disposable PostgreSQL, including concurrent settlement races |
 | `make preview-test` | Check preview startup, payment, refund, restart and expired credentials |
-| `make sandbox-test` | Exercise the gateway and role-specific dashboard with Chrome and the Node seller |
+| `make sandbox-test` | Exercise the gateway, portal and downloaded sellers with Chrome, Python 3.11+ and Node 22.18+ |
 | `make package-test` | Verify the archive and repeat the gateway test using its packaged image |
 | `make benchmark` | Run 100 jobs on ten threads and print JSON with timings and transfers |
 | `cd frontend && npm ci && npm run build` | Type-check and build the UI |

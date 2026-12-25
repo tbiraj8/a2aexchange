@@ -123,8 +123,13 @@ def usage(name, body):
         return counts
 
 
+MAX_RESPONSE_BYTES = 256 * 1024
+
+
 def decode(name, body):
     if name == "ollama":
+        if body.get("error"):
+            return "error", None
         if body.get("done") is not True or body.get("done_reason") != "stop":
             return "incomplete", None
         text = body["message"]["content"]
@@ -164,14 +169,25 @@ async def extract(client, provider, document, deadline):
     url, headers, payload = request(provider, document)
     start = monotonic_ns()
     tokens = fields = None
+
+    async def fetch_and_read():
+        async with client.stream("POST", url, headers=headers, json=payload, timeout=deadline) as response:
+            if response.status_code != 200:
+                return response.status_code, None
+            buf = bytearray()
+            async for chunk in response.aiter_bytes():
+                if len(buf) + len(chunk) > MAX_RESPONSE_BYTES:
+                    return 200, None
+                buf.extend(chunk)
+            return 200, json.loads(buf)
+
     try:
-        response = await asyncio.wait_for(
-            client.post(url, headers=headers, json=payload, timeout=deadline), deadline
-        )
-        if response.status_code != 200:
-            status = f"http_{response.status_code}"
+        code, body = await asyncio.wait_for(fetch_and_read(), deadline)
+        if code != 200:
+            status = f"http_{code}"
+        elif body is None:
+            status = "malformed"
         else:
-            body = response.json()
             tokens = usage(provider.name, body)
             status, fields = decode(provider.name, body)
     except (TimeoutError, httpx.TimeoutException):

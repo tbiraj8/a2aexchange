@@ -32,6 +32,8 @@ export function Remaining({ deadline }: { deadline: string }) {
   );
 }
 
+class AuthError extends Error {}
+
 export default function Seller({ token }: { token: string }) {
   const [summary, setSummary] = useState<Summary>();
   const [message, setMessage] = useState("Connecting…");
@@ -39,17 +41,19 @@ export default function Seller({ token }: { token: string }) {
     let active = true;
     let timer: number;
     async function refresh() {
+      let stop = false;
       try {
         const response = await fetch("/api/seller/workspace", {
           cache: "no-store",
           headers: { Authorization: "Bearer " + token },
         });
-        if (!response.ok)
-          throw Error(
-            [401, 403].includes(response.status)
-              ? "Seller access denied. Disconnect and use an active seller key."
-              : "Unable to load seller activity.",
-          );
+        if (!response.ok) {
+          if ([401, 403].includes(response.status))
+            throw new AuthError(
+              "Seller access denied. Disconnect and use an active seller key.",
+            );
+          throw Error("Unable to load seller activity.");
+        }
         const data = await response.json();
         if (active) {
           setSummary(data);
@@ -57,11 +61,14 @@ export default function Seller({ token }: { token: string }) {
         }
       } catch (error) {
         if (active) {
-          setSummary(undefined);
           setMessage((error as Error).message);
+          if (error instanceof AuthError) {
+            stop = true;
+            setSummary(undefined);
+          }
         }
       }
-      if (active) timer = window.setTimeout(refresh, 1500);
+      if (active && !stop) timer = window.setTimeout(refresh, 1500);
     }
     refresh();
     return () => {
@@ -69,16 +76,57 @@ export default function Seller({ token }: { token: string }) {
       clearTimeout(timer);
     };
   }, [token]);
-  if (!summary) return <p role="status">{message}</p>;
-  return <SellerView summary={summary} />;
+  if (!summary)
+    return (
+      <p role="status" aria-live="polite">
+        {message}
+      </p>
+    );
+  return (
+    <>
+      {message && (
+        <p role="alert" aria-live="assertive">
+          {message}
+        </p>
+      )}
+      <SellerView summary={summary} token={token} />
+    </>
+  );
 }
 export function SellerView({
   summary,
+  token,
   preview = false,
 }: {
   summary: Summary;
+  token?: string;
   preview?: boolean;
 }) {
+  const [receiptError, setReceiptError] = useState("");
+  async function downloadReceipt(jobId: string) {
+    if (!token) return;
+    setReceiptError("");
+    try {
+      const response = await fetch(`/api/jobs/${jobId}/receipt`, {
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!response.ok) {
+        throw Error(`Unable to fetch receipt (${response.status}).`);
+      }
+      const text = await response.text();
+      const url = URL.createObjectURL(
+        new Blob([text], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `receipt-${jobId.slice(0, 8)}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setReceiptError((error as Error).message);
+    }
+  }
   return (
     <>
       <div className="title">
@@ -116,6 +164,11 @@ export function SellerView({
             <History />
             Assignments and receipts
           </h2>
+          {receiptError && (
+            <p role="alert" aria-live="assertive">
+              {receiptError}
+            </p>
+          )}
           {!summary.jobs.length && (
             <p>
               {preview
@@ -140,6 +193,15 @@ export function SellerView({
               </p>
               <p>Job {j.id}</p>
               <p>Transfer IDs {j.transfers.join(", ")}</p>
+              {token && (
+                <button
+                  type="button"
+                  className="trade-action"
+                  onClick={() => void downloadReceipt(j.id)}
+                >
+                  Download receipt JSON
+                </button>
+              )}
             </div>
           ))}
         </section>

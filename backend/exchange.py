@@ -34,6 +34,10 @@ def invite(db, job):
         if buyer == "buyer"
         else [row["id"] for row in discover(db, buyer.split(":")[0], job["skill"])]
     )
+    if job["probe_seller"]:
+        if job["probe_seller"] not in sellers:
+            raise HTTPException(409, "Seller must be online, allowed and have free capacity")
+        sellers = [job["probe_seller"]]
     if not sellers:
         close(db, job["id"], "UNMATCHED", "No available sellers", [])
         job.update(state="UNMATCHED", reason="No available sellers", next_action=None)

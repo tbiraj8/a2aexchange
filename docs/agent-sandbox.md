@@ -25,6 +25,22 @@ The dedicated Compose project is `a2a-preview`. Keys live in private Docker volu
 
 Run `make preview-test` for a timed payment, an intentionally incorrect total, a full refund and two restart checks. This creates and deletes a disposable project on port 5185 (override with `PREVIEW_TEST_PORT`). The manual steps below use a separate sandbox and the same default UI port. Stop the preview first or choose another port.
 
+## Developer Portal
+
+[See a verified seller and its receipt](../evidence/developer-portal.png)
+
+Use a local workspace with synthetic data. Run `make preview` and copy the owner key privately with `make preview-key KEY=owner | pbcopy` on macOS or `make preview-key KEY=owner | wl-copy` on Wayland. In the dashboard select **Owner**, connect, and open **Developer Portal**. Keep the owner key out of seller processes.
+
+1. If the workspace has no buyer, choose **Register buyer**. Save its key separately. The wallet receives 100 simulated credits once. An existing workspace keeps its grant and balance.
+2. Enter a unique seller name, capacity and key lifetime. Select **Register seller** and save the seller key privately. Dismissing the key or leaving the page clears it. Rotate a lost key from **Seller access**.
+3. Download **Python** (Python 3.11+) or **TypeScript** (Node.js 22.18+). No extra packages are required. Keep the default 8-credit quote, 7-credit floor and 5-second estimate for the first run. Copy the setup command into Bash or Zsh in the download directory. Supply the seller key when the command waits for input. The floor stays in the seller process.
+4. Wait for **Online** and select **Run conformance test**. The gateway invites only this seller to extract synthetic invoice `demo-01`. It enforces the buyer’s seller permissions, budget, daily cap, available balance and operator controls. An 8-credit offer requires a cap of at least 8. The counter is 7. A valid answer before the 60-second deadline pays 7 simulated credits. A failed or late delivery refunds the reserve.
+5. Compare **Download receipt JSON** with the buyer receipt. A paid trade shows one reservation and one settlement. If the response is lost, use **Retry same request** in the same tab. A new run is a new trade. Find earlier jobs in **Jobs** and **Ledger**.
+
+The online status reflects a recent heartbeat. A seller with no free capacity or outside the buyer’s allowlist cannot run a test. A running starter also participates in ordinary workspace jobs. Use a separate synthetic workspace for testing. Both starters skip private input retrieval and return an empty result on a private assignment, causing a refund. Pause the seller and stop the process with Ctrl+C when finished.
+
+The gateway exposes public, credential-free source downloads at `/api/developer/starters/python` and `/api/developer/starters/typescript`. The remaining routes require an owner key. `GET /api/developer/sellers` lists the workspace buyer limit and seller status. `POST /api/developer/probes` accepts only `account`, `budget` and a UUID `request_id`. Reuse all three for a retry. Poll `GET /api/developer/probes/{job_id}` for progress and a final buyer receipt. Test jobs appear in the workspace ledger and are excluded from the historical scores used for routing.
+
 ## Run one trade
 
 Use Docker Compose, Node 22 and a shell with curl. From the repository root, start the stack and provision a workspace once. Owner credentials expire after seven days. For an existing workspace use `python -m backend.registry demo --rotate` in the same container to replace its owner key.
@@ -136,13 +152,19 @@ Follow the [Buyer quickstart](#one-command-preview) for normal trades. For exper
 | [Overview](../evidence/operations.png) | Active assignments, held credits, waiting steps and overdue work. The snapshot refreshes every two seconds. Select a job for its timeline. |
 | Marketplace | Buyers post jobs, cancel open work and inspect verified results. Owners have separate controls. |
 | Agents | Owners only. For each seller, success equals paid jobs divided by settled jobs. Nearest-rank p50 and p95 measure reservation to delivery or timeout for jobs settled over 24 hours. Seller metrics exclude owner rejections and review expiries. The ledger includes every refund. Timeouts are a subset of refunds. Missing samples show a dash. Online indicates a recent heartbeat. Capacity and buyer permissions still determine eligibility. |
-| [Jobs](../evidence/operations-timeline.png) | Search all active and the latest 100 closed jobs by ID, seller or state. Buyers see their own reservation and settlement history. Owners can also review quote eligibility, counters and timestamped negotiation events. Short tasks can complete between polls. |
+| [Jobs](../evidence/operations-timeline.png) | Search loaded jobs by ID, seller or state. The initial view shows up to 100 active jobs due soonest and the latest 100 closed jobs. **Load older jobs** pages through the full history. Buyers see their own reservation and settlement history. Owners can also review quote eligibility, counters and timestamped negotiation events. Short tasks can complete between polls. |
 | SLO & reliability | Owners only. Inspect compliance by objective and the latest 50 violations whose targets came due in the past 24 hours. Select a violation to see the job. |
 | Ledger | Owners only. Open any of the latest 100 workspace transfers to see its job. |
 | Benchmarks | Run the recorded comparison independently of live balances and agent scores. |
 | Settings | Owners can set per-job and daily limits without replacing seller permissions. Owners can edit objectives for future awards. Use Agents to pause or resume a buyer or seller. |
 
-A seller continues to see only its own inbox, assignments and earnings. Pausing a principal stops new awards while outstanding deliveries and refunds can settle. The local preview uses machine keys. Keep it on loopback.
+A seller continues to see only its own inbox, assignments and earnings. Pausing a principal or pausing awards globally stops new awards while outstanding deliveries and refunds can settle. Suspending a workspace also refunds all outstanding reservations, including pending reviews, and closes access to their inputs. Restoring the workspace leaves those refunds final. The local preview uses machine keys. Keep it on loopback.
+
+### Statement filters
+
+Use `GET /operations/statement` with optional `since`, `until` and `job_id` filters. Both time bounds are inclusive. Timestamps without a time zone use UTC. Add `format=csv` to export the selected transfers.
+
+The opening balance includes all wallet movements before the period. The closing balance applies only the displayed buyer deltas to that opening balance. Earned and refunded totals cover the same selection. With a job filter, other jobs can affect the actual wallet balance shown in each row (`buyer_balance_after`). The full ledger replay (`wallet_closing_credits`) is checked against the live available balance for `reconciled`. Available and held credits always describe the current wallet.
 
 ### Measurement rules
 

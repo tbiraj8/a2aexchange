@@ -32,7 +32,8 @@
 }
 .ops-metrics {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px 0;
   background: #282247;
   border-radius: 18px;
   padding: 24px 10px;
@@ -43,7 +44,7 @@
   border-left: 1px solid #51496c;
   min-width: 0;
 }
-.ops-metrics div:first-child {
+.ops-metrics div:nth-child(4n + 1) {
   border: 0;
 }
 .ops-metrics span {
@@ -223,11 +224,11 @@
     gap: 18px 0;
     padding: 16px 8px;
   }
+  .ops-metrics div {
+    border-left: 1px solid #51496c;
+  }
   .ops-metrics div:nth-child(odd) {
     border: 0;
-  }
-  .ops-metrics div:last-child {
-    grid-column: span 2;
   }
   .ops .title {
     align-items: flex-start;

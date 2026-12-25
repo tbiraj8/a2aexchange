@@ -8,11 +8,12 @@ from uuid import UUID
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from backend.controls import awards_block_reason, reconcile_workspace, record_audit
 from backend.market import event, SELLERS
 from backend.tasks import TASKS
 from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PAGE_LIMIT = 50
@@ -20,6 +21,19 @@ MAX_PAGE_LIMIT = 200
 DEFAULT_EVENT_LIMIT = 200
 MAX_EVENT_LIMIT = 500
 MAX_BIGINT = 9223372036854775807
+MAX_SSE_STREAMS = 16
+MAX_SSE_SECONDS = 300
+_active_sse_streams = 0
+
+
+def contains_nul(value) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(contains_nul(k) or contains_nul(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(contains_nul(item) for item in value)
+    return False
 
 
 def connect():
@@ -42,7 +56,8 @@ def initialize():
 
 @asynccontextmanager
 async def lifespan(app):
-    initialize()
+    if os.getenv("MIGRATE_ON_STARTUP", "1") != "0":
+        initialize()
     yield
 
 
@@ -53,10 +68,17 @@ PositiveInt32 = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    invoice_id: str
+    invoice_id: str = Field(min_length=1, max_length=200)
     budget: PositiveInt32
     deadline_seconds: PositiveInt32
     scenario: Literal["correct", "wrong_total", "expired"] = "correct"
+
+    @field_validator("invoice_id")
+    @classmethod
+    def no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Invalid invoice_id")
+        return value
 
 
 @app.post("/jobs", status_code=201, responses={200: {"description": "Replay"}})
@@ -66,13 +88,30 @@ def submit(job: JobRequest, response: Response):
 
 def _check_workspace_intake(db, buyer_account, budget):
     grant = db.execute(
-        """SELECT paused, revoked, expires_at, per_job, daily,
+        """SELECT workspace, paused, revoked, expires_at, per_job, daily,
                   NOT revoked AND expires_at > clock_timestamp() AS valid
            FROM principals WHERE account=%s AND role='buyer'""",
         (buyer_account,),
     ).fetchone()
     if not grant or not grant["valid"]:
         raise HTTPException(403, "Active workspace permission required")
+    blocked = awards_block_reason(db, grant["workspace"])
+    if blocked:
+        status = 503 if "paused by operator" in blocked else 403
+        raise HTTPException(status, blocked)
+    reconciliation = reconcile_workspace(db, grant["workspace"])
+    if not reconciliation["ok"]:
+        record_audit(
+            db,
+            actor="system",
+            workspace=grant["workspace"],
+            action="reconciliation.blocked",
+            target=buyer_account,
+            after={"discrepancy_count": len(reconciliation["discrepancies"])},
+            reason="Accounting discrepancy detected during intake",
+        )
+        db.commit()
+        raise HTTPException(503, "Accounting discrepancy detected")
     if grant["paused"]:
         raise HTTPException(403, "Buyer account is paused")
     if budget > grant["per_job"]:
@@ -87,8 +126,8 @@ def _check_workspace_intake(db, buyer_account, budget):
         raise HTTPException(403, "Daily spending cap reached")
 
 
-def create_job(job, response, transport, buyer_account="buyer", db=None, policy=None):
-    values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account)
+def create_job(job, response, transport, buyer_account="buyer", db=None, policy=None, *, probe_seller=None):
+    values = dict(job.model_dump(), transport=transport, buyer_account=buyer_account, probe_seller=probe_seller)
     if policy:
         values.update(policy)
     with (nullcontext(db) if db is not None else connect()) as conn:
@@ -124,12 +163,13 @@ def create_job(job, response, transport, buyer_account="buyer", db=None, policy=
         params = dict(values)
         params.setdefault("skill", "invoice.extract.v1")
         params.setdefault("routing", "cheapest")
+        params.setdefault("layout_id", None)
         params.setdefault("verification", "answer_key")
         params["weights"] = Jsonb(values["weights"]) if values.get("weights") else None
         created = conn.execute("""
-            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, skill, routing, weights, verification, deadline_at)
+            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, skill, routing, layout_id, weights, verification, probe_seller, deadline_at)
             VALUES (%(buyer_account)s, %(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
-                    %(scenario)s, %(transport)s, %(skill)s, %(routing)s, %(weights)s, %(verification)s,
+                    %(scenario)s, %(transport)s, %(skill)s, %(routing)s, %(layout_id)s, %(weights)s, %(verification)s, %(probe_seller)s,
                     statement_timestamp() + %(deadline_seconds)s * interval '1 second')
             ON CONFLICT (buyer_account, request_id) DO NOTHING RETURNING *
         """, params).fetchone()
@@ -272,38 +312,79 @@ def parse_last_event_id(raw: str | None) -> int:
     return parsed
 
 
+class _TrackedStreamingResponse(StreamingResponse):
+    def __init__(self, *args, on_close, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_close = on_close
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._on_close()
+
+
 @app.get("/jobs/{job_id}/events")
 async def stream(job_id: UUID, request: Request):
     import asyncio
+    import time
     from fastapi.encoders import jsonable_encoder
 
+    global _active_sse_streams
     start_cursor = parse_last_event_id(request.headers.get("last-event-id"))
+    if _active_sse_streams >= MAX_SSE_STREAMS:
+        raise HTTPException(
+            503,
+            "Too many active event streams",
+            headers={"Retry-After": "5"},
+        )
+    _active_sse_streams += 1
+    released = False
+
+    def release():
+        global _active_sse_streams
+        nonlocal released
+        if not released:
+            released = True
+            _active_sse_streams -= 1
 
     async def updates():
         cursor = start_cursor
-        async with await psycopg.AsyncConnection.connect(
-                os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as db:
-            while True:
-                if await request.is_disconnected():
-                    return
-                status = await db.execute(
-                    "SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'",
-                    (job_id,),
-                )
-                job = await status.fetchone()
-                if not job:
-                    return
-                changes = await db.execute(
-                    "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id",
-                    (job_id, cursor))
-                rows = await changes.fetchall()
-                for row in rows:
-                    cursor = row["id"]
-                    yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
-                if not job["next_action"]:
-                    yield "event: closed\ndata: {}\n\n"
-                    return
-                await asyncio.sleep(0.5)
+        deadline = time.monotonic() + MAX_SSE_SECONDS
+        try:
+            async with await psycopg.AsyncConnection.connect(
+                    os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as db:
+                while time.monotonic() < deadline:
+                    if await request.is_disconnected():
+                        return
+                    status = await db.execute(
+                        "SELECT next_action FROM jobs WHERE id=%s AND buyer_account='buyer'",
+                        (job_id,),
+                    )
+                    job = await status.fetchone()
+                    if not job:
+                        return
+                    changes = await db.execute(
+                        "SELECT * FROM events WHERE job_id=%s AND id>%s ORDER BY id",
+                        (job_id, cursor))
+                    rows = await changes.fetchall()
+                    for row in rows:
+                        cursor = row["id"]
+                        yield f"id: {cursor}\ndata: {json.dumps(jsonable_encoder(row))}\n\n"
+                    if not job["next_action"]:
+                        yield "event: closed\ndata: {}\n\n"
+                        return
+                    await asyncio.sleep(0.5)
+        finally:
+            release()
 
-    return StreamingResponse(updates(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    try:
+        return _TrackedStreamingResponse(
+            updates(),
+            on_close=release,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    except BaseException:
+        release()
+        raise

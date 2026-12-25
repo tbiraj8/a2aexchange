@@ -29,12 +29,13 @@ services:
     ports:
       - "127.0.0.1:${EXCHANGE_PORT:-5180}:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/'); u.urlopen('http://127.0.0.1:8000/api/.well-known/agent-card.json')"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/'); u.urlopen('http://127.0.0.1:8000/api/.well-known/agent-card.json'); u.urlopen('http://127.0.0.1:8000/api/ready')"]
       interval: 3s
       timeout: 3s
       retries: 30
   worker:
     <<: *backend
+    init: true
     command: python -m backend.worker
     restart: on-failure
 volumes:

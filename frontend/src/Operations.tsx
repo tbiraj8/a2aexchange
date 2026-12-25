@@ -5,13 +5,16 @@ import {
   BarChart3,
   BookOpen,
   Clock3,
+  CodeXml,
   Gauge,
   LayoutDashboard,
   ListChecks,
   Settings,
+  ShieldAlert,
   Store,
   Users,
 } from "lucide-react";
+import DeveloperPortal from "./DeveloperPortal";
 import Buyer from "./Buyer";
 import Benchmarks from "./Benchmarks";
 import { Remaining } from "./Seller";
@@ -21,9 +24,11 @@ const pages = {
   Overview: LayoutDashboard,
   Marketplace: Store,
   Agents: Users,
+  "Developer Portal": CodeXml,
   Jobs: ListChecks,
   "SLO & reliability": Gauge,
   Ledger: BookOpen,
+  Audit: ShieldAlert,
   Benchmarks: BarChart3,
   Settings,
 };
@@ -56,9 +61,25 @@ type Objective = {
   within: number;
   total: number;
 };
+type Controls = {
+  awards_paused: boolean;
+  paused_reason: string | null;
+  workspace_suspended: boolean;
+  suspended_reason: string | null;
+};
+type AuditEvent = {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string | null;
+  reason: string | null;
+  correlation_id: string | null;
+};
 type Summary = {
   jobs: Job[];
   activity: Record<string, number>;
+  controls?: Controls;
 } & (
   | {
       role: "buyer";
@@ -68,6 +89,7 @@ type Summary = {
 );
 type OwnerSummary = {
   role: "owner";
+  reconciliation?: { ok: boolean; discrepancy_count: number };
   grant: {
     account: string;
     per_job: number;
@@ -432,6 +454,13 @@ export default function Operations({
   const [version, refresh] = useState(0);
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
+  const [extraJobs, setExtraJobs] = useState<Job[]>([]);
+  const [jobsCursor, setJobsCursor] = useState<string | null>(null);
+  const [hasLoadedMore, setHasLoadedMore] = useState(false);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditCursor, setAuditCursor] = useState<number | null>(null);
+  const [auditHasMore, setAuditHasMore] = useState(false);
+  const [statementJobId, setStatementJobId] = useState("");
   useEffect(() => {
     let active = true,
       timer: number;
@@ -447,13 +476,30 @@ export default function Operations({
           selected && page === "Jobs"
             ? await request(token, "operations/jobs/" + selected)
             : undefined;
+        const audit =
+          owner && page === "Audit"
+            ? await request(token, "operations/audit?limit=50")
+            : undefined;
         if (active) {
           setData(summary);
           setDetail(job);
+          if (audit) {
+            setAuditEvents((prev) => {
+              if (!auditHasMore || !prev.length) return audit.events;
+              const fresh = audit.events as AuditEvent[];
+              const seen = new Set(fresh.map((ev) => ev.id));
+              return [...fresh, ...prev.filter((ev) => !seen.has(ev.id))];
+            });
+            if (!auditHasMore) setAuditCursor(audit.next_before_id);
+          }
           setError("");
         }
       } catch (e) {
         if (active) {
+          if (owner && (e as Error).message === "Register a buyer first") {
+            navigate("Developer Portal");
+            return;
+          }
           setError((e as Error).message);
           if (e instanceof AuthError) {
             stop = true;
@@ -464,12 +510,13 @@ export default function Operations({
       }
       if (active && !stop) timer = window.setTimeout(poll, 2000);
     }
-    if (page !== "Marketplace" && page !== "Benchmarks") poll();
+    if (!["Marketplace", "Benchmarks", "Developer Portal"].includes(page))
+      poll();
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [token, owner, selected, page, version]);
+  }, [token, owner, selected, page, version, auditHasMore]);
   function navigate(p: Page) {
     go(p);
     setNotice("");
@@ -478,6 +525,108 @@ export default function Operations({
     setSearch("");
     select("");
     setDetail(undefined);
+    setExtraJobs([]);
+    setJobsCursor(null);
+    setHasLoadedMore(false);
+    setAuditEvents([]);
+    setAuditCursor(null);
+    setAuditHasMore(false);
+  }
+  async function loadMoreJobs() {
+    if (hasLoadedMore && !jobsCursor) return;
+    // The overview mixes soonest active and latest closed jobs. Only the
+    // chronological history endpoint can supply a gap-free cursor.
+    setBusy(true);
+    setNotice("");
+    try {
+      const visible = new Set(mergedJobs.map((job) => job.id));
+      const history: Job[] = [];
+      let cursor = jobsCursor;
+      do {
+        const params = new URLSearchParams({ limit: "50" });
+        if (cursor) params.set("before_id", cursor);
+        const pageData = await request(token, `operations/jobs?${params}`);
+        const batch: Job[] = pageData.jobs;
+        history.push(...batch);
+        cursor = pageData.next_before_id;
+        if (batch.some((job) => !visible.has(job.id))) break;
+      } while (cursor);
+      setHasLoadedMore(true);
+      setExtraJobs((prev) => [...prev, ...history]);
+      setJobsCursor(cursor);
+    } catch (e) {
+      setFailed(true);
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function loadMoreAudit() {
+    if (!auditCursor) return;
+    setBusy(true);
+    try {
+      const pageData = await request(
+        token,
+        `operations/audit?limit=50&before_id=${auditCursor}`,
+      );
+      setAuditEvents((prev) => {
+        const seen = new Set(prev.map((ev) => ev.id));
+        return [
+          ...prev,
+          ...(pageData.events as AuditEvent[]).filter((ev) => !seen.has(ev.id)),
+        ];
+      });
+      setAuditHasMore(true);
+      setAuditCursor(pageData.next_before_id);
+    } catch (e) {
+      setFailed(true);
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function downloadStatementCsv() {
+    setBusy(true);
+    setNotice("");
+    setFailed(false);
+    try {
+      const params = new URLSearchParams({ format: "csv" });
+      if (statementJobId.trim()) params.set("job_id", statementJobId.trim());
+      const response = await fetch(
+        "/api/operations/statement?" + params.toString(),
+        {
+          cache: "no-store",
+          headers: { Authorization: "Bearer " + token },
+        },
+      );
+      if (!response.ok) {
+        if ([401, 403].includes(response.status)) {
+          logout();
+          return;
+        }
+        const err = (await response.json().catch(() => null))?.detail;
+        throw Error(
+          typeof err === "string"
+            ? err
+            : `Statement export failed (${response.status}).`,
+        );
+      }
+      const csv = await response.text();
+      const url = URL.createObjectURL(
+        new Blob([csv], { type: "text/csv;charset=utf-8" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "a2a-statement.csv";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice("Statement CSV downloaded.");
+    } catch (e) {
+      setFailed(true);
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   function open(id: string) {
     if (page !== "Jobs") navigate("Jobs");
@@ -512,10 +661,16 @@ export default function Operations({
     }
   }
   const a = data?.activity;
-  const active = data?.jobs.filter((j) => j.stage !== "closed") || [];
-  const jobs = (
-    page === "Overview" ? active.slice(0, 6) : data?.jobs || []
-  ).filter(
+  const mergedJobs = extraJobs.length
+    ? [
+        ...(data?.jobs ?? []),
+        ...extraJobs.filter(
+          (ej) => !(data?.jobs ?? []).some((dj) => dj.id === ej.id),
+        ),
+      ]
+    : data?.jobs || [];
+  const active = mergedJobs.filter((j) => j.stage !== "closed");
+  const jobs = (page === "Overview" ? active.slice(0, 6) : mergedJobs).filter(
     (j) =>
       (filter === "All" ||
         (filter === "Active"
@@ -595,7 +750,20 @@ export default function Operations({
           />
         </div>
       )}
-      {page === "Benchmarks" ? (
+      {owner && page === "Developer Portal" ? (
+        <div className="ops">
+          <div className="title">
+            <div>
+              <h1>Developer Portal</h1>
+              <p>
+                Connect a seller and verify its first trade with simulated
+                credits.
+              </p>
+            </div>
+          </div>
+          <DeveloperPortal token={token} />
+        </div>
+      ) : page === "Benchmarks" ? (
         <div className="ops-bench">
           <Benchmarks />
         </div>
@@ -617,18 +785,62 @@ export default function Operations({
                 </span>
               )}
             </div>
-            {error && <p role="alert">{error}</p>}
-            {notice && <p role={failed ? "alert" : "status"}>{notice}</p>}
+            {error && (
+              <p role="alert" aria-live="assertive">
+                {error}
+              </p>
+            )}
+            {notice && (
+              <p
+                role={failed ? "alert" : "status"}
+                aria-live={failed ? "assertive" : "polite"}
+              >
+                {notice}
+              </p>
+            )}
+            {data?.controls?.awards_paused && (
+              <p role="alert" aria-live="assertive">
+                New awards paused by operator
+                {data.controls.paused_reason
+                  ? ": " + data.controls.paused_reason
+                  : ""}
+                . Active refunds continue.
+              </p>
+            )}
+            {data?.controls?.workspace_suspended && (
+              <p role="alert" aria-live="assertive">
+                Workspace suspended by operator
+                {data.controls.suspended_reason
+                  ? ": " + data.controls.suspended_reason
+                  : ""}
+                . Active refunds continue.
+              </p>
+            )}
+            {data?.role === "owner" &&
+              data.reconciliation &&
+              !data.reconciliation.ok && (
+                <p role="alert" aria-live="assertive">
+                  Accounting discrepancy detected (
+                  {data.reconciliation.discrepancy_count}). New awards are
+                  blocked until reconciled.
+                </p>
+              )}
             {data && a && (
               <>
                 {page === "Overview" && (
                   <>
                     <div className="ops-metrics">
                       {[
-                        ["Active jobs", active.length],
+                        ["Active jobs", a.active_jobs ?? active.length],
                         ["Held credits", a.held],
                         ["Paid · 24h", a.paid],
                         ["Refunded · 24h", a.refunded],
+                        ["Unmatched · 24h", a.unmatched ?? 0],
+                        ["Unfunded · 24h", a.unfunded ?? 0],
+                        [
+                          "Quote coverage",
+                          percent(a.quoted_24h ?? 0, a.submitted_24h ?? 0),
+                        ],
                         ["Settlement p95", ms(a.settlement_p95_ms)],
                       ].map(([k, v]) => (
                         <div key={k}>
@@ -658,6 +870,7 @@ export default function Operations({
                           <ListChecks /> Waiting on
                         </h2>
                         {Object.entries({
+                          "Owner review required": a.review_required,
                           "Seller quotes": a.quotes,
                           "Counter decisions": a.counter,
                           "Award acknowledgements": a.acknowledgement,
@@ -782,7 +995,10 @@ export default function Operations({
                   <div className="ops-split">
                     <section className="card">
                       <h2>Active jobs and history</h2>
-                      <p>All active jobs and the latest 100 closed jobs.</p>
+                      <p>
+                        Up to 100 soonest active jobs and the latest 100 closed
+                        jobs.
+                      </p>
                       <div className="ops-filters">
                         <select
                           aria-label="Job view"
@@ -802,6 +1018,18 @@ export default function Operations({
                         />
                       </div>
                       {jobList}
+                      {(!hasLoadedMore
+                        ? (data?.jobs.length ?? 0) >= 100
+                        : !!jobsCursor) && (
+                        <button
+                          type="button"
+                          className="trade-action"
+                          disabled={busy}
+                          onClick={() => void loadMoreJobs()}
+                        >
+                          Load older jobs
+                        </button>
+                      )}
                     </section>
                     {detail ? (
                       <div className="stack">
@@ -809,17 +1037,7 @@ export default function Operations({
                           <form
                             className="card"
                             key={detail.id}
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              const form = new FormData(e.currentTarget);
-                              const button = (e.nativeEvent as SubmitEvent)
-                                .submitter as HTMLButtonElement | null;
-                              if (button)
-                                void change("jobs/" + detail.id + "/review", {
-                                  decision: button.value,
-                                  reason: form.get("reason"),
-                                });
-                            }}
+                            onSubmit={(e) => e.preventDefault()}
                           >
                             <h2>Review delivery</h2>
                             <p>
@@ -858,12 +1076,33 @@ export default function Operations({
                               />
                             </label>
                             <div className="pair">
-                              <button disabled={busy} value="reject">
-                                Reject and refund
-                              </button>
-                              <button disabled={busy} value="accept">
-                                Accept and pay
-                              </button>
+                              {(
+                                [
+                                  ["reject", "Reject and refund"],
+                                  ["accept", "Accept and pay"],
+                                ] as const
+                              ).map(([decision, text]) => (
+                                <button
+                                  key={decision}
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={(e) => {
+                                    const form = e.currentTarget.form;
+                                    if (!form || !form.reportValidity()) return;
+                                    void change(
+                                      "jobs/" + detail.id + "/review",
+                                      {
+                                        decision,
+                                        reason: new FormData(form).get(
+                                          "reason",
+                                        ),
+                                      },
+                                    );
+                                  }}
+                                >
+                                  {text}
+                                </button>
+                              ))}
                             </div>
                           </form>
                         )}
@@ -966,6 +1205,31 @@ export default function Operations({
                     <h2>
                       <BookOpen /> Latest 100 transfers
                     </h2>
+                    <div className="ops-filters">
+                      <input
+                        className="num"
+                        aria-label="Filter statement by job ID"
+                        placeholder="Optional job UUID for CSV"
+                        value={statementJobId}
+                        onChange={(e) => setStatementJobId(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="trade-action"
+                        disabled={busy}
+                        onClick={() => void downloadStatementCsv()}
+                      >
+                        Download CSV statement
+                      </button>
+                    </div>
+                    {data.reconciliation && (
+                      <p role="status">
+                        Reconciliation:{" "}
+                        {data.reconciliation.ok
+                          ? "Balanced"
+                          : `${data.reconciliation.discrepancy_count} discrepancy found`}
+                      </p>
+                    )}
                     {data.transfers.map((t) => (
                       <button
                         className="line"
@@ -991,6 +1255,46 @@ export default function Operations({
                     ))}
                     {!data.transfers.length && (
                       <p className="quiet">No credits have moved yet.</p>
+                    )}
+                  </section>
+                )}
+                {page === "Audit" && data.role === "owner" && (
+                  <section className="card">
+                    <h2>
+                      <ShieldAlert /> Redacted audit log
+                    </h2>
+                    <p>
+                      Append-only workspace changes. Tokens, invoice text and
+                      free-text review notes are excluded.
+                    </p>
+                    {auditEvents.map((ev) => (
+                      <div className="line" key={ev.id}>
+                        <strong>{ev.action}</strong>
+                        <span>
+                          {short(ev.actor)}
+                          {ev.target ? " → " + short(ev.target) : ""}
+                        </span>
+                        <span>{ev.reason ?? "—"}</span>
+                        <small>
+                          {time(ev.at)} UTC
+                          {ev.correlation_id
+                            ? " · " + ev.correlation_id.slice(0, 8)
+                            : ""}
+                        </small>
+                      </div>
+                    ))}
+                    {!auditEvents.length && (
+                      <p className="quiet">No audit events recorded yet.</p>
+                    )}
+                    {auditCursor && (
+                      <button
+                        type="button"
+                        className="trade-action"
+                        disabled={busy}
+                        onClick={() => void loadMoreAudit()}
+                      >
+                        Load older events
+                      </button>
                     )}
                   </section>
                 )}

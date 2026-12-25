@@ -105,12 +105,13 @@ def test_cloud_seller_declines_without_retrieving_private_text(monkeypatch, tmp_
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     monkeypatch.setenv("GEMINI_MODEL", "test")
     monkeypatch.delenv("ALLOW_UPLOADS", raising=False)
-    prompt = dict(kind="input", id=1, job_id="abc", payload=dict(private_input=True, assignment_id="xyz"))
+    prompt = dict(kind="input", id=1, job_id="abc", payload=dict(private_input=True, assignment_id="xyz", report_processing=True))
     monkeypatch.setattr(client, "poll_messages", lambda _: [prompt])
     sent = []
 
     def handler(req):
         if req.method == "POST":
+            assert req.url.path == "/jobs/abc/messages"
             sent.append(req.content)
             return httpx.Response(200, json={})
         assert req.url.path == "/jobs/abc/receipt"

@@ -12,7 +12,7 @@ x-client: &client
       condition: service_healthy
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       POSTGRES_DB: exchange
       POSTGRES_PASSWORD: local-demo
@@ -39,6 +39,7 @@ services:
       retries: 20
   worker:
     <<: *server
+    init: true
     restart: on-failure
     networks: [storage]
     command: python -m backend.worker

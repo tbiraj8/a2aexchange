@@ -188,3 +188,36 @@ def test_history_uses_only_previous_selected_outcomes_and_weights_require_custom
     report = evaluate(Study(**params), {"one": label, "two": label})
     # A's refund lowers its score. B's unselected refund has no effect.
     assert report["routed"]["cost"] == 11
+
+
+def test_rehearsal_compares_all_layouts_without_certifying_synthetic_data():
+    from backend.rehearsal import run
+
+    report = run()
+    assert report["layouts"] == 5 and report["competition"]["multiple_offers"] == 100
+    assert [p["success"] for p in report["direct"]] == [20, 80]
+    assert report["routed"]["submitted"] == 100
+    assert report["verdict"] == "insufficient_evidence" and not report["passed"]
+    assert "SYN-" not in json.dumps(report)
+
+
+def test_duplicate_provider_or_document_keys_are_rejected(tmp_path):
+    import pytest
+    from backend.validate_providers import read_unique
+
+    path = tmp_path / "study.json"
+    path.write_text('{"attempts":{"provider":1,"provider":2}}')
+    with pytest.raises(ValueError, match="Duplicate"):
+        read_unique(path)
+
+
+def test_grouped_replay_learns_from_past_settlements_and_keeps_gate_closed():
+    from backend.rehearsal import run
+
+    for seed in (725, 9173):
+        pooled, grouped = run(seed), run(seed, True)
+        assert grouped["direct"] == pooled["direct"]
+        assert grouped["routed"]["success"] > max(d["success"] for d in grouped["direct"])
+        assert grouped["improvement_percent"] >= 10
+        assert grouped["routed"]["wrong"] == 0
+        assert grouped["verdict"] == "insufficient_evidence"
