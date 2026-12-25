@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from fractions import Fraction
 from pathlib import Path
 from typing import Literal
@@ -9,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from backend.policies import verify
-from backend.routing import Strategy, Weights, rank_offers
+from backend.routing import LAYOUT_PATTERN, Strategy, Weights, rank_offers
 
 
 class Strict(BaseModel):
@@ -43,13 +44,18 @@ class Case(Strict):
 class Study(Strict):
     routing: Strategy = "best_value"
     weights: Weights | None = None
+    group_by_layout: bool = False
     approved_held_out: bool
     primary: Literal["cost", "review"]
     cases: dict[str, Case] = Field(min_length=1)
 
 
     @model_validator(mode="after")
-    def check_weights(self):
+    def check_policy(self):
+        if self.group_by_layout and any(
+            not re.fullmatch(LAYOUT_PATTERN, case.layout) for case in self.cases.values()
+        ):
+            raise ValueError("Grouped studies require gateway-compatible layout codes")
         if (self.routing == "custom") != (self.weights is not None):
             raise ValueError("Only custom routing requires weights")
         return self
@@ -62,7 +68,7 @@ def evaluate(study, labels):
     groups = {name: [] for name in names}
     routed = []
     spreads = []
-    history = {}
+    histories = {}
     weights = study.weights.model_dump() if study.weights else None
     for key, case in study.cases.items():
         if sorted(case.attempts) != names:
@@ -71,6 +77,8 @@ def evaluate(study, labels):
             dict(id=name, quote=a.quote, eta=a.eta, expired=False)
             for name, a in case.attempts.items()
         ]
+        # Only opt in for layout codes available at submission time.
+        history = histories.setdefault(case.layout if study.group_by_layout else None, {})
         eligible = rank_offers(offers, case.budget, case.deadline_seconds, study.routing, history, weights)
         if len(eligible) >= 2:
             quotes = [bid["quote"] for bid in eligible]
@@ -198,6 +206,7 @@ def evaluate(study, labels):
     )
     return dict(
         routing=study.routing,
+        group_by_layout=study.group_by_layout,
         weights=weights,
         verdict="insufficient_evidence" if not enough else ("passed" if passed else "failed"),
         primary=study.primary,
@@ -218,15 +227,25 @@ def evaluate(study, labels):
     )
 
 
+def read_unique(path):
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate study or label field")
+        return result
+
+    return json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("study", type=Path)
     parser.add_argument("labels", type=Path)
     args = parser.parse_args()
     try:
-        study = Study.model_validate_json(args.study.read_bytes())
+        study = Study.model_validate(read_unique(args.study))
         labels = {
-            k: Label.model_validate(v) for k, v in json.loads(args.labels.read_bytes()).items()
+            k: Label.model_validate(v) for k, v in read_unique(args.labels).items()
         }
         report = evaluate(study, labels)
     except (ValidationError, ValueError, AttributeError, OSError):

@@ -35,6 +35,8 @@ Use `python -m backend.validate_providers study.json labels.json` with the backe
 
 The study has `approved_held_out` (boolean), `primary` ("cost" or "review", chosen before collection) and `cases` keyed by independent document ID. Preselect `routing` before collecting results. It defaults to `best_value` and also accepts `cheapest`, `fastest`, `highest_quality` or `custom`. Only custom requires a `weights` object with nonnegative integer percentages for `quality`, `speed` and `cost` totaling 100. Keep exploratory replays separate from the preregistered comparison. The report marks insufficient coverage or missing approval as `insufficient_evidence`. A completed evaluation reports `passed` or `failed`.
 
+Use `group_by_layout: true` in the study only when the layout was known before dispatch and the buyer would send that same [layout ID](developer-beta.md#route-by-invoice-layout). Set this choice before collecting outcomes. The default is false. Preserve chronological case order because only earlier selected settlements train the quality score. Exclude any labels assigned during post-processing from routing inputs.
+
 Each case has `layout`, `budget`, `deadline_seconds` and `attempts` keyed by the same two or three provider IDs throughout. For each provider supply the following fields.
 
 | Fields | Meaning |

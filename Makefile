@@ -67,3 +67,18 @@ package-test: package
 .PHONY: preview preview-status preview-stop preview-key preview-renew preview-test
 preview preview-status preview-stop preview-key preview-renew preview-test:
 	@sh preview/run.sh $@
+
+.PHONY: beta-test
+beta-test:
+	@sh agents/interop/run.sh
+
+.PHONY: rehearsal study
+rehearsal:
+	@image=$$(docker build -q .) && docker run --rm --network none "$$image" python -m backend.rehearsal
+
+study:
+	@test -f "$(STUDY)" && test -f "$(LABELS)" || { echo "Provide STUDY and LABELS file paths" >&2; exit 2; }
+	@image=$$(docker build -q .) && docker run --rm --network none --read-only \
+	  --mount "type=bind,src=$(abspath $(STUDY)),dst=/study.json,readonly" \
+	  --mount "type=bind,src=$(abspath $(LABELS)),dst=/labels.json,readonly" \
+	  "$$image" python -B -m backend.validate_providers /study.json /labels.json

@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import os
 from uuid import uuid4
 
@@ -608,3 +609,161 @@ def test_packaged_api_discovery_and_replay_use_mounted_paths(api):
         assert client.get(location, headers=owner).json() == replay.json()
         assert replay.json()["request_id"] == probe["request_id"]
         assert not replay.json()["terminal"]
+
+
+def test_version_contract_redacts_invalid_input_and_preserves_legacy_detail(api):
+    owner, buyer, _, _ = setup(api)
+    url = "/developer/sellers"
+    old = api.get(url, headers=owner)
+    versioned = api.get(url, headers={**owner, "Exchange-Version": "1"})
+    assert old.json() == versioned.json()
+    assert old.headers["Exchange-Version"] == versioned.headers["Exchange-Version"] == "1"
+    unsupported = api.post("/registry", headers={**owner, "Exchange-Version": "2",
+                           "X-Correlation-ID": "compat-12"}, json={"name": "extra", "role": "seller"})
+    assert unsupported.status_code == 400
+    assert unsupported.json()["code"] == "unsupported_version"
+    assert unsupported.json()["correlation_id"] == "compat-12"
+    assert not unsupported.json()["retryable"]
+    invalid = api.post("/registry", headers=owner, json={"name": "secret value", "role": "seller"})
+    assert invalid.status_code == 422 and invalid.json()["code"] == "validation_error"
+    assert "secret value" not in invalid.text
+    assert api.get(url, headers=owner).json() == old.json()
+    denied = api.get(url, headers=buyer)
+    assert denied.json()["detail"] == "Active workspace permission required"
+    assert denied.json()["code"] == "forbidden"
+    missing = api.get(url)
+    assert missing.headers["WWW-Authenticate"] == "Bearer"
+    assert missing.json()["code"] == "authentication_required"
+    assert api.get("/ready").json() == {"ready": True}
+
+
+def test_one_time_seller_claim_is_atomic_paused_and_audited(api):
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner, buyer, seller, _ = setup(api)
+    for agent in (buyer, seller):
+        assert api.post("/invitations", headers=agent, json={"name": "lab"}).status_code == 403
+    assert api.post("/invitations", headers=owner, json={"name": "lab", "role": "owner"}).status_code == 422
+    issued = api.post("/invitations", headers=owner, json={"name": "lab", "capacity": 2})
+    assert issued.status_code == 201 and issued.headers["Cache-Control"] == "no-store"
+    token = issued.json()["invitation"]
+    assert api.get("/developer/sellers", headers=headers(token)).status_code == 401
+
+    def claim(_):
+        return api.post("/invitations/claim", headers=headers(token))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, range(2)))
+    assert sorted(r.status_code for r in results) == [201, 401]
+    credential = next(r.json() for r in results if r.is_success)
+    assert credential["account"] == "a:lab"
+    agent = headers(credential["token"])
+    assert api.post("/heartbeat", headers=agent, json={"quote": 7, "eta": 2}).is_success
+    assert "a:lab" not in api.get("/directory", headers=buyer).text
+    assert api.post("/registry/a:lab/resume", headers=owner).is_success
+    assert "a:lab" in api.get("/directory", headers=buyer).text
+    audit = api.get("/operations/audit", headers=owner).text
+    assert "invite.issue" in audit and "invite.claim" in audit
+    assert token not in audit and credential["token"] not in audit
+
+
+def test_expired_and_revoked_invitations_cannot_be_redeemed(api):
+    owner, _, _, _ = setup(api)
+    with connect() as db:
+        other = headers(provision(db, "b", "owner", "owner")["token"])
+    for expire in (False, True):
+        invitation = api.post("/invitations", headers=owner, json={"name": "lab"}).json()
+        path = "/invitations/" + invitation["id"]
+        assert api.delete(path, headers=other).status_code == 404
+        if expire:
+            with connect() as db:
+                db.execute("UPDATE seller_invites SET expires_at=now() WHERE id=%s", (invitation["id"],))
+        else:
+            assert api.delete(path, headers=owner).status_code == 204
+        assert api.post("/invitations/claim", headers=headers(invitation["invitation"])).status_code == 401
+
+
+def test_trial_disables_legacy_tokens_plain_http_and_manual_review(api, monkeypatch):
+    owner, buyer, _, _ = setup(api)
+    monkeypatch.setenv("EXCHANGE_MODE", "trial")
+    monkeypatch.setenv("TOKEN_BUYER", "legacy")
+    assert api.get("/workspace", headers=buyer).json()["code"] == "https_required"
+    with TestClient(app, base_url="https://testserver") as secure:
+        assert secure.get("/workspace", headers=headers("legacy")).status_code == 401
+        assert secure.get("/workspace", headers=buyer).is_success
+        assert secure.post("/documents", headers=buyer, content=b"text").status_code == 403
+        assert secure.post("/registry", headers=owner, json={"name": "lab", "role": "seller"}).status_code == 403
+        assert send(secure, buyer, verification="review").status_code == 403
+        assert send(secure, buyer, invoice_id="unknown", verification="answer_key").status_code == 403
+        discovery = secure.get("/.well-known/marketplace.json").json()
+        assert discovery["workspace"]["skills"]["invoice.extract.v1"] == ["answer_key"]
+        assert send(secure, buyer).is_success
+
+
+def test_gateway_failures_are_versioned_and_redacted(api, monkeypatch):
+    from backend import gateway
+
+    for exception, status, code in [
+        (psycopg.OperationalError, 503, "database_unavailable"),
+        (RuntimeError, 500, "internal_error"),
+    ]:
+        def fail():
+            raise exception("private connection string")
+
+        monkeypatch.setattr(gateway, "connect", fail)
+        response = api.get("/ready")
+        assert response.status_code == status and response.json()["code"] == code
+        assert response.headers["Exchange-Version"] == "1"
+        assert response.headers["X-Correlation-ID"] == response.json()["correlation_id"]
+        assert "private" not in response.text
+        assert response.json()["retryable"] == ("Retry-After" in response.headers) == (status == 503)
+    monkeypatch.setenv("EXCHANGE_MODE", "typo")
+    assert api.get("/ready").json()["code"] == "configuration_error"
+
+
+def test_v1_wire_contract_keeps_required_output_fields():
+    schema = app.openapi()
+    for model, fields in {
+        "Credential": "account token",
+        "HeartbeatAck": "interval_seconds",
+        "AwardPrompt": "id job_id expires_at kind payload",
+        "Award": "assignment_id skill credits",
+        "MessageAck": "acknowledged job_id",
+        "Receipt": "id seller price state transfers unit sha256 assignment_id input_sha256",
+        "ErrorBody": "detail code retryable correlation_id",
+    }.items():
+        assert set(fields.split()) <= set(schema["components"]["schemas"][model]["required"])
+    for path, method in [
+        ("/message:send", "post"), ("/tasks/{job_id}", "get"),
+        ("/heartbeat", "post"), ("/agents/{agent_id}/messages", "get"),
+        ("/jobs/{job_id}/messages", "post"), ("/jobs/{job_id}/receipt", "get"),
+    ]:
+        responses = schema["paths"][path][method]["responses"]
+        assert {"200", "401", "422", "503"} <= responses.keys()
+
+
+def test_layout_history_changes_ranking_without_disclosing_group_to_sellers(api):
+    owner, buyer, seller, _ = setup(api)
+    assert send(api, buyer, layout_id="not a code").status_code == 422
+    jid, aid = assigned_job(api, buyer, seller, layout_id="template_A")
+    assert deliver_demo(api, seller, jid, aid).is_success
+    assert "template_A" not in api.get(f"/jobs/{jid}/receipt", headers=seller).text
+    rival = register(api, owner, "rival")
+    assert api.post("/heartbeat", headers=rival, json={"quote": 7, "eta": 2}).is_success
+
+    for group, expected in [("template_A", "a:fourth"), ("template_B", "a:rival"), (None, "a:fourth")]:
+        response = send(api, buyer, layout_id=group)
+        job = response.json()["task"]["id"]
+        original = json.loads(response.request.content)
+        original["message"]["parts"][0]["data"]["layout_id"] = "other"
+        assert api.post("/message:send", headers=buyer, json=original).status_code == 409
+        for account, key, price in [("a:fourth", seller, 8), ("a:rival", rival, 7)]:
+            assert "layout_id" not in api.get(f"/agents/{account}/messages", headers=key).text
+            assert respond(api, key, account, job, "offer", credits=price, eta=2).is_success
+        metadata = api.get(f"/tasks/{job}", headers=buyer).json()["metadata"]
+        assert metadata.get("layout_id") == group
+        samples = {r["id"]: r["samples"] for r in metadata["ranking"]}
+        assert samples["a:fourth"] == (0 if group == "template_B" else 1)
+        key = seller if expected == "a:fourth" else rival
+        prompts = api.get(f"/agents/{expected}/messages", headers=key).json()
+        assert any(p["job_id"] == job and p["kind"] == "counter" for p in prompts)

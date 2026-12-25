@@ -4,6 +4,8 @@ The protocol lab runs a buyer, three sellers, a marketplace gateway, a timeout w
 
 ## Workspace API quickstart
 
+See the [developer beta runbook](developer-beta.md) for version negotiation, machine-readable errors and one-time seller invitations. Direct seller registration below applies to local mode.
+
 Run `make api-test` with Docker Compose, Make and OpenSSL. It starts a fresh gateway, worker and PostgreSQL database, provisions one owner key and runs an [HTTP-only client](../agents/api_check.py) on the isolated agents network. No browser, Node installation, database access from the client or paid provider is needed. The client exercises separate credentials in one process. Use `make agents` to exercise separate buyer and seller processes.
 
 The packaged gateway uses the base `http://127.0.0.1:5180/api` by default. The isolated protocol lab serves the same API at `http://gateway:8100` inside Docker. For other preview ports use the printed origin and append `/api`. Fetch `GET /.well-known/marketplace.json` relative to the gateway base. Resolve the returned paths against the origin, since they already include any mount prefix. The `openapi` path describes request types, inbox variants, response fields and receipts.

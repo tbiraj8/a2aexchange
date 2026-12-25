@@ -1,0 +1,38 @@
+{
+  "environment": "local disposable Docker Compose",
+  "command": "make beta-test",
+  "separate_workspace": {
+    "buyer": "Python",
+    "seller": "Go",
+    "replayed_after_client_restart": true,
+    "paid": 1
+  },
+  "interrupted_job": {
+    "recovery": [
+      "submitted",
+      "acknowledged",
+      "database_restart",
+      "worker_restart",
+      "replayed",
+      "REFUNDED"
+    ],
+    "transfers": [
+      3,
+      4
+    ],
+    "receipt_sha256": "e2c082b37df9f5e355c5d4f74fe9010d4c470e389349027496dc044e97398c26"
+  },
+  "load": {
+    "jobs": 100,
+    "concurrency": 10,
+    "replays": 100,
+    "paid": 100,
+    "recovery_refunds": 1,
+    "transfers": 202,
+    "held": 0,
+    "seconds": 14.4,
+    "submission_p95_ms": 74.56,
+    "reconciled": true
+  },
+  "restored_jobs_reconciled": 101
+}

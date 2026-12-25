@@ -18,29 +18,22 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 
 from starlette.concurrency import run_in_threadpool
 
-from backend import api_models as wire, controls, developer, documents, operations
+from backend import api_models as wire, contract, controls, developer, documents, invitations, operations
 from backend.activity import STAGE_SQL, activity
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
 from backend.market import close, event, settle
 from backend.tasks import TASKS
-from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS
+from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS, LAYOUT_PATTERN
 from backend.main import ROOT, JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
 
-app = FastAPI(title="A2A Exchange gateway", lifespan=lifespan)
-_CORRELATION_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-
-
-@app.middleware("http")
-async def correlation_middleware(request: Request, call_next):
-    raw = request.headers.get("x-correlation-id", "").strip()
-    correlation_id = raw if _CORRELATION_RE.fullmatch(raw) else str(uuid4())
-    request.state.correlation_id = correlation_id
-    response = await call_next(request)
-    response.headers["X-Correlation-ID"] = correlation_id
-    if "authorization" in request.headers:
-        response.headers["Cache-Control"] = "no-store"
-    return response
+app = FastAPI(
+    title="A2A Exchange gateway", version="1.0.0-beta.1", lifespan=lifespan,
+    description="Exchange-Version: 1 is optional and defaults to 1. Buyer calls also require A2A-Version: 1.0.",
+    responses={status: {"model": contract.ErrorBody, "description": code}
+               for status, code in contract.STATUS_CODES.items()},
+)
+contract.install(app)
 
 
 def correlation_id(request: Request) -> str:
@@ -92,6 +85,8 @@ def identity(
         if row:
             controls.enforce_rate_limit(db, row["account"])
             return row["account"]
+    if contract.trial():
+        raise HTTPException(401, "Workspace credential required")
     tokens = {name: os.getenv("TOKEN_" + name.upper(), "") for name in ["buyer", *NAMES]}
     configured = [v for v in tokens.values() if v]
     if len(set(configured)) != len(configured):
@@ -149,12 +144,17 @@ def marketplace(request: Request):
     root = request.scope.get("root_path", "").rstrip("/")
     return {
         "schema_version": "marketplace.v1",
+        "api": {"header": contract.HEADER, "default": contract.VERSION,
+                "supported": [contract.VERSION], "errors": "error.v1"},
+        "mode": "trial" if contract.trial() else "local",
         "skill": SKILL,
         "unit": "simulated_credits",
         "pricing_version": "counter.v1",
         "workspace": {
-            "skills": {skill: task.modes for skill, task in TASKS.items()},
+            "skills": {skill: ("answer_key",) if contract.trial() else task.modes
+                       for skill, task in TASKS.items()},
             "strategies": get_args(Strategy),
+            "routing_history": {"default": "buyer_skill", "optional_group": "layout_id"},
             "routing_default": "best_value", "weights": DEFAULT_WEIGHTS,
             "review_seconds": TASKS[SKILL].review_seconds,
         },
@@ -165,6 +165,8 @@ def marketplace(request: Request):
         "auth": {"scheme": "Bearer", "storage": "sha256_hashed_at_rest"},
         "onboarding": {
             "public_registration": False,
+            "invitations": {"issue": root + "/invitations", "claim": root + "/invitations/claim",
+                            "revoke": root + "/invitations/{invitation_id}", "starts_paused": True},
             "owner": {
                 "register": root + "/registry",
                 "sellers": root + "/developer/sellers",
@@ -182,6 +184,7 @@ def marketplace(request: Request):
                 "directory": root + "/directory",
                 "send": root + "/message:send",
                 "task": root + "/tasks/{job_id}",
+                "receipt": root + "/jobs/{job_id}/receipt",
             },
             "probe": {"invoice_id": "demo-01", "deadline_seconds": 60,
                       "spends_workspace_credits": True, "targets_one_seller": True},
@@ -213,6 +216,9 @@ class Strict(BaseModel):
 class Order(Strict):
     skill: str = SKILL
     routing: Strategy | None = None
+    layout_id: str | None = Field(
+        default=None, pattern=LAYOUT_PATTERN,
+        description="Opaque template group known before submission. Scopes seller history to this layout.")
     weights: Weights | None = None
     verification: str = "answer_key"
 
@@ -310,6 +316,8 @@ def save_upload(credentials, data, mime):
 
 @app.post("/documents", status_code=201)
 async def upload(request: Request, credentials=Depends(upload_credentials)):
+    if contract.trial():
+        raise HTTPException(403, "Trial accepts synthetic invoices only")
     if request.headers.get("x-approved-redacted") != "yes":
         raise HTTPException(422, "Confirm approval and redaction before uploading")
     mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -362,12 +370,16 @@ class TaskResponse(JSONResponse):
 def send(body: Annotated[Send, Body(media_type=MEDIA)], agent=Depends(buyer), db=Depends(get_db)):
     message = body.message
     order = message.parts[0].data.model_dump()
-    policy = {k: order.pop(k) for k in ("skill", "routing", "weights", "verification")}
-    if agent == "buyer" and (policy["verification"] != "answer_key" or policy["routing"]):
+    policy = {k: order.pop(k) for k in ("skill", "routing", "weights", "verification", "layout_id")}
+    if agent == "buyer" and (policy["verification"] != "answer_key" or policy["routing"] or policy["layout_id"]):
         raise HTTPException(422, "Configurable policies require a workspace")
     if (agent != "buyer" and "verification" not in message.parts[0].data.model_fields_set
             and not TASKS[policy["skill"]].has_key(order["invoice_id"])):
         policy["verification"] = "review"
+    if contract.trial() and (
+        policy["verification"] != "answer_key" or not TASKS[policy["skill"]].has_key(order["invoice_id"])
+    ):
+        raise HTTPException(403, "Trial requires synthetic invoices with an answer key")
     policy["routing"] = policy["routing"] or ("cheapest" if agent == "buyer" else "best_value")
     job = create_job(
         JobRequest(request_id=message.messageId, **order),
@@ -408,6 +420,8 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     if not job:
         raise HTTPException(404, "Unknown task")
     response = task(job)
+    if job["layout_id"]:
+        response["metadata"]["layout_id"] = job["layout_id"]
     response["metadata"].update(
         deadline=job["deadline_at"].isoformat(),
         stage=job["stage"],
@@ -560,6 +574,8 @@ def review(
     db=Depends(get_db),
 ):
     owner = principal(db, agent, "owner")
+    if contract.trial():
+        raise HTTPException(403, "Manual settlement disabled in trial")
     job = db.execute(
         """SELECT j.* FROM jobs j JOIN principals p ON p.account=j.buyer_account
            WHERE j.id=%s AND p.workspace=%s AND j.transport='inbox' FOR UPDATE OF j""",
@@ -589,7 +605,7 @@ def review(
             )
     # Returning the conflict response commits any expiry refund made above.
     if job["reason"] == "Review expired":
-        return JSONResponse({"detail": "Review expired. Credits refunded."}, status_code=409)
+        return contract.error(request, 409, "Review expired. Credits refunded.", "review_expired")
     if (job["reviewed_by"] != agent or job["review_reason"] != body.reason
           or (job["state"] == "PAID") != (body.decision == "accept")):
         raise HTTPException(409, "Review already closed")
@@ -740,6 +756,41 @@ def get_probe(job_id: UUID, response: Response, agent=Depends(identity), db=Depe
     return _probe_result(db, owner["workspace"], job_id, response)
 
 
+@app.post("/invitations", status_code=201, response_model=invitations.Issued)
+def invite_seller(body: invitations.Invite, request: Request, agent=Depends(identity), db=Depends(get_db)):
+    """Owner only. Deliver the returned one-time token privately to the invited seller."""
+    return invitations.issue(db, agent, body, correlation_id(request))
+
+
+@app.delete("/invitations/{invitation_id}", status_code=204)
+def revoke_invite(invitation_id: UUID, request: Request, agent=Depends(identity), db=Depends(get_db)):
+    """Cancel an unclaimed invitation. Use registry revocation for an issued key."""
+    invitations.revoke(db, agent, invitation_id, correlation_id(request))
+
+
+@app.post("/invitations/claim", status_code=201, response_model=wire.Credential)
+def claim_invite(request: Request,
+                 auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+                 db=Depends(get_db)):
+    """Supply the invitation as a bearer credential. Owner activation is required."""
+    if not auth or not auth.credentials.startswith("invite_"):
+        raise HTTPException(401, "Active invitation required")
+    return invitations.claim(db, auth.credentials, correlation_id(request))
+
+
+@app.get("/ready")
+def ready(db=Depends(get_db)):
+    """Verify database connectivity and required schema before accepting traffic."""
+    if not db.execute(
+        """SELECT to_regclass('seller_invites') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('jobs')
+            AND attname='layout_id' AND NOT attisdropped
+        ) AS ready"""
+    ).fetchone()["ready"]:
+        raise HTTPException(503, "Database migration required")
+    return {"ready": True}
+
+
 @app.post("/registry", status_code=201, response_model=wire.Credential)
 def register(
     body: Registration,
@@ -748,6 +799,8 @@ def register(
     db=Depends(get_db),
 ):
     owner = principal(db, agent, "owner")
+    if contract.trial() and body.role == "seller":
+        raise HTTPException(403, "Use seller invitations in trial")
     if body.role == "buyer":
         if body.skill != SKILL:
             raise HTTPException(422, "Unsupported grant")

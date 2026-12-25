@@ -163,12 +163,13 @@ def create_job(job, response, transport, buyer_account="buyer", db=None, policy=
         params = dict(values)
         params.setdefault("skill", "invoice.extract.v1")
         params.setdefault("routing", "cheapest")
+        params.setdefault("layout_id", None)
         params.setdefault("verification", "answer_key")
         params["weights"] = Jsonb(values["weights"]) if values.get("weights") else None
         created = conn.execute("""
-            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, skill, routing, weights, verification, probe_seller, deadline_at)
+            INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds, scenario, transport, skill, routing, layout_id, weights, verification, probe_seller, deadline_at)
             VALUES (%(buyer_account)s, %(request_id)s, %(invoice_id)s, %(budget)s, %(deadline_seconds)s,
-                    %(scenario)s, %(transport)s, %(skill)s, %(routing)s, %(weights)s, %(verification)s, %(probe_seller)s,
+                    %(scenario)s, %(transport)s, %(skill)s, %(routing)s, %(layout_id)s, %(weights)s, %(verification)s, %(probe_seller)s,
                     statement_timestamp() + %(deadline_seconds)s * interval '1 second')
             ON CONFLICT (buyer_account, request_id) DO NOTHING RETURNING *
         """, params).fetchone()

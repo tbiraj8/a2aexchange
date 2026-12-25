@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.policies import ranked
 
+LAYOUT_PATTERN = r"^[a-zA-Z0-9_-]{1,40}$"
 Strategy = Literal["best_value", "cheapest", "fastest", "highest_quality", "custom"]
 DEFAULT_WEIGHTS = {"quality": 60, "cost": 30, "speed": 10}
 
@@ -28,8 +29,9 @@ def history(db, job):
     rows = db.execute(
         """SELECT seller, count(*) AS samples, count(*) FILTER (WHERE state='PAID') AS paid
            FROM jobs WHERE buyer_account=%s AND skill=%s AND state IN ('PAID','REFUNDED')
+           AND (%s::text IS NULL OR layout_id=%s)
            AND probe_seller IS NULL AND reason IS DISTINCT FROM 'Review expired' GROUP BY seller""",
-        (job["buyer_account"], job["skill"]),
+        (job["buyer_account"], job["skill"], job.get("layout_id"), job.get("layout_id")),
     )
     return {r["seller"]: (r["paid"], r["samples"]) for r in rows}
 

@@ -134,7 +134,10 @@ export default function Conformance({ token, account, budget }: Props) {
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch("/api/developer/probes/" + job.id, {
-          headers: { Authorization: "Bearer " + token },
+          headers: {
+            "Exchange-Version": "1",
+            Authorization: "Bearer " + token,
+          },
           cache: "no-store",
           signal: AbortSignal.any([
             controller.signal,
@@ -170,6 +173,7 @@ export default function Conformance({ token, account, budget }: Props) {
         method: "POST",
         headers: {
           Authorization: "Bearer " + token,
+          "Exchange-Version": "1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ account, ...request }),
@@ -177,16 +181,19 @@ export default function Conformance({ token, account, budget }: Props) {
         signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) {
-        const detail = (await response.json().catch(() => null))?.detail;
+        const { detail, code, correlation_id } =
+          (await response.json().catch(() => null)) ?? {};
+        const reference =
+          code && correlation_id ? ` (${code} · ${correlation_id})` : "";
         const rejected = [400, 401, 403, 404, 409, 422].includes(
           response.status,
         );
         remember({
           order: rejected ? undefined : request,
           error:
-            typeof detail === "string"
+            (typeof detail === "string"
               ? detail
-              : `Test request failed (${response.status}).`,
+              : `Test request failed (${response.status}).`) + reference,
         });
         return;
       }

@@ -180,6 +180,7 @@ class TaskMetadata(BaseModel):
     next_action: Timestamp | None = None
     offers: list[OfferSummary] | None = None
     offer_reasons: dict[str, str] | None = None
+    layout_id: str | None = None
     invoice_id: str | None = None
     budget: int | None = None
     deadline_seconds: int | None = None
