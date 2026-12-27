@@ -26,7 +26,7 @@ def ask(db, job, recipient, kind, end, **payload):
     event(db, job["id"], f"Exchange → {recipient} · {kind}")
 
 
-def invite(db, job):
+def invite(db, job, *, excluded=()):
     end = min(job["deadline_at"], job["created_at"] + timedelta(seconds=5))
     buyer = job["buyer_account"]
     sellers = (
@@ -34,6 +34,7 @@ def invite(db, job):
         if buyer == "buyer"
         else [row["id"] for row in discover(db, buyer.split(":")[0], job["skill"])]
     )
+    sellers = [seller for seller in sellers if seller not in excluded]
     if job["probe_seller"]:
         if job["probe_seller"] not in sellers:
             raise HTTPException(409, "Seller must be online, allowed and have free capacity")
@@ -194,3 +195,37 @@ def handle(db, job, prompt, reply):
         )
     else:
         settle(db, job, None, reply["result"])
+        if job["attempt_no"] < job["max_attempts"]:
+            retry_refund(db, job)
+
+
+def retry_refund(db, job):
+    """Caller owns the job lock. Only an early verification failure can retry."""
+    # No new account or control locks after settlement. The normal award path
+    # rechecks grants, operator gates, balances and capacity under lock.
+    child = db.execute(
+        """INSERT INTO jobs (buyer_account, request_id, invoice_id, budget, deadline_seconds,
+                   scenario, transport, skill, routing, layout_id, weights, verification,
+                   deadline_at, max_attempts, attempt_no, previous_job)
+           SELECT j.buyer_account, gen_random_uuid(), j.invoice_id, j.budget,
+                  greatest(1, ceil(extract(epoch FROM j.deadline_at-statement_timestamp()))::int),
+                  j.scenario, j.transport, j.skill, j.routing, j.layout_id, j.weights, j.verification,
+                  j.deadline_at, j.max_attempts, j.attempt_no+1, j.id
+           FROM jobs j JOIN principals p ON p.account=j.buyer_account
+           LEFT JOIN workspace_controls w ON w.workspace=p.workspace
+           WHERE j.id=%s AND j.state='REFUNDED' AND j.reason='Field mismatch'
+             AND j.attempt_no < j.max_attempts AND j.deadline_at > clock_timestamp()+interval '1 second'
+             AND NOT p.paused AND NOT p.revoked AND p.expires_at>clock_timestamp()
+             AND p.per_job>=j.budget AND NOT coalesce(w.suspended,false)
+             AND EXISTS (SELECT 1 FROM system_controls WHERE id=1 AND NOT awards_paused)
+           ON CONFLICT (previous_job) DO NOTHING RETURNING *""", (job["id"],)
+    ).fetchone()
+    if not child:
+        return
+    excluded = {job["seller"]}
+    if job["previous_job"]:
+        # At most three attempts, so there is only one earlier seller.
+        excluded.add(db.execute("SELECT seller FROM jobs WHERE id=%s",
+                                (job["previous_job"],)).fetchone()["seller"])
+    event(db, child["id"], f"Retry after refund of {job['id']}")
+    invite(db, child, excluded=excluded)

@@ -158,6 +158,7 @@ class OfferSummary(BaseModel):
 
 
 class Ranking(BaseModel):
+    mean_ms: int | None = None
     id: str
     score: float
     paid: int
@@ -166,6 +167,10 @@ class Ranking(BaseModel):
 
 
 class TaskMetadata(BaseModel):
+    attempt_no: int | None = None
+    max_attempts: int | None = None
+    previous_job: UUID | None = None
+    next_job: UUID | None = None
     outcome: Outcome
     seller: str | None
     credits: int | None

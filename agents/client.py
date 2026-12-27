@@ -65,10 +65,30 @@ def accepts_private_input():
     return os.getenv("EXTRACTOR", "recorded") in ("recorded", "ollama") or os.getenv("ALLOW_UPLOADS") == "yes"
 
 
+def quote_terms(backlog=0):
+    quote, eta = int(os.environ["QUOTE"]), int(os.environ["ETA"])
+    if os.getenv("DYNAMIC_PRICING") == "yes":
+        # Simulated compute cost: one extra credit per five seconds of mean
+        # inference time. Count the last eight calls, including failed ones.
+        elapsed = 0
+        path = os.getenv("SELLER_JOURNAL")
+        if path and os.path.isfile(path):
+            with closing(sqlite3.connect(path)) as journal:
+                if journal.execute("SELECT 1 FROM sqlite_master WHERE name='extraction_metrics'").fetchone():
+                    elapsed = int(journal.execute(
+                        "SELECT coalesce(avg(elapsed_ms),0) FROM "
+                        "(SELECT elapsed_ms FROM extraction_metrics ORDER BY rowid DESC LIMIT 8)"
+                    ).fetchone()[0])
+        quote += elapsed // 5000 + min(3, backlog)
+        eta = max(eta, (elapsed + 999) // 1000 + 1) * (1 + backlog)
+    return dict(quote=quote, eta=eta)
+
+
 def answer(prompt):
     data = prompt["payload"]
     if prompt["kind"] == "quote.request":
-        return dict(type="offer", credits=int(os.environ["QUOTE"]), eta=int(os.environ["ETA"]))
+        terms = quote_terms(prompt.get("backlog", 0))
+        return dict(type="offer", credits=terms["quote"], eta=terms["eta"])
     if prompt["kind"] == "counter":
         return dict(type="decision", accept=data["credits"] >= int(os.environ["FLOOR"]))
     if prompt["kind"] == "award":
@@ -134,6 +154,16 @@ def live_delivery(prompt):
             return None
         result = asyncio.run(execute(remaining))
         reply = delivery(assignment, result.fields or {})
+        # Keep measurements separate from replies so existing journals remain usable.
+        # Commit them with the reply. Never store the invoice or provider response here.
+        journal.execute("""CREATE TABLE IF NOT EXISTS extraction_metrics (
+            assignment_id TEXT PRIMARY KEY, provider TEXT, status TEXT, elapsed_ms INTEGER,
+            input_tokens INTEGER, output_tokens INTEGER
+        )""")
+        journal.execute(
+            "INSERT INTO extraction_metrics VALUES (?, ?, ?, ?, ?, ?)",
+            (assignment, provider.name, result.status, result.elapsed_ms, *(result.tokens or (None, None))),
+        )
         if not data.get("private_input"):
             journal.execute("UPDATE attempts SET reply=? WHERE id=?", (json.dumps(reply), assignment))
         return reply
@@ -152,6 +182,8 @@ def poll_messages(client):
         for prompt in batch:
             if prompt["id"] > after:
                 after = prompt["id"]
+                if os.getenv("DYNAMIC_PRICING") == "yes" and prompt.get("kind") == "quote.request":
+                    prompt["backlog"] = sum(p["kind"] in ("award", "input") for p in batch)
                 yield prompt
         if after == start or len(batch) < 50:
             return
@@ -193,7 +225,7 @@ def serve(client, max_iterations=None):
             if ":" in AGENT and time.monotonic() >= heartbeat_at:
                 client.post(
                     "/heartbeat",
-                    json={"quote": int(os.environ["QUOTE"]), "eta": int(os.environ["ETA"])},
+                    json=quote_terms(),
                 ).raise_for_status()
                 heartbeat_at = time.monotonic() + 30
             for prompt in poll_messages(client):

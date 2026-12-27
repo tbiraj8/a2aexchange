@@ -93,6 +93,9 @@ try {
     await page.getByLabel("Seller selection").inputValue(),
     "best_value",
   );
+  const attempts = page.getByLabel("If verification fails");
+  assert.equal(await attempts.inputValue(), "1");
+  await attempts.selectOption("2");
   // Owner changes the grant between rendering the form and submitting it.
   await page.route(
     "**/api/message:send",
@@ -112,6 +115,7 @@ try {
     "**/api/message:send",
     async (route) => {
       submitted = route.request().postDataJSON();
+      assert.equal(submitted.message.parts[0].data.max_attempts, 2);
       const result = await route.fetch();
       assert.equal(result.status(), 200);
       await route.abort();
@@ -127,6 +131,7 @@ try {
   assert.deepEqual((await retried).postDataJSON(), submitted);
   await page.getByText("RESERVED", { exact: true }).first().waitFor();
   assert.equal((await exit)[0], 0);
+  await page.getByText("Attempt 1 of 2").waitFor();
   await page.getByText(/Award acknowledged. Waiting for the seller/).waitFor();
   if (process.env.STAGE_SCREENSHOT)
     await page.screenshot({

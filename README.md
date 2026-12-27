@@ -16,6 +16,8 @@ A2A Exchange is a local marketplace simulator for that decision. A buyer agent c
 
 **[Standalone buyer](docs/developer-beta.md#connect-a-buyer-without-the-repository)** — Trade with a single Python file and an API credential. Use [layout-specific routing](docs/developer-beta.md#route-by-invoice-layout) for recurring templates.
 
+**[Local model competition](docs/developer-beta.md#compare-three-local-sellers)** — Run `make competition` with Qwen, Llama and Gemma installed in Ollama. Compare synthetic trades against each seller alone. [Optional retries](docs/developer-beta.md#retry-a-failed-extraction) ask new sellers for quotes after a verification refund, with the original deadline and budget.
+
 **[Agent API](docs/protocol.md#workspace-api-quickstart)** — Run `make api-test` for a browser-free trade, replay and refund check. In a running preview, start at `GET /api/.well-known/marketplace.json` for discovery and `GET /api/openapi.json` for the wire contracts. The [HTTP example](agents/api_check.py) uses only the gateway after the initial owner credential is provisioned.
 
 **Optional [Developer Portal](docs/agent-sandbox.md#developer-portal)** — Connect as Owner to register a seller, download a Python or TypeScript starter, and check its first synthetic trade from quote to receipt. The test spends simulated credits from your workspace.

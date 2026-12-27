@@ -1,0 +1,376 @@
+{
+  "models": {
+    "qwen": "qwen2.5:0.5b",
+    "llama": "llama3.2:1b",
+    "gemma": "gemma2:2b"
+  },
+  "base_quotes": {
+    "qwen": 6,
+    "llama": 7,
+    "gemma": 8
+  },
+  "orders": [
+    {
+      "invoice": "demo-02",
+      "mode": "market",
+      "elapsed_ms": 8572,
+      "credits_paid": 5,
+      "outcome": "PAID",
+      "attempts": [
+        {
+          "job": "6d4ed8b3-1af9-4c3a-8ee1-5b884f35ed23",
+          "outcome": "PAID",
+          "seller": "market:qwen",
+          "price": 5,
+          "offers": [
+            {
+              "id": "market:llama",
+              "quote": 7,
+              "eta": 10
+            },
+            {
+              "id": "market:gemma",
+              "quote": 8,
+              "eta": 10
+            },
+            {
+              "id": "market:qwen",
+              "quote": 6,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "id": "market:llama",
+              "score": 47.3312,
+              "paid": 0,
+              "samples": 0,
+              "remaining": 59.923408
+            },
+            {
+              "id": "market:gemma",
+              "score": 44.3312,
+              "paid": 0,
+              "samples": 0,
+              "remaining": 59.923408
+            },
+            {
+              "id": "market:qwen",
+              "score": 50.3312,
+              "paid": 0,
+              "samples": 0,
+              "remaining": 59.923408
+            }
+          ],
+          "receipt": "d90e0e5c57de8ff535641e6b3a678e954fd7f15d206bf7a5f9c603aa2d822c50",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 7224,
+            "input_tokens": 210,
+            "output_tokens": 40
+          }
+        }
+      ]
+    },
+    {
+      "invoice": "demo-02",
+      "mode": "qwen",
+      "elapsed_ms": 2194,
+      "credits_paid": 6,
+      "outcome": "PAID",
+      "attempts": [
+        {
+          "job": "0e3f3718-ab04-4858-b612-1930ad6eac74",
+          "outcome": "PAID",
+          "seller": "market:qwen",
+          "price": 6,
+          "offers": [
+            {
+              "id": "market:qwen",
+              "quote": 7,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "mean_ms": 7805,
+              "id": "market:qwen",
+              "score": 53.5155,
+              "paid": 1,
+              "samples": 1,
+              "remaining": 59.969538
+            }
+          ],
+          "receipt": "47b24bc5579215f37f66fabe408ef6a0be5527978132d4771390aa5e53089a3b",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 836,
+            "input_tokens": 210,
+            "output_tokens": 40
+          }
+        }
+      ]
+    },
+    {
+      "invoice": "demo-02",
+      "mode": "llama",
+      "elapsed_ms": 6079,
+      "credits_paid": 0,
+      "outcome": "REFUNDED",
+      "attempts": [
+        {
+          "job": "cf774bd1-623d-4dbf-9533-a7473af78572",
+          "outcome": "REFUNDED",
+          "seller": "market:llama",
+          "price": 6,
+          "offers": [
+            {
+              "id": "market:llama",
+              "quote": 7,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "id": "market:llama",
+              "score": 47.328,
+              "paid": 0,
+              "samples": 0,
+              "remaining": 59.809007
+            }
+          ],
+          "receipt": "818642652188121e227d3791f7f4b485d484ff48b8d7d4631c9b034550b939c6",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 4758,
+            "input_tokens": 206,
+            "output_tokens": 35
+          }
+        }
+      ]
+    },
+    {
+      "invoice": "demo-02",
+      "mode": "gemma",
+      "elapsed_ms": 10034,
+      "credits_paid": 7,
+      "outcome": "PAID",
+      "attempts": [
+        {
+          "job": "72144068-6edf-4a90-9c3d-214304c476a5",
+          "outcome": "PAID",
+          "seller": "market:gemma",
+          "price": 7,
+          "offers": [
+            {
+              "id": "market:gemma",
+              "quote": 8,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "id": "market:gemma",
+              "score": 44.3323,
+              "paid": 0,
+              "samples": 0,
+              "remaining": 59.964605
+            }
+          ],
+          "receipt": "2638ab9f0698d84a327d360e8b41dbe4ffb0d2002b89b1d86d9fac6876a19e12",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 8602,
+            "input_tokens": 208,
+            "output_tokens": 39
+          }
+        }
+      ]
+    },
+    {
+      "invoice": "demo-03",
+      "mode": "market",
+      "elapsed_ms": 3353,
+      "credits_paid": 5,
+      "outcome": "PAID",
+      "attempts": [
+        {
+          "job": "ba226d55-3adb-4a7a-a95f-9dbcdf4cd396",
+          "outcome": "PAID",
+          "seller": "market:qwen",
+          "price": 5,
+          "offers": [
+            {
+              "id": "market:llama",
+              "quote": 7,
+              "eta": 10
+            },
+            {
+              "id": "market:qwen",
+              "quote": 6,
+              "eta": 10
+            },
+            {
+              "id": "market:gemma",
+              "quote": 9,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "mean_ms": 5345,
+              "id": "market:llama",
+              "score": 41.7179,
+              "paid": 0,
+              "samples": 1,
+              "remaining": 59.842282
+            },
+            {
+              "mean_ms": 4604,
+              "id": "market:qwen",
+              "score": 60.7798,
+              "paid": 2,
+              "samples": 2,
+              "remaining": 59.842282
+            },
+            {
+              "mean_ms": 9181,
+              "id": "market:gemma",
+              "score": 47.3974,
+              "paid": 1,
+              "samples": 1,
+              "remaining": 59.842282
+            }
+          ],
+          "receipt": "127e26b1b2169821f91bd3acab8ab1e6ca53b95f41737f80bb913fe1ff8607bf",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 1953,
+            "input_tokens": 209,
+            "output_tokens": 39
+          }
+        }
+      ]
+    },
+    {
+      "invoice": "demo-03",
+      "mode": "qwen",
+      "elapsed_ms": 2700,
+      "credits_paid": 5,
+      "outcome": "PAID",
+      "attempts": [
+        {
+          "job": "578629f6-82d2-4547-b64a-a7709771c6d1",
+          "outcome": "PAID",
+          "seller": "market:qwen",
+          "price": 5,
+          "offers": [
+            {
+              "id": "market:qwen",
+              "quote": 6,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "mean_ms": 3915,
+              "id": "market:qwen",
+              "score": 63.6931,
+              "paid": 3,
+              "samples": 3,
+              "remaining": 59.768619
+            }
+          ],
+          "receipt": "366a34eae7a30fa98b600d25cf1b482bd3ece0ea29820ef75390580e68d129eb",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 1056,
+            "input_tokens": 209,
+            "output_tokens": 39
+          }
+        }
+      ]
+    },
+    {
+      "invoice": "demo-03",
+      "mode": "llama",
+      "elapsed_ms": 4382,
+      "credits_paid": 0,
+      "outcome": "REFUNDED",
+      "attempts": [
+        {
+          "job": "3edf5578-1351-4a05-950c-8c3029e79e6a",
+          "outcome": "REFUNDED",
+          "seller": "market:llama",
+          "price": 6,
+          "offers": [
+            {
+              "id": "market:llama",
+              "quote": 7,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "mean_ms": 5345,
+              "id": "market:llama",
+              "score": 41.718,
+              "paid": 0,
+              "samples": 1,
+              "remaining": 59.848346
+            }
+          ],
+          "receipt": "5a75dafa3054acfc444ea4c8a63885a6bca36073be62d2714ee66c2890a593a6",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 3243,
+            "input_tokens": 205,
+            "output_tokens": 35
+          }
+        }
+      ]
+    },
+    {
+      "invoice": "demo-03",
+      "mode": "gemma",
+      "elapsed_ms": 6024,
+      "credits_paid": 8,
+      "outcome": "PAID",
+      "attempts": [
+        {
+          "job": "03c33f04-a86d-4335-b26a-00fad97ccc07",
+          "outcome": "PAID",
+          "seller": "market:gemma",
+          "price": 8,
+          "offers": [
+            {
+              "id": "market:gemma",
+              "quote": 9,
+              "eta": 10
+            }
+          ],
+          "ranking": [
+            {
+              "mean_ms": 9181,
+              "id": "market:gemma",
+              "score": 47.3975,
+              "paid": 1,
+              "samples": 1,
+              "remaining": 59.846695
+            }
+          ],
+          "receipt": "b447b43bd4b35c082e897fc31ba7a6901171b26d472fa06fb56385472d32b76f",
+          "inference": {
+            "status": "delivered",
+            "elapsed_ms": 4553,
+            "input_tokens": 209,
+            "output_tokens": 40
+          }
+        }
+      ]
+    }
+  ],
+  "paid": 36,
+  "held": 0,
+  "reconciled": true
+}

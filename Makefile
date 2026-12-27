@@ -82,3 +82,11 @@ study:
 	  --mount "type=bind,src=$(abspath $(STUDY)),dst=/study.json,readonly" \
 	  --mount "type=bind,src=$(abspath $(LABELS)),dst=/labels.json,readonly" \
 	  "$$image" python -B -m backend.validate_providers /study.json /labels.json
+
+.PHONY: trade-test
+trade-test:
+	@python3 agents/trade_check.py
+
+.PHONY: competition
+competition:
+	@python3 agents/competition.py

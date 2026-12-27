@@ -155,6 +155,9 @@ def marketplace(request: Request):
                        for skill, task in TASKS.items()},
             "strategies": get_args(Strategy),
             "routing_history": {"default": "buyer_skill", "optional_group": "layout_id"},
+            "retries": {"field": "max_attempts", "default": 1, "maximum": 3,
+                        "verification": "answer_key", "trigger": "Field mismatch",
+                        "shared_deadline": True, "next_attempt": "next_job"},
             "routing_default": "best_value", "weights": DEFAULT_WEIGHTS,
             "review_seconds": TASKS[SKILL].review_seconds,
         },
@@ -214,6 +217,8 @@ class Strict(BaseModel):
 
 
 class Order(Strict):
+    max_attempts: int = Field(default=1, strict=True, ge=1, le=3,
+                              description="Total attempts including the initial synthetic order")
     skill: str = SKILL
     routing: Strategy | None = None
     layout_id: str | None = Field(
@@ -370,12 +375,17 @@ class TaskResponse(JSONResponse):
 def send(body: Annotated[Send, Body(media_type=MEDIA)], agent=Depends(buyer), db=Depends(get_db)):
     message = body.message
     order = message.parts[0].data.model_dump()
-    policy = {k: order.pop(k) for k in ("skill", "routing", "weights", "verification", "layout_id")}
+    policy = {k: order.pop(k) for k in ("skill", "routing", "weights", "verification", "layout_id", "max_attempts")}
     if agent == "buyer" and (policy["verification"] != "answer_key" or policy["routing"] or policy["layout_id"]):
         raise HTTPException(422, "Configurable policies require a workspace")
     if (agent != "buyer" and "verification" not in message.parts[0].data.model_fields_set
             and not TASKS[policy["skill"]].has_key(order["invoice_id"])):
         policy["verification"] = "review"
+    if policy["max_attempts"] > 1 and (
+        agent == "buyer" or policy["verification"] != "answer_key"
+        or not TASKS[policy["skill"]].has_key(order["invoice_id"])
+    ):
+        raise HTTPException(422, "Retries require a synthetic workspace order with exact verification")
     if contract.trial() and (
         policy["verification"] != "answer_key" or not TASKS[policy["skill"]].has_key(order["invoice_id"])
     ):
@@ -420,6 +430,14 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     if not job:
         raise HTTPException(404, "Unknown task")
     response = task(job)
+    if job["max_attempts"] > 1:
+        child = db.execute(
+            "SELECT id FROM jobs WHERE previous_job=%s AND buyer_account=%s", (job_id, agent)
+        ).fetchone() if job["state"] == "REFUNDED" else None
+        response["metadata"].update(
+            attempt_no=job["attempt_no"], max_attempts=job["max_attempts"],
+            previous_job=job["previous_job"], next_job=child["id"] if child else None,
+        )
     if job["layout_id"]:
         response["metadata"]["layout_id"] = job["layout_id"]
     response["metadata"].update(
@@ -427,7 +445,7 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
         stage=job["stage"],
         routing=job["routing"], weights=job["weights"], verification=job["verification"],
         review_until=job["review_until"].isoformat() if job["review_until"] else None,
-        ranking=[{k: b[k] for k in ("id", "score", "paid", "samples", "remaining")}
+        ranking=[{k: b[k] for k in ("id", "score", "paid", "samples", "remaining", "mean_ms") if k in b}
                  for b in job["bids"] if "score" in b],
         next_action=job["next_action"].isoformat() if job["next_action"] else None,
         offers=[{k: b[k] for k in ("id", "quote", "eta")} for b in job["bids"]],
@@ -784,7 +802,7 @@ def ready(db=Depends(get_db)):
     if not db.execute(
         """SELECT to_regclass('seller_invites') IS NOT NULL AND EXISTS (
             SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('jobs')
-            AND attname='layout_id' AND NOT attisdropped
+            AND attname='max_attempts' AND NOT attisdropped
         ) AS ready"""
     ).fetchone()["ready"]:
         raise HTTPException(503, "Database migration required")
