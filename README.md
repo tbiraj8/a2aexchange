@@ -46,6 +46,10 @@ In the authenticated local workspace, choose **Upload a redacted invoice**. The 
 
 ## Compare providers offline
 
+[100-invoice local model study](docs/provider-comparison.md#local-model-results) · [Redacted JSON report](evidence/local-model-study.json)
+
+On five synthetic layouts, Best Value verified 92 of 100 invoices on a single attempt. Allowing up to three attempts raised that to 100 with 108 total attempts. Gemma alone also verified all 100. The study used real local inference and replayed simulated payments. Independent labels and actual costs are still needed for a release decision.
+
 Open **Benchmarks** in the local or hosted demo. Set a per-invoice credit cap and deadline, then choose **Run comparison**. Inspect missed jobs by strategy or export the full JSON report. Try 11 credits and 30 seconds, then reduce the deadline to 15 seconds to see how often only one provider qualifies.
 
 The same ten synthetic invoices run through five routing strategies and three direct providers. Best Value is the default. Choose a focus strategy to change the summary and inspect individual attempts. Custom percentages must total 100. [Scripted profiles](tests/fixtures/provider_profiles.json) vary availability, estimates, errors and response times. Cost per success includes every attempted call, even when simulated credits are refunded. Latencies use nearest-rank percentiles over matched jobs, capped at the deadline. No real calls, retries, review fees or money are involved. The replay never changes jobs, balances or the ledger.

@@ -90,3 +90,15 @@ trade-test:
 .PHONY: competition
 competition:
 	@python3 agents/competition.py
+
+# Collection runs on the Ollama host. Only the offline scorer opens labels.
+.PHONY: collect-study score-study
+collect-study:
+	@test -n "$(COHORT)" && test -f "$(COHORT)/documents.json" || { echo "Set COHORT to a private study directory" >&2; exit 2; }
+	@python3 -m backend.collect_study "$(COHORT)/documents.json" "$(COHORT)/attempts"
+
+score-study:
+	@test -n "$(COHORT)" && test -f "$(COHORT)/labels.json" || { echo "Set COHORT to a private study directory" >&2; exit 2; }
+	@image=$$(docker build -q .) && docker run --rm --network none --read-only \
+	  --mount "type=bind,src=$(abspath $(COHORT)),dst=/cohort,readonly" \
+	  "$$image" python -B -m backend.study_report /cohort

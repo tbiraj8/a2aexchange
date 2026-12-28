@@ -5,14 +5,7 @@ import random
 import re
 
 from backend.validate_providers import Label, Study, evaluate
-
-LAYOUTS = (
-    "{vendor}\nInvoice {invoice}\nTotal due USD {amount}",
-    "Vendor: {vendor}\nInvoice: {invoice}\nAmount due: USD {amount}",
-    "Invoice {invoice}\nFrom: {vendor}\nTotal due USD {amount}",
-    "Supplier: {vendor} | Ref: {invoice} | Due: USD {amount}",
-    "Ref: {invoice}\nSupplier: {vendor}\nDue: USD {amount}",
-)
+from backend.study_inputs import LAYOUTS
 
 
 def fields(vendor, invoice, amount):
