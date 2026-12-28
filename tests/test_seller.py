@@ -151,18 +151,3 @@ def test_private_inference_records_usage_without_saving_input_or_reply(tmp_path,
         assert db.execute("SELECT * FROM extraction_metrics").fetchall() == [
             ("one", "ollama", "delivered", 400, 20, 9)
         ]
-
-
-def test_dynamic_quote_charges_for_recent_compute_and_pending_work(tmp_path, monkeypatch):
-    path = tmp_path / "cost.sqlite"
-    monkeypatch.setenv("SELLER_JOURNAL", str(path))
-    monkeypatch.setenv("QUOTE", "6")
-    monkeypatch.setenv("ETA", "3")
-    monkeypatch.delenv("DYNAMIC_PRICING", raising=False)
-    assert client.quote_terms(2) == dict(quote=6, eta=3)
-    monkeypatch.setenv("DYNAMIC_PRICING", "yes")
-    assert client.quote_terms() == dict(quote=6, eta=3)
-    with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE extraction_metrics(elapsed_ms INTEGER)")
-        db.executemany("INSERT INTO extraction_metrics VALUES (?)", [(60000,)] + [(5500,)] * 8)
-    assert client.quote_terms(2) == dict(quote=9, eta=21)

@@ -68,8 +68,8 @@ make trade-test
 ```
 
 With no `OLLAMA_MODEL` set, three recorded sellers bid. The cheapest submits
-a one-cent error. The gateway refunds 5 credits and asks the other two
-sellers for fresh quotes under the same deadline. To run
+a one-cent error. The check verifies a full 5-credit refund, one
+closed job and 100 available credits. To run
 inference, start Ollama on 127.0.0.1:11434, install a local model that supports
 structured output, and supply its exact tag. For example, with Qwen installed:
 
@@ -120,50 +120,24 @@ invoices the buyer takes competing offers, then requests the same work from
 each seller alone using the grant allowlist. The time limit is 60 seconds
 and the cap is 10 simulated credits per order. Only the selected seller
 receives input. Each purchase is replayed with the same buyer message ID.
-The report includes per-attempt scores, quotes, model usage, receipt digests
+The report includes per-order scores, quotes, model usage, receipt digests
 and final reconciliation. Full refunds count as unsuccessful extractions.
 
-The initial quotes for Qwen, Llama and Gemma are 6, 7 and 8 credits. The
-discounted run starts Llama at 5. With `DYNAMIC_PRICING=yes` the reference
-seller adds one simulated credit per complete five seconds of mean inference
-time over its last eight calls, plus one per pending award or input in its
-inbox page (up to three). The ETA accounts for that queue. This is a compute
-cost proxy. The exchange does not measure money or charge for model calls.
+Qwen, Llama and Gemma quote 6, 7 and 8 credits with 10-second ETAs.
+The discounted run fixes Llama's quote at 5 for the whole run. The
+[ranking policy](agent-sandbox.md#routing-and-review) uses quoted ETA.
+Solo and competitive orders share seller history within each run. These
+two examples test integration only.
 
-Best Value and custom scores blend quoted ETA and observed mean delivery
-time equally when history exists. Eligibility still requires a feasible quote.
-The buyer's Offers panel shows the score, paid awards and observed latency.
-Solo and competitive orders share seller history within each run, and warm
-models can respond faster. These two examples test integration only.
+## Replay a purchase
 
-## Retry a failed extraction
+A refund closes the job. The exchange never assigns it to another seller.
+From the [buyer dashboard](../evidence/routing-dashboard.png), choose
+**Replay as new job** on a closed order to make a separate purchase.
+The new message ID starts a fresh deadline of the original duration and
+preserves the invoice, layout code, budget, routing, weights and verification.
+Current grant limits still apply. For an uncertain network response, retry
+the original message ID instead.
 
-For synthetic workspace orders with exact verification, choose **If verification
-fails** in the buyer dashboard or send `max_attempts` in the order data.
-The standalone buyer takes `--max-attempts 3`. The default is one attempt.
-The gateway accepts up to three attempts including the initial purchase.
-A changed limit requires a new message ID.
-
-An early field mismatch, including an empty delivery on model abstention,
-refunds the entire hold. With more than one second left and attempts remaining,
-the gateway can create a new job, exclude previous sellers and request fresh
-quotes. The previous job stays closed. The new job inherits the exact deadline,
-cap and routing settings. Every award rechecks authority and capacity.
-The buyer can follow `previous_job` and `next_job` in task metadata or use
-the receipt buttons. A restart with the same message ID returns the initial
-job and the standalone buyer follows its linked receipts.
-
-There is no retry for private uploads, manual review, suspension, exhausted
-deadlines or a missing delivery that consumes the deadline. If no eligible
-seller remains, a fresh attempt can end unmatched without a hold.
-
-### Local results
-
-In the [base run](../evidence/competition.json) Qwen won both competitions.
-In the [discounted run](../evidence/competition-discount.json), Llama won
-the first order at 4 credits and failed verification. After the full refund,
-Qwen won the replacement at 5 credits and passed. Qwen won the second
-order directly. The two runs settled 17 attempts across 16 purchases.
-Both reconciled with zero held. Qwen and Gemma also passed all four of
-their individual orders each, so this comparison does not demonstrate a
-quality advantage for routing.
+The [offline study](provider-comparison.md#local-model-results) simulates
+additional attempts using saved responses. It creates no jobs or transfers.

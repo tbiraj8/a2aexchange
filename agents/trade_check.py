@@ -15,9 +15,9 @@ from uuid import uuid4
 import httpx
 
 
-def purchase(url, token, invoice="demo-01", limit=1):
+def purchase(url, token, invoice="demo-01"):
     command = [sys.executable, "-I", "agents/interop/buyer.py", "--message-id", str(uuid4()),
-               "--invoice", invoice, "--budget", "10", "--deadline", "60", "--max-attempts", str(limit)]
+               "--invoice", invoice, "--budget", "10", "--deadline", "60"]
 
     def run():
         result = subprocess.run(command, env={"EXCHANGE_URL": url, "TOKEN": token},
@@ -48,7 +48,7 @@ def check(api, owner, stage, models, stack):
     processes = []
     quotes = {"primary": 8, "rival": 9}
     if not model:
-        # Exercise the real refund and retry path in CI without inference.
+        # Exercise the real terminal refund path in CI without inference.
         quotes["faulty"] = 6
     for name, quote in quotes.items():
         seller = call("/registry", owner, {"name": name, "role": "seller"})
@@ -70,28 +70,22 @@ def check(api, owner, stage, models, stack):
             raise RuntimeError("All sellers must be online")
         time.sleep(0.25)
 
-    trade, elapsed = purchase(url, buyer, limit=1 if model else 2)
-    if not model:
-        first, last = trade["attempts"]
-        failed = call(f"/jobs/{first}/receipt", buyer)
-        if (failed["seller"] != "market:faulty" or failed["state"] != "REFUNDED"
-                or failed["price"] != 5 or last != trade["job"]):
-            raise RuntimeError("Expected the first seller to refund five credits")
+    trade, elapsed = purchase(url, buyer)
     job = trade["job"]
     offers = call(f"/tasks/{job}", buyer)["metadata"]["offers"]
-    if {b["id"]: b["quote"] for b in offers} != {"market:primary": 8, "market:rival": 9}:
-        raise RuntimeError("Expected two competing quotes")
-    if trade["seller"] != "market:primary" or trade["price"] != 7:
-        raise RuntimeError("Expected primary to win at seven credits")
+    if {b["id"]: b["quote"] for b in offers} != {f"market:{k}": v for k, v in quotes.items()}:
+        raise RuntimeError("Missing competing quotes")
+    winner = min(quotes, key=quotes.get)
+    if trade["seller"] != f"market:{winner}" or trade["price"] != quotes[winner] - 1:
+        raise RuntimeError("Unexpected winning seller or counter")
     receipt = call(f"/jobs/{job}/receipt", buyer)
     statement = call("/operations/statement", owner)
     reconciliation = call("/operations/reconciliation", owner)
     outcome = trade["outcome"]
-    jobs = 1 if model else 2
     if (outcome not in ("PAID", "REFUNDED") or len(receipt["transfers"]) != 2
-            or len(statement["movements"]) != 2 * jobs or not statement["reconciled"]
+            or len(statement["movements"]) != 2 or not statement["reconciled"]
             or statement["held_credits"] or statement["available_credits"] != (93 if outcome == "PAID" else 100)
-            or not reconciliation["ok"] or reconciliation["jobs_checked"] != jobs):
+            or not reconciliation["ok"] or reconciliation["jobs_checked"] != 1):
         raise RuntimeError("Expected a reconciled purchase with no outstanding hold")
     metrics = None
     if model:
@@ -111,7 +105,9 @@ def check(api, owner, stage, models, stack):
     print(json.dumps(dict(**trade, extractor="ollama" if model else "recorded", model=model,
                           offers=offers, inference=metrics, elapsed_ms=elapsed, replay_verified=True,
                           available=statement["available_credits"], held=0, reconciled=True), indent=2))
-    if outcome != "PAID":
+    if not model and outcome != "REFUNDED":
+        raise RuntimeError("Expected a full refund for the incorrect total")
+    if model and outcome != "PAID":
         raise SystemExit("Extraction failed verification. Full refund confirmed.")
 
 

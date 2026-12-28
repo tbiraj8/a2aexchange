@@ -52,6 +52,7 @@
     20
   ],
   "single_attempt": {
+    "ranking_policy": "quoted-eta-v1",
     "routing": "best_value",
     "max_attempts": 1,
     "retried_orders": 0,
@@ -229,6 +230,7 @@
     "passed": false
   },
   "with_retries": {
+    "ranking_policy": "quoted-eta-v1",
     "routing": "best_value",
     "max_attempts": 3,
     "retried_orders": 6,

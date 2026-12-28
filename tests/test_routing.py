@@ -19,11 +19,3 @@ def test_cold_start_breaks_ties_by_quote_then_id():
     bids = [dict(id=s, quote=7, eta=5, expired=False) for s in ("z", "a")]
     first = rank_offers(bids, 10, 30, "best_value", {})[0]
     assert first["id"] == "a" and first["samples"] == 0
-
-
-def test_weighted_speed_uses_observed_latency_without_overriding_deadline():
-    bids = [dict(id=sid, quote=7, eta=eta, expired=False) for sid, eta in
-            [("a", 3), ("b", 4), ("c", 31)]]
-    history = {"a": (3, 3, 12000), "b": (3, 3, 1000), "c": (3, 3, 1)}
-    assert [b["id"] for b in rank_offers(bids, 10, 30, "best_value", history)] == ["b", "a"]
-    assert rank_offers(bids, 10, 30, "fastest", history)[0]["id"] == "a"

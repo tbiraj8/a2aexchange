@@ -42,18 +42,9 @@ const stages = {
 };
 type Details = Order & {
   stage?: keyof typeof stages;
-  attempt_no?: number;
-  previous_job?: string;
-  next_job?: string;
   next_action?: string;
   deadline: string;
-  ranking?: {
-    id: string;
-    score: number;
-    paid: number;
-    samples: number;
-    mean_ms?: number;
-  }[];
+  ranking?: { id: string; score: number; paid: number; samples: number }[];
   review_until?: string;
   offers: { id: string; quote: number; eta: number }[];
   offer_reasons?: Record<string, string>;
@@ -67,7 +58,7 @@ type Details = Order & {
   fields?: Record<string, string | number>;
 };
 type Order = {
-  max_attempts?: number;
+  layout_id?: string;
   routing?: keyof typeof strategies;
   weights?: { quality: number; cost: number; speed: number } | null;
   verification?: string;
@@ -94,7 +85,6 @@ export default function Buyer({
   logout: () => void;
   preview?: (path: string, body?: object) => unknown;
 }) {
-  const [review, setReview] = useState(false);
   const [invoice, setInvoice] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [data, setData] = useState<Workspace>();
@@ -282,11 +272,6 @@ export default function Buyer({
       data: {
         ...(!preview && {
           routing: strategy,
-          ...(!upload &&
-            !review &&
-            Number(form.get("attempts")) > 1 && {
-              max_attempts: Number(form.get("attempts")),
-            }),
           weights,
           verification: upload ? "review" : String(form.get("verification")),
         }),
@@ -564,32 +549,12 @@ export default function Buyer({
                     New sellers start at 50%.
                   </p>
                 )}
-                {!upload && !review && (
-                  <label>
-                    If verification fails
-                    <select name="attempts" disabled={!!pending}>
-                      <option value="1">Refund and stop</option>
-                      <option value="2">Refund and try one other seller</option>
-                      <option value="3">
-                        Refund and try up to two other sellers
-                      </option>
-                    </select>
-                    <small>
-                      Retries share the original deadline and credit cap.
-                    </small>
-                  </label>
-                )}
                 {upload ? (
                   <p>Owner review required · 15 minutes</p>
                 ) : (
                   <label>
                     Verification
-                    <select
-                      name="verification"
-                      disabled={!!pending}
-                      value={review ? "review" : "answer_key"}
-                      onChange={(e) => setReview(e.target.value === "review")}
-                    >
+                    <select name="verification" disabled={!!pending}>
                       <option value="answer_key">Exact answer check</option>
                       <option value="review">
                         Exact check + owner review (15 min)
@@ -658,29 +623,6 @@ export default function Buyer({
                     (detail.stage && stages[detail.stage]) ??
                     "Waiting for the next agent response."}
                 </p>
-                {detail.attempt_no && (
-                  <>
-                    <p>
-                      Attempt {detail.attempt_no} of {detail.max_attempts}
-                    </p>
-                    {detail.previous_job && (
-                      <button
-                        className="trade-action"
-                        onClick={() => select(detail.previous_job!)}
-                      >
-                        View previous refund
-                      </button>
-                    )}
-                    {detail.next_job && (
-                      <button
-                        className="trade-action"
-                        onClick={() => select(detail.next_job!)}
-                      >
-                        View next attempt
-                      </button>
-                    )}
-                  </>
-                )}
                 {detail.routing && (
                   <p>Seller selection · {strategies[detail.routing]}</p>
                 )}
@@ -734,8 +676,6 @@ export default function Buyer({
                       <p key={r.id}>
                         {r.id} · score {r.score.toFixed(2)} · {r.paid} paid out
                         of {r.samples} prior awards
-                        {r.mean_ms != null &&
-                          ` · ${(r.mean_ms / 1000).toFixed(2)}s average delivery`}
                       </p>
                     ))}
                   </details>
@@ -749,42 +689,39 @@ export default function Buyer({
                 )}
                 <p>Job {detail.id}</p>
                 <p>Transfer IDs {detail.transfers.join(", ") || "—"}</p>
-                {!detail.next_job &&
-                  !["OPEN", "RESERVED"].includes(detail.state) && (
-                    <button
-                      className="trade-action"
-                      disabled={
-                        busy ||
-                        !!pending ||
-                        cannotStart ||
-                        (detail.invoice_id.startsWith("upload-") &&
-                          !isUploadUsable(
-                            data.uploads?.find(
-                              (u) => u.id === detail.invoice_id,
-                            ),
-                          )) ||
-                        detail.budget > data.per_job
-                      }
-                      onClick={() =>
-                        postOrder({
-                          id: crypto.randomUUID(),
-                          data: {
-                            routing: detail.routing,
-                            max_attempts: detail.max_attempts,
-                            weights: detail.weights,
-                            verification: detail.verification,
-                            invoice_id: detail.invoice_id,
-                            budget: detail.budget,
-                            deadline_seconds: detail.deadline_seconds,
-                          },
-                        })
-                      }
-                    >
-                      {detail.budget > data.per_job
-                        ? "Replay exceeds current per-job limit"
-                        : `Replay as new job · ${detail.budget} cr cap`}
-                    </button>
-                  )}
+                {!["OPEN", "RESERVED"].includes(detail.state) && (
+                  <button
+                    className="trade-action"
+                    disabled={
+                      busy ||
+                      !!pending ||
+                      cannotStart ||
+                      (detail.invoice_id.startsWith("upload-") &&
+                        !isUploadUsable(
+                          data.uploads?.find((u) => u.id === detail.invoice_id),
+                        )) ||
+                      detail.budget > data.per_job
+                    }
+                    onClick={() =>
+                      postOrder({
+                        id: crypto.randomUUID(),
+                        data: {
+                          routing: detail.routing,
+                          layout_id: detail.layout_id,
+                          weights: detail.weights,
+                          verification: detail.verification,
+                          invoice_id: detail.invoice_id,
+                          budget: detail.budget,
+                          deadline_seconds: detail.deadline_seconds,
+                        },
+                      })
+                    }
+                  >
+                    {detail.budget > data.per_job
+                      ? "Replay exceeds current per-job limit"
+                      : `Replay as new job · ${detail.budget} cr cap`}
+                  </button>
+                )}
               </>
             ) : (
               <p>Select a job to see its settlement and verified result.</p>

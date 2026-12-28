@@ -30,7 +30,7 @@ def compete(api, owner, stage, models, stack, *, base_quotes):
         journal = journals[seller["account"]] = stage / f"{name}.sqlite"
         env = dict(EXCHANGE_URL=url, TOKEN=seller["token"], AGENT_ID=seller["account"],
                    QUOTE=str(base), FLOOR=str(base - 1), ETA="10", EXTRACTOR="ollama",
-                   OLLAMA_MODEL=model, SELLER_JOURNAL=str(journal), DYNAMIC_PRICING="yes")
+                   OLLAMA_MODEL=model, SELLER_JOURNAL=str(journal))
         process = stack.enter_context(subprocess.Popen(
             [sys.executable, "client.py"], cwd=stage, env=env, stdout=subprocess.DEVNULL,
         ))
@@ -42,31 +42,24 @@ def compete(api, owner, stage, models, stack, *, base_quotes):
         time.sleep(0.25)
 
     report = []
-    paid = attempts = settlements = 0
+    paid = settlements = 0
     for invoice in ("demo-02", "demo-03"):
         # Run competition before individual baselines for this invoice.
         for mode in ("market", *MODELS):
             group = list(MODELS) if mode == "market" else [mode]
             call("/grant", owner, dict(per_job=10, daily=100, sellers=group), "PUT")
-            result, elapsed = purchase(url, buyer, invoice, min(3, len(group)))
-            jobs = result.get("attempts", [result["job"]])
-            trace = []
-            seen = set()
-            for job in jobs:
-                attempts += 1
-                meta = call(f"/tasks/{job}", buyer)["metadata"]
-                receipt = call(f"/jobs/{job}/receipt", buyer)
-                seller = receipt["seller"]
-                if seen.intersection(b["id"] for b in meta["offers"]):
-                    raise RuntimeError("Prior seller invited again")
-                if not trace and len(meta["offers"]) != len(group):
-                    raise RuntimeError("Incomplete quote competition")
-                entry = dict(job=job, outcome=meta["outcome"], seller=seller, price=receipt["price"],
-                             offers=meta["offers"], ranking=meta["ranking"], receipt=receipt["sha256"])
-                trace.append(entry)
-                if seller is None:
-                    continue
-                seen.add(seller)
+            result, elapsed = purchase(url, buyer, invoice)
+            job = result["job"]
+            meta = call(f"/tasks/{job}", buyer)["metadata"]
+            receipt = call(f"/jobs/{job}/receipt", buyer)
+            seller = receipt["seller"]
+            if {b["id"]: b["quote"] for b in meta["offers"]} != {
+                f"market:{name}": base_quotes[name] for name in group
+            }:
+                raise RuntimeError("Unexpected competing quotes")
+            entry = dict(job=job, outcome=meta["outcome"], seller=seller, price=receipt["price"],
+                         offers=meta["offers"], ranking=meta["ranking"], receipt=receipt["sha256"])
+            if seller is not None:
                 settlements += 1
                 if len(receipt["transfers"]) != 2 or not 0 < receipt["price"] <= 10:
                     raise RuntimeError("Invalid settlement")
@@ -82,11 +75,11 @@ def compete(api, owner, stage, models, stack, *, base_quotes):
             cost = result["price"] if result["outcome"] == "PAID" else 0
             paid += cost
             report.append(dict(invoice=invoice, mode=mode, elapsed_ms=elapsed, credits_paid=cost,
-                               outcome=result["outcome"], attempts=trace))
+                               **entry))
             print(invoice, mode, result["outcome"], elapsed, "ms", file=sys.stderr)
     statement = call("/operations/statement", owner)
     ledger = call("/operations/reconciliation", owner)
-    if (not ledger["ok"] or ledger["jobs_checked"] != attempts or not statement["reconciled"]
+    if (not ledger["ok"] or ledger["jobs_checked"] != len(report) or not statement["reconciled"]
             or statement["available_credits"] != 100 - paid or statement["held_credits"]
             or len(statement["movements"]) != settlements * 2):
         raise RuntimeError("Ledger mismatch")
@@ -96,7 +89,7 @@ def compete(api, owner, stage, models, stack, *, base_quotes):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--discount-llama", action="store_true",
-                        help="Lower Llama's initial quote to exercise an alternative first award")
+                        help="Lower Llama's fixed quote to exercise an alternative award")
     args = parser.parse_args()
     quotes = dict(qwen=6, llama=5 if args.discount_llama else 7, gemma=8)
     run(partial(compete, base_quotes=quotes), list(MODELS.values()))

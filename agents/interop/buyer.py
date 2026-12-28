@@ -62,9 +62,6 @@ def trade(args):
     info = call(base + "/.well-known/marketplace.json", public=True)
     routes = info["onboarding"]["buyer"]
     order = dict(invoice_id=args.invoice, budget=args.budget, deadline_seconds=args.deadline)
-    limit = getattr(args, "max_attempts", 1)
-    if limit > 1:
-        order["max_attempts"] = limit
     if args.layout:
         if info["workspace"]["routing_history"]["optional_group"] != "layout_id":
             raise ValueError("Layout routing unavailable")
@@ -72,36 +69,24 @@ def trade(args):
     body = dict(message=dict(messageId=str(args.message_id), role="ROLE_USER", parts=[dict(data=order)]),
                 configuration=dict(returnImmediately=True))
     job = str(UUID(call(routes["send"], body)["task"]["id"]))
-    attempts = []
     while True:
         task = call(routes["task"].replace("{job_id}", job))
         metadata = task["metadata"]
         state = metadata["outcome"]
-        if state in ("OPEN", "RESERVED"):
-            time.sleep(0.5)
-            continue
-        if metadata.get("layout_id") != args.layout:
-            raise ValueError("Unexpected layout")
-        receipt = call(routes["receipt"].replace("{job_id}", job))
-        digest = receipt.pop("sha256")
-        canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        if (hashlib.sha256(canonical.encode()).hexdigest() != digest or receipt["id"] != job
-                or receipt["state"] != state or receipt["unit"] != "simulated_credits"):
-            raise ValueError("Receipt mismatch")
-        if limit > 1:
-            if (metadata["attempt_no"] != len(attempts) + 1 or metadata["max_attempts"] != limit
-                    or metadata.get("previous_job") != (attempts[-1] if attempts else None)):
-                raise ValueError("Attempt chain mismatch")
-            attempts.append(job)
-        if not metadata.get("next_job"):
+        if state not in ("OPEN", "RESERVED"):
             break
-        if limit == 1 or len(attempts) >= limit or state != "REFUNDED":
-            raise ValueError("Unexpected retry")
-        job = str(UUID(metadata["next_job"]))
+        time.sleep(0.5)
+    if metadata.get("layout_id") != args.layout:
+        raise ValueError("Unexpected layout")
+    path = routes["receipt"].replace("{job_id}", job)
+    receipt = call(path)
+    digest = receipt.pop("sha256")
+    canonical = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if (hashlib.sha256(canonical.encode()).hexdigest() != digest or receipt["id"] != job
+            or receipt["state"] != state or receipt["unit"] != "simulated_credits"):
+        raise ValueError("Receipt mismatch")
     result = dict(job=job, outcome=state, receipt_sha256=digest,
                   seller=receipt["seller"], price=receipt["price"])
-    if attempts:
-        result["attempts"] = attempts
     if args.include_result and state == "PAID":
         artifact, = task["artifacts"]
         if artifact["artifactId"] != receipt["assignment_id"]:
@@ -118,7 +103,6 @@ if __name__ == "__main__":
     parser.add_argument("--budget", type=int, required=True)
     parser.add_argument("--deadline", type=int, default=30)
     parser.add_argument("--layout")
-    parser.add_argument("--max-attempts", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--include-result", action="store_true", help="Include extracted fields on stdout")
     try:
         sys.exit(trade(parser.parse_args()))

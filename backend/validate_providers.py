@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from backend.policies import verify
-from backend.routing import LAYOUT_PATTERN, Strategy, Weights, rank_offers
+from backend.routing import LAYOUT_PATTERN, RANKING_POLICY, Strategy, Weights, rank_offers
 
 
 class Strict(BaseModel):
@@ -62,7 +62,7 @@ class Study(Strict):
         return self
 
 
-def choose_attempts(study, case, history, timings):
+def choose_attempts(study, case, history):
     """Only quote terms and past decisions are visible to ranking, never the scoring labels."""
     remaining = case.deadline_seconds * 1000
     selected = []
@@ -80,14 +80,8 @@ def choose_attempts(study, case, history, timings):
             remaining -= attempt.elapsed_ms
         # A direct success may be too late as a replacement.
         released = attempt.released and (len(selected) == 1 or remaining > 0)
-        paid, samples, *_ = history.get(name, (0, 0))
-        total, timed = timings.get(name, (0, 0))
-        if attempt.outcome not in ("missing", "timeout") and attempt.elapsed_ms is not None:
-            total += attempt.elapsed_ms
-            timed += 1
-            timings[name] = total, timed
-        history[name] = (paid + int(released), samples + 1,
-                         (total + timed // 2) // timed if timed else None)
+        paid, samples = history.get(name, (0, 0))
+        history[name] = (paid + int(released), samples + 1)
         if (released or remaining <= 1000 or attempt.elapsed_ms is None
                 or attempt.outcome in ("missing", "timeout")):
             break
@@ -117,7 +111,6 @@ def evaluate(study, labels):
     routed = []
     spreads = []
     histories = {}
-    timings = {}
     selections = {name: 0 for name in names}
     layout_rows = {}
     retry_orders = recovered = 0
@@ -126,7 +119,7 @@ def evaluate(study, labels):
         if sorted(case.attempts) != names:
             raise ValueError("Include all providers, including explicit missing attempts")
         group = case.layout if study.group_by_layout else None
-        selected = choose_attempts(study, case, histories.setdefault(group, {}), timings.setdefault(group, {}))
+        selected = choose_attempts(study, case, histories.setdefault(group, {}))
         bucket = layout_rows.setdefault(case.layout, dict(
             submitted=0, direct_success=[0] * len(names), routed_success=0, attempts=0,
         ))
@@ -274,6 +267,7 @@ def evaluate(study, labels):
         and route["wrong"] == 0
     )
     return dict(
+        ranking_policy=RANKING_POLICY,
         routing=study.routing,
         max_attempts=study.max_attempts,
         retried_orders=retry_orders,

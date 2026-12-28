@@ -697,6 +697,7 @@ def test_trial_disables_legacy_tokens_plain_http_and_manual_review(api, monkeypa
         assert send(secure, buyer, invoice_id="unknown", verification="answer_key").status_code == 403
         discovery = secure.get("/.well-known/marketplace.json").json()
         assert discovery["workspace"]["skills"]["invoice.extract.v1"] == ["answer_key"]
+        assert send(secure, buyer, max_attempts=2).status_code == 422
         assert send(secure, buyer).is_success
 
 
@@ -762,116 +763,9 @@ def test_layout_history_changes_ranking_without_disclosing_group_to_sellers(api)
             assert respond(api, key, account, job, "offer", credits=price, eta=2).is_success
         metadata = api.get(f"/tasks/{job}", headers=buyer).json()["metadata"]
         assert metadata.get("layout_id") == group
+        assert all(r["policy_version"] == "quoted-eta-v1" for r in metadata["ranking"])
         samples = {r["id"]: r["samples"] for r in metadata["ranking"]}
         assert samples["a:fourth"] == (0 if group == "template_B" else 1)
         key = seller if expected == "a:fourth" else rival
         prompts = api.get(f"/agents/{expected}/messages", headers=key).json()
         assert any(p["job_id"] == job and p["kind"] == "counter" for p in prompts)
-
-
-def test_racing_bad_deliveries_retry_once_and_only_pay_the_replacement(api):
-    from concurrent.futures import ThreadPoolExecutor
-
-    correct = dict(schema_version="invoice.extract.v1", currency="USD",
-                   vendor="Maple Wire", invoice_id="INV-1001", total_cents=1734)
-    owner, buyer, seller, _ = setup(api)
-    jid, aid = assigned_job(api, buyer, seller, max_attempts=3, layout_id="standard")
-    rival = register(api, owner, "backup")
-    assert api.post("/heartbeat", headers=rival, json={"quote": 9, "eta": 2}).is_success
-    prompt, = api.get("/agents/a:fourth/messages", headers=seller).json()
-    payload = dict(type="delivery", prompt_id=prompt["id"], assignment_id=aid, result={})
-    path = f"/jobs/{jid}/messages"
-    with ThreadPoolExecutor(2) as pool:
-        assert all(pool.map(lambda _: api.post(path, headers=seller, json=payload).is_success, range(2)))
-    assert api.post(path, headers=seller, json={**payload, "result": correct}).status_code == 409
-    original = api.get(f"/tasks/{jid}", headers=buyer).json()["metadata"]
-    assert original["outcome"] == "REFUNDED"
-    retry = original["next_job"]
-    meta = api.get(f"/tasks/{retry}", headers=buyer).json()["metadata"]
-    assert (meta["previous_job"], meta["attempt_no"], meta["layout_id"]) == (jid, 2, "standard")
-    assert meta["deadline"] == original["deadline"] and meta["budget"] == original["budget"]
-    assert api.get("/agents/a:fourth/messages", headers=seller).json() == []
-    assert respond(api, rival, "a:backup", retry, "offer", credits=9, eta=2).is_success
-    assert respond(api, rival, "a:backup", retry, "decision", accept=True).is_success
-    assignment = api.get(f"/jobs/{retry}/receipt", headers=rival).json()["assignment_id"]
-    assert respond(api, rival, "a:backup", retry, "ack", assignment_id=assignment).is_success
-    assert respond(api, rival, "a:backup", retry, "delivery", assignment_id=assignment, result=correct).is_success
-    statement = api.get("/operations/statement", headers=owner).json()
-    assert statement["available_credits"] == 92 and statement["held_credits"] == 0
-    assert statement["refunded_credits"] == 7 and statement["earned_by_sellers_credits"] == 8
-    assert len(statement["movements"]) == 4
-    report = api.get("/operations/reconciliation", headers=owner).json()
-    assert report["ok"] and report["jobs_checked"] == 2
-
-
-def test_attempt_limits_and_changed_retry_policy(api):
-    _, buyer, seller, _ = setup(api)
-    for limit in (True, 0, 4):
-        assert send(api, buyer, max_attempts=limit).status_code == 422
-    assert send(api, buyer, max_attempts=2, verification="review").status_code == 422
-    response = send(api, buyer, max_attempts=2)
-    body = json.loads(response.request.content)
-    body["message"]["parts"][0]["data"]["max_attempts"] = 1
-    assert api.post("/message:send", headers=buyer, json=body).status_code == 409
-
-
-def test_automatic_retry_excludes_both_failed_sellers_and_stops_at_cap(api):
-    owner, buyer, seller, _ = setup(api)
-    job, aid = assigned_job(api, buyer, seller, max_attempts=3)
-    for name in ("second", "third"):
-        other = register(api, owner, name)
-        assert api.post("/heartbeat", headers=other, json={"quote": 8, "eta": 2}).is_success
-        old = "a:fourth" if name == "second" else "a:second"
-        assert respond(api, seller, old, job, "delivery", assignment_id=aid, result={}).is_success
-        job = api.get(f"/tasks/{job}", headers=buyer).json()["metadata"]["next_job"]
-        seller = other
-        account = f"a:{name}"
-        assert respond(api, seller, account, job, "offer", credits=8, eta=2).is_success
-        assert respond(api, seller, account, job, "decision", accept=True).is_success
-        aid = api.get(f"/jobs/{job}/receipt", headers=seller).json()["assignment_id"]
-        assert respond(api, seller, account, job, "ack", assignment_id=aid).is_success
-    assert respond(api, seller, account, job, "delivery", assignment_id=aid, result={}).is_success
-    meta = api.get(f"/tasks/{job}", headers=buyer).json()["metadata"]
-    assert meta["next_job"] is None and meta["outcome"] == "REFUNDED"
-    statement = api.get("/operations/statement", headers=owner).json()
-    assert statement["available_credits"] == 100 and len(statement["movements"]) == 6
-
-
-@pytest.mark.parametrize("block", ["pause", "time", "grant"])
-def test_no_retry_after_pause_deadline_or_lowered_spend_limit(api, block):
-    owner, buyer, seller, operator = setup(api)
-    job, aid = assigned_job(api, buyer, seller, max_attempts=2)
-    if block == "pause":
-        assert api.put("/operator/awards", headers=operator,
-                       json=dict(paused=True, reason="Maintenance")).is_success
-    elif block == "grant":
-        assert api.put("/grant", headers=owner, json=dict(per_job=4, daily=100, sellers=None)).is_success
-    else:
-        with connect() as db:
-            db.execute("UPDATE jobs SET deadline_at=clock_timestamp()+interval '0.5 seconds' WHERE id=%s", (job,))
-    assert respond(api, seller, "a:fourth", job, "delivery", assignment_id=aid, result={}).is_success
-    meta = api.get(f"/tasks/{job}", headers=buyer).json()["metadata"]
-    assert meta["outcome"] == "REFUNDED" and meta["next_job"] is None
-    assert api.get("/operations/reconciliation", headers=owner).json()["jobs_checked"] == 1
-
-
-def test_replacement_must_quote_within_original_budget_and_replay_keeps_ids(api):
-    owner, buyer, seller, _ = setup(api)
-    response = send(api, buyer, budget=8, max_attempts=2)
-    jid = response.json()["task"]["id"]
-    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
-    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
-    aid = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
-    assert respond(api, seller, "a:fourth", jid, "ack", assignment_id=aid).is_success
-    other = register(api, owner, "other")
-    assert api.post("/heartbeat", headers=other, json={"quote": 9, "eta": 2}).is_success
-    assert respond(api, seller, "a:fourth", jid, "delivery", assignment_id=aid, result={}).is_success
-    retry = api.get(f"/tasks/{jid}", headers=buyer).json()["metadata"]["next_job"]
-    assert respond(api, other, "a:other", retry, "offer", credits=9, eta=2).is_success
-    assert api.get(f"/tasks/{retry}", headers=buyer).json()["metadata"]["outcome"] == "UNMATCHED"
-    replay = api.post("/message:send", headers=buyer, json=json.loads(response.request.content))
-    assert replay.json()["task"]["id"] == jid
-    assert api.get(f"/tasks/{jid}", headers=buyer).json()["metadata"]["next_job"] == retry
-    assert api.get("/operations/reconciliation", headers=owner).json()["jobs_checked"] == 2
-    statement = api.get("/operations/statement", headers=owner).json()
-    assert len(statement["movements"]) == 2 and statement["available_credits"] == 100

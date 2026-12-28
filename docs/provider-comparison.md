@@ -94,8 +94,9 @@ study directory through a read-only mount. Only share the aggregate report.
   ETAs. A counter reduces each by one. All three compete under a 10-credit
   cap and a 60-second deadline. The report uses `model_order` for arrays.
 - `single_attempt` and `with_retries` start with separate empty histories.
-  Each uses earlier selected settlements and measured latency within its
-  layout. A retry excludes prior sellers and rechecks affordability and ETA
+  Both record `ranking_policy: quoted-eta-v1` and use earlier selected
+  settlements within each layout for quality. Only quoted ETA affects
+  the speed score. Measured time reduces the remaining deadline. A retry excludes prior sellers and rechecks affordability and ETA
   with the remaining time. Quotes are fixed. This replay cannot measure
   requoting, queueing, database or network overhead in a deployed exchange.
 - A simulated release requires a timely exact match to the original generated
@@ -138,7 +139,7 @@ from the independent labels. For example, a single observation looks like
 Run `make score-study COHORT=/absolute/private/directory`. This local
 comparison does not attest to provider independence or dataset provenance.
 For a formal release decision, use the approved study format and
-`make study` above. The optional `max_attempts` field accepts 1 (default),
+`make study` above. The offline-only `max_attempts` field accepts 1 (default),
 2 or 3. Record an explicit `timeout` outcome for calls that consume the
 deadline. Missing attempts, unknown timings and timeouts stop retries.
 
