@@ -67,6 +67,19 @@ try {
     await page.locator("#chart i").count(),
     Object.values(run.outcomes).reduce((a, b) => a + b, 0),
   );
+  await page.getByRole("link", { name: "Join the pilot" }).click();
+  assert.equal(new URL(page.url()).hash, "#pilot");
+  const pilot = page.getByRole("region", { name: "Join the pilot" });
+  assert.equal(await pilot.locator("form, input").count(), 0);
+  for (const role of ["Buyer", "Seller"]) {
+    const link = pilot.getByRole("link", { name: new RegExp("Become a " + role) });
+    const draft = new URL(await link.getAttribute("href"));
+    assert.equal(draft.protocol, "mailto:");
+    assert.equal(draft.pathname, "partners@a2aexchange.net");
+    assert.equal(draft.searchParams.get("subject"), "Pilot interest - " + role);
+    assert.deepEqual([...draft.searchParams.keys()], ["subject", "body"]);
+    assert.match(draft.searchParams.get("body"), /Organization:/);
+  }
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     assert.ok(
@@ -75,6 +88,8 @@ try {
       ),
     );
     if (process.env.HOME_SCREENSHOT) {
+      await pilot.screenshot({ path: "evidence/pilot-" + width + ".png" });
+      await page.evaluate(() => window.scrollTo(0, 0));
       const height = await page.evaluate(
         () => document.documentElement.scrollHeight,
       );
