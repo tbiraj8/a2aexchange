@@ -46,6 +46,8 @@ In the authenticated local workspace, choose **Upload a redacted invoice**. The 
 
 ## Compare providers offline
 
+[Independent partner study](docs/partner-study.md) · Record buyer and seller commitments, account for routing overhead and check the 10% target and incorrect release count with `make partner-study COHORT=/absolute/private/folder`.
+
 [100-invoice local model study](docs/provider-comparison.md#local-model-results) · [Redacted JSON report](evidence/local-model-study.json)
 
 On five synthetic layouts, Best Value verified 92 of 100 invoices on a single attempt. Allowing up to three attempts raised that to 100 with 108 total attempts. Gemma alone also verified all 100. The study used real local inference and replayed simulated payments. Independent labels and actual costs are still needed for a release decision.

@@ -86,3 +86,5 @@ aws cloudformation wait stack-create-complete --region "$REGION" --stack-name "$
 Use `stack-update-complete` for subsequent updates. The bucket is retained
 on replacement or stack deletion. Review the DNS impact before changing
 `Publish` or removing the stack. For automated releases, follow the [merge deployment guide](DELIVERY.md).
+
+For participant correspondence, see the separate [SES mail stack](MAIL.md).

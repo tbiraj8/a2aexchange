@@ -103,7 +103,7 @@ def score_chain(chain, deadline_ms):
     return final
 
 
-def evaluate(study, labels):
+def evaluate(study, labels, *, routing_overhead=None):
     if set(labels) != set(study.cases):
         raise ValueError("One independent label is required per case")
     names = sorted(next(iter(study.cases.values())).attempts)
@@ -183,7 +183,7 @@ def evaluate(study, labels):
             bucket["attempts"] += final["attempts"]
             routed.append(final)
 
-    def metrics(rows):
+    def metrics(rows, extra_cost=0, extra_review=0):
         totals = {
             k: sum(r[k] for r in rows)
             for k in (
@@ -204,6 +204,8 @@ def evaluate(study, labels):
                 "review",
             )
         }
+        totals["cost"] += extra_cost
+        totals["review"] += extra_review
         times = sorted(r["elapsed_ms"] for r in rows if r["elapsed_ms"] is not None)
         count = len(study.cases)
         return dict(
@@ -218,7 +220,16 @@ def evaluate(study, labels):
         )
 
     direct = [metrics(groups[name]) for name in names]
-    route = metrics(routed)
+    # Charge exchange-only work once per submission, including unmatched jobs.
+    # Direct calls already include their own extraction and verification costs.
+    if routing_overhead is not None:
+        if set(routing_overhead) != set(study.cases):
+            raise ValueError("Missing routing overhead")
+        extra_cost = sum(row.cost_micros for row in routing_overhead.values())
+        extra_review = sum(row.review_seconds for row in routing_overhead.values())
+    else:
+        extra_cost = extra_review = 0
+    route = metrics(routed, extra_cost, extra_review)
     metric = "cost_per_success" if study.primary == "cost" else "review_per_job"
     def primary_value(row):
         if study.primary == "cost":
