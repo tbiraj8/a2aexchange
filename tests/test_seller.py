@@ -42,6 +42,10 @@ def test_live_adapter_only_called_on_input_and_replays_saved_reply(tmp_path, mon
     first = client.answer(prompt)
     assert client.answer(prompt) == first
     assert calls == ["invoice"]
+    with sqlite3.connect(tmp_path / "state.sqlite") as db:
+        assert db.execute("SELECT * FROM extraction_metrics").fetchall() == [
+            ("assignment", "openai", "delivered", 1, None, None)
+        ]
 
 
 def test_live_journal_closes_connection_sets_0600_and_skips_incomplete_attempt(
@@ -120,3 +124,30 @@ def test_cloud_seller_declines_without_retrieving_private_text(monkeypatch, tmp_
     with httpx.Client(base_url="http://gateway", transport=httpx.MockTransport(handler)) as session:
         client.serve(session, max_iterations=1)
     assert len(sent) == 1 and b'"result":{}' in sent[0]
+
+
+def test_private_inference_records_usage_without_saving_input_or_reply(tmp_path, monkeypatch):
+    path = tmp_path / "private.sqlite"
+    monkeypatch.setenv("SELLER_JOURNAL", str(path))
+    monkeypatch.setenv("EXTRACTOR", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "example")
+
+    async def extract(session, provider, document, deadline):
+        assert document == "private invoice"
+        return extractors.Result(
+            "delivered", 400, dict(vendor="Private vendor", invoice_id="A", total_cents=12), (20, 9)
+        )
+
+    monkeypatch.setattr(extractors, "extract", extract)
+    prompt = dict(
+        kind="input",
+        payload=dict(assignment_id="one", private_input=True, document="private invoice"),
+        expires_at="2099-01-01T00:00:00+00:00",
+    )
+    assert client.answer(prompt)["result"]["vendor"] == "Private vendor"
+    assert client.answer(prompt) is None
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT * FROM attempts").fetchall() == [("one", None)]
+        assert db.execute("SELECT * FROM extraction_metrics").fetchall() == [
+            ("one", "ollama", "delivered", 400, 20, 9)
+        ]

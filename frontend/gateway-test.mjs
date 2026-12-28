@@ -106,17 +106,23 @@ try {
   await page.getByText("Budget exceeds per-job spending cap").waitFor();
   assert.equal(await page.getByLabel("Budget (cr)").isEnabled(), true);
   await page.getByLabel("Budget (cr)").fill("8");
+  await page.getByLabel("Deadline (sec)").fill("60");
   // Lose a successful response after the server has committed the job.
   let submitted;
   await page.route(
     "**/api/message:send",
     async (route) => {
-      submitted = route.request().postDataJSON();
-      const result = await route.fetch();
+      const body = route.request().postDataJSON();
+      // Simulate a layout-tagged order from an API buyer on both submissions.
+      const tagged = structuredClone(body);
+      tagged.message.parts[0].data.layout_id = "form_A";
+      const result = await route.fetch({ postData: tagged });
       assert.equal(result.status(), 200);
+      if (submitted) return route.fulfill({ response: result });
+      submitted = body;
       await route.abort();
     },
-    { times: 1 },
+    { times: 2 },
   );
   const exit = once(child, "exit");
   await page.getByRole("button", { name: "Post job" }).click();
@@ -199,7 +205,17 @@ try {
   const stopped = once(child, "exit");
   child.kill();
   await stopped;
+  await page.getByLabel("Deadline (sec)").fill("15");
+  const replayRequest = page.waitForRequest("**/api/message:send");
   await page.getByRole("button", { name: /Replay as new job/ }).click();
+  const order = (await replayRequest).postDataJSON().message;
+  assert.notEqual(order.messageId, submitted.message.messageId);
+  assert.deepEqual(order.parts[0].data, {
+    ...submitted.message.parts[0].data,
+    deadline_seconds: 60,
+    layout_id: "form_A",
+    weights: null,
+  });
   await page.getByRole("button", { name: "Cancel job" }).click();
   await page.getByText("CANCELED", { exact: true }).first().waitFor();
   await page.getByLabel("Filter by outcome").selectOption("CANCELED");

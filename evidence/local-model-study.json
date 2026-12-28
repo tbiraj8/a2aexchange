@@ -1,0 +1,410 @@
+{
+  "source": "synthetic",
+  "release_source": "synthetic_exact_check",
+  "model_order": [
+    "gemma2:2b",
+    "llama3.2:1b",
+    "qwen2.5:0.5b"
+  ],
+  "calls": 300,
+  "diagnostics_by_index": [
+    {
+      "delivered": 100,
+      "field_mismatches": {
+        "vendor": 0,
+        "invoice_id": 0,
+        "total_cents": 0
+      },
+      "calls_with_usage": 100,
+      "input_tokens": 21227,
+      "output_tokens": 4087
+    },
+    {
+      "delivered": 100,
+      "field_mismatches": {
+        "vendor": 60,
+        "invoice_id": 40,
+        "total_cents": 50
+      },
+      "calls_with_usage": 100,
+      "input_tokens": 20747,
+      "output_tokens": 3467
+    },
+    {
+      "delivered": 100,
+      "field_mismatches": {
+        "vendor": 8,
+        "invoice_id": 0,
+        "total_cents": 0
+      },
+      "calls_with_usage": 100,
+      "input_tokens": 21244,
+      "output_tokens": 4069
+    }
+  ],
+  "budget_credits": 10,
+  "deadline_seconds": 60,
+  "layout_counts": [
+    20,
+    20,
+    20,
+    20,
+    20
+  ],
+  "single_attempt": {
+    "ranking_policy": "quoted-eta-v1",
+    "routing": "best_value",
+    "max_attempts": 1,
+    "retried_orders": 0,
+    "recovered_orders": 0,
+    "selections_by_index": [
+      0,
+      0,
+      100
+    ],
+    "by_layout": [
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          11,
+          20
+        ],
+        "routed_success": 20,
+        "attempts": 20
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          0,
+          18
+        ],
+        "routed_success": 18,
+        "attempts": 20
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          0,
+          20
+        ],
+        "routed_success": 20,
+        "attempts": 20
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          13,
+          20
+        ],
+        "routed_success": 20,
+        "attempts": 20
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          0,
+          14
+        ],
+        "routed_success": 14,
+        "attempts": 20
+      }
+    ],
+    "group_by_layout": true,
+    "weights": null,
+    "verdict": "insufficient_evidence",
+    "primary": null,
+    "layouts": 5,
+    "sufficient_data": false,
+    "competition": {
+      "unmatched": 0,
+      "single_source": 0,
+      "multiple_offers": 100,
+      "mean_quote_spread_credits": 2.0
+    },
+    "better_direct_indices": [],
+    "direct": [
+      {
+        "success": 100,
+        "timely": 100,
+        "attempts": 100,
+        "offered_credits": 700,
+        "paid_credits": 700,
+        "refunded_credits": 0,
+        "wrong": 0,
+        "refund": 0,
+        "missing": 0,
+        "abstained": 0,
+        "error": 0,
+        "timeout": 0,
+        "late": 0,
+        "cost": null,
+        "review": null,
+        "submitted": 100,
+        "timed": 100,
+        "p50_ms": 4383,
+        "p95_ms": 5679,
+        "unmatched": 0,
+        "cost_per_success": null,
+        "review_per_job": null
+      },
+      {
+        "success": 24,
+        "timely": 100,
+        "attempts": 100,
+        "offered_credits": 600,
+        "paid_credits": 144,
+        "refunded_credits": 456,
+        "wrong": 0,
+        "refund": 0,
+        "missing": 0,
+        "abstained": 0,
+        "error": 0,
+        "timeout": 0,
+        "late": 0,
+        "cost": null,
+        "review": null,
+        "submitted": 100,
+        "timed": 100,
+        "p50_ms": 2435,
+        "p95_ms": 5615,
+        "unmatched": 0,
+        "cost_per_success": null,
+        "review_per_job": null
+      },
+      {
+        "success": 92,
+        "timely": 100,
+        "attempts": 100,
+        "offered_credits": 500,
+        "paid_credits": 460,
+        "refunded_credits": 40,
+        "wrong": 0,
+        "refund": 0,
+        "missing": 0,
+        "abstained": 0,
+        "error": 0,
+        "timeout": 0,
+        "late": 0,
+        "cost": null,
+        "review": null,
+        "submitted": 100,
+        "timed": 100,
+        "p50_ms": 723,
+        "p95_ms": 2406,
+        "unmatched": 0,
+        "cost_per_success": null,
+        "review_per_job": null
+      }
+    ],
+    "baseline_index": null,
+    "routed": {
+      "success": 92,
+      "timely": 100,
+      "attempts": 100,
+      "offered_credits": 500,
+      "paid_credits": 460,
+      "refunded_credits": 40,
+      "wrong": 0,
+      "refund": 0,
+      "missing": 0,
+      "abstained": 0,
+      "error": 0,
+      "timeout": 0,
+      "late": 0,
+      "cost": null,
+      "review": null,
+      "submitted": 100,
+      "timed": 100,
+      "p50_ms": 723,
+      "p95_ms": 2406,
+      "unmatched": 0,
+      "cost_per_success": null,
+      "review_per_job": null
+    },
+    "improvement_percent": null,
+    "passed": false
+  },
+  "with_retries": {
+    "ranking_policy": "quoted-eta-v1",
+    "routing": "best_value",
+    "max_attempts": 3,
+    "retried_orders": 6,
+    "recovered_orders": 6,
+    "selections_by_index": [
+      15,
+      2,
+      91
+    ],
+    "by_layout": [
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          11,
+          20
+        ],
+        "routed_success": 20,
+        "attempts": 20
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          0,
+          18
+        ],
+        "routed_success": 20,
+        "attempts": 23
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          0,
+          20
+        ],
+        "routed_success": 20,
+        "attempts": 20
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          13,
+          20
+        ],
+        "routed_success": 20,
+        "attempts": 20
+      },
+      {
+        "submitted": 20,
+        "direct_success": [
+          20,
+          0,
+          14
+        ],
+        "routed_success": 20,
+        "attempts": 25
+      }
+    ],
+    "group_by_layout": true,
+    "weights": null,
+    "verdict": "insufficient_evidence",
+    "primary": null,
+    "layouts": 5,
+    "sufficient_data": false,
+    "competition": {
+      "unmatched": 0,
+      "single_source": 0,
+      "multiple_offers": 100,
+      "mean_quote_spread_credits": 2.0
+    },
+    "better_direct_indices": [],
+    "direct": [
+      {
+        "success": 100,
+        "timely": 100,
+        "attempts": 100,
+        "offered_credits": 700,
+        "paid_credits": 700,
+        "refunded_credits": 0,
+        "wrong": 0,
+        "refund": 0,
+        "missing": 0,
+        "abstained": 0,
+        "error": 0,
+        "timeout": 0,
+        "late": 0,
+        "cost": null,
+        "review": null,
+        "submitted": 100,
+        "timed": 100,
+        "p50_ms": 4383,
+        "p95_ms": 5679,
+        "unmatched": 0,
+        "cost_per_success": null,
+        "review_per_job": null
+      },
+      {
+        "success": 24,
+        "timely": 100,
+        "attempts": 100,
+        "offered_credits": 600,
+        "paid_credits": 144,
+        "refunded_credits": 456,
+        "wrong": 0,
+        "refund": 0,
+        "missing": 0,
+        "abstained": 0,
+        "error": 0,
+        "timeout": 0,
+        "late": 0,
+        "cost": null,
+        "review": null,
+        "submitted": 100,
+        "timed": 100,
+        "p50_ms": 2435,
+        "p95_ms": 5615,
+        "unmatched": 0,
+        "cost_per_success": null,
+        "review_per_job": null
+      },
+      {
+        "success": 92,
+        "timely": 100,
+        "attempts": 100,
+        "offered_credits": 500,
+        "paid_credits": 460,
+        "refunded_credits": 40,
+        "wrong": 0,
+        "refund": 0,
+        "missing": 0,
+        "abstained": 0,
+        "error": 0,
+        "timeout": 0,
+        "late": 0,
+        "cost": null,
+        "review": null,
+        "submitted": 100,
+        "timed": 100,
+        "p50_ms": 723,
+        "p95_ms": 2406,
+        "unmatched": 0,
+        "cost_per_success": null,
+        "review_per_job": null
+      }
+    ],
+    "baseline_index": null,
+    "routed": {
+      "success": 100,
+      "timely": 100,
+      "attempts": 108,
+      "offered_credits": 572,
+      "paid_credits": 530,
+      "refunded_credits": 42,
+      "wrong": 0,
+      "refund": 0,
+      "missing": 0,
+      "abstained": 0,
+      "error": 0,
+      "timeout": 0,
+      "late": 0,
+      "cost": null,
+      "review": null,
+      "submitted": 100,
+      "timed": 100,
+      "p50_ms": 940,
+      "p95_ms": 5333,
+      "unmatched": 0,
+      "cost_per_success": null,
+      "review_per_job": null
+    },
+    "improvement_percent": null,
+    "passed": false
+  }
+}

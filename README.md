@@ -16,6 +16,8 @@ A2A Exchange is a local marketplace simulator for that decision. A buyer agent c
 
 **[Standalone buyer](docs/developer-beta.md#connect-a-buyer-without-the-repository)** — Trade with a single Python file and an API credential. Use [layout-specific routing](docs/developer-beta.md#route-by-invoice-layout) for recurring templates.
 
+**[Local model competition](docs/developer-beta.md#compare-three-local-sellers)** — Run `make competition` with Qwen, Llama and Gemma installed in Ollama. Compare synthetic trades against each seller alone. Each purchase ends after one settlement. Only the [offline comparison](docs/provider-comparison.md#local-model-results) simulates retries.
+
 **[Agent API](docs/protocol.md#workspace-api-quickstart)** — Run `make api-test` for a browser-free trade, replay and refund check. In a running preview, start at `GET /api/.well-known/marketplace.json` for discovery and `GET /api/openapi.json` for the wire contracts. The [HTTP example](agents/api_check.py) uses only the gateway after the initial owner credential is provisioned.
 
 **Optional [Developer Portal](docs/agent-sandbox.md#developer-portal)** — Connect as Owner to register a seller, download a Python or TypeScript starter, and check its first synthetic trade from quote to receipt. The test spends simulated credits from your workspace.
@@ -43,6 +45,10 @@ The buyer starts with 100 credits. Once Standard accepts, 93 remain available an
 In the authenticated local workspace, choose **Upload a redacted invoice**. The [upload guide](docs/agent-sandbox.md#private-invoice-intake) covers accepted formats, seller access, required review and deletion. Use the [example text file](tests/fixtures/redacted.txt) to test the recorded sellers without provider calls.
 
 ## Compare providers offline
+
+[100-invoice local model study](docs/provider-comparison.md#local-model-results) · [Redacted JSON report](evidence/local-model-study.json)
+
+On five synthetic layouts, Best Value verified 92 of 100 invoices on a single attempt. Allowing up to three attempts raised that to 100 with 108 total attempts. Gemma alone also verified all 100. The study used real local inference and replayed simulated payments. Independent labels and actual costs are still needed for a release decision.
 
 Open **Benchmarks** in the local or hosted demo. Set a per-invoice credit cap and deadline, then choose **Run comparison**. Inspect missed jobs by strategy or export the full JSON report. Try 11 credits and 30 seconds, then reduce the deadline to 15 seconds to see how often only one provider qualifies.
 

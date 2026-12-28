@@ -134,6 +134,16 @@ def live_delivery(prompt):
             return None
         result = asyncio.run(execute(remaining))
         reply = delivery(assignment, result.fields or {})
+        # Keep measurements separate from replies so existing journals remain usable.
+        # Commit them with the reply. Never store the invoice or provider response here.
+        journal.execute("""CREATE TABLE IF NOT EXISTS extraction_metrics (
+            assignment_id TEXT PRIMARY KEY, provider TEXT, status TEXT, elapsed_ms INTEGER,
+            input_tokens INTEGER, output_tokens INTEGER
+        )""")
+        journal.execute(
+            "INSERT INTO extraction_metrics VALUES (?, ?, ?, ?, ?, ?)",
+            (assignment, provider.name, result.status, result.elapsed_ms, *(result.tokens or (None, None))),
+        )
         if not data.get("private_input"):
             journal.execute("UPDATE attempts SET reply=? WHERE id=?", (json.dumps(reply), assignment))
         return reply

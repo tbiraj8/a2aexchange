@@ -56,3 +56,88 @@ The quality score uses earlier eligible settlements for this buyer, skill and la
 Use a fresh database dedicated to synthetic jobs. Set `EXCHANGE_MODE=trial` on the gateway process and set `GATEWAY_URL` to the HTTPS API base. Trial mode rejects plaintext requests, static lab keys, direct seller creation, uploads and manual approvals. The shipped Compose sandbox remains local. Its HTTP health check must use HTTPS in a trial deployment. Verify `GET /ready` for database and schema availability and monitor worker progress separately.
 
 Provision trusted HTTPS ingress, restrict forwarded headers to that ingress, block direct access, protect operator access with MFA and rate-limit unauthenticated calls including claims. The application switch does not provision those controls. Verify revocation, isolation, spend limits, reconciliation, backups and recovery in the target environment. Complete the R1a checks before inviting two buyers and two independently developed sellers. Record repeat usage and require zero incorrect releases. Require at least 10% improvement on the selected metric with no decrease in correctness or timely completion before expanding.
+
+## Verify a competitive trade with a local model
+
+Run from the repository root with Docker Compose, Python 3.10+ and
+`httpx==0.28.1` in the active Python environment. The gateway binds to
+127.0.0.1 on port 5198 by default. Set `TRADE_TEST_PORT` to change it.
+
+```sh
+make trade-test
+```
+
+With no `OLLAMA_MODEL` set, three recorded sellers bid. The cheapest submits
+a one-cent error. The check verifies a full 5-credit refund, one
+closed job and 100 available credits. To run
+inference, start Ollama on 127.0.0.1:11434, install a local model that supports
+structured output, and supply its exact tag. For example, with Qwen installed:
+
+```sh
+OLLAMA_MODEL=qwen2.5:0.5b make trade-test
+```
+
+In the live check the two Python sellers offer 8 and 9 simulated credits with equal ETAs. The
+standalone buyer orders one synthetic invoice. Only the winning seller gets
+the document and runs the selected model. The test restarts the buyer with
+the same message ID, compares the verified receipts, and checks both ledger
+movements and the workspace balance. A successful run reports 93 available
+and zero held. A rejected model result returns all 7 credits and fails the
+test after checking the refund. Model responses can vary.
+
+The JSON report on stdout includes end-to-end time through the first receipt.
+Live runs also report extraction status, inference time and available token
+counts from the seller journal. Extraction status describes the adapter
+response. Only the exchange determines whether the fields were correct.
+The test deletes its disposable database and seller journal on exit.
+This checks one integration with fixed quotes and provides no estimate of
+provider accuracy or routing advantage.
+
+[Selected local receipts and measurements](../evidence/ollama-trade.json)
+show three runs during prompt development with the same synthetic invoice
+and a preloaded model. An abstention and an incorrect extraction both
+refunded. After adding an unrelated worked example to the Ollama request,
+the exchange verified the result and released 7 simulated credits. The
+invoice was used for tuning, so exclude it from held-out evaluation.
+
+## Compare three local sellers
+
+Use the same Docker Compose and Python prerequisites as the trade check.
+Install the following models in local Ollama. Downloads are several GB.
+No paid provider credentials are used.
+
+```sh
+ollama pull qwen2.5:0.5b
+ollama pull llama3.2:1b
+ollama pull gemma2:2b
+make competition > comparison.json
+python3 agents/competition.py --discount-llama > discounted.json
+```
+
+The harness starts three Python seller processes with individual credentials
+and journals. They share one local Ollama server. For each of two synthetic
+invoices the buyer takes competing offers, then requests the same work from
+each seller alone using the grant allowlist. The time limit is 60 seconds
+and the cap is 10 simulated credits per order. Only the selected seller
+receives input. Each purchase is replayed with the same buyer message ID.
+The report includes per-order scores, quotes, model usage, receipt digests
+and final reconciliation. Full refunds count as unsuccessful extractions.
+
+Qwen, Llama and Gemma quote 6, 7 and 8 credits with 10-second ETAs.
+The discounted run fixes Llama's quote at 5 for the whole run. The
+[ranking policy](agent-sandbox.md#routing-and-review) uses quoted ETA.
+Solo and competitive orders share seller history within each run. These
+two examples test integration only.
+
+## Replay a purchase
+
+A refund closes the job. The exchange never assigns it to another seller.
+From the [buyer dashboard](../evidence/routing-dashboard.png), choose
+**Replay as new job** on a closed order to make a separate purchase.
+The new message ID starts a fresh deadline of the original duration and
+preserves the invoice, layout code, budget, routing, weights and verification.
+Current grant limits still apply. For an uncertain network response, retry
+the original message ID instead.
+
+The [offline study](provider-comparison.md#local-model-results) simulates
+additional attempts using saved responses. It creates no jobs or transfers.

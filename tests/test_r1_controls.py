@@ -697,6 +697,7 @@ def test_trial_disables_legacy_tokens_plain_http_and_manual_review(api, monkeypa
         assert send(secure, buyer, invoice_id="unknown", verification="answer_key").status_code == 403
         discovery = secure.get("/.well-known/marketplace.json").json()
         assert discovery["workspace"]["skills"]["invoice.extract.v1"] == ["answer_key"]
+        assert send(secure, buyer, max_attempts=2).status_code == 422
         assert send(secure, buyer).is_success
 
 
@@ -762,6 +763,7 @@ def test_layout_history_changes_ranking_without_disclosing_group_to_sellers(api)
             assert respond(api, key, account, job, "offer", credits=price, eta=2).is_success
         metadata = api.get(f"/tasks/{job}", headers=buyer).json()["metadata"]
         assert metadata.get("layout_id") == group
+        assert all(r["policy_version"] == "quoted-eta-v1" for r in metadata["ranking"])
         samples = {r["id"]: r["samples"] for r in metadata["ranking"]}
         assert samples["a:fourth"] == (0 if group == "template_B" else 1)
         key = seller if expected == "a:fourth" else rival

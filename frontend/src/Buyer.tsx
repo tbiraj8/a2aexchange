@@ -58,6 +58,7 @@ type Details = Order & {
   fields?: Record<string, string | number>;
 };
 type Order = {
+  layout_id?: string;
   routing?: keyof typeof strategies;
   weights?: { quality: number; cost: number; speed: number } | null;
   verification?: string;
@@ -706,6 +707,7 @@ export default function Buyer({
                         id: crypto.randomUUID(),
                         data: {
                           routing: detail.routing,
+                          layout_id: detail.layout_id,
                           weights: detail.weights,
                           verification: detail.verification,
                           invoice_id: detail.invoice_id,

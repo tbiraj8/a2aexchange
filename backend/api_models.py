@@ -158,6 +158,7 @@ class OfferSummary(BaseModel):
 
 
 class Ranking(BaseModel):
+    policy_version: str | None = None
     id: str
     score: float
     paid: int

@@ -132,6 +132,8 @@ def test_report_separates_competition_from_coverage_and_flags_better_provider():
     assert report["routed"]["timed"] == 3
     assert report["routed"]["p50_ms"] == 2000
     assert report["routed"]["p95_ms"] == 3000
+    assert report["ranking_policy"] == "quoted-eta-v1"
+    assert report["selections_by_index"] == [2, 1]
     assert report["routed"]["cost"] == 150
     assert label.vendor not in json.dumps(report)
 

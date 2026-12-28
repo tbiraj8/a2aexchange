@@ -9,6 +9,7 @@ from backend.policies import ranked
 
 LAYOUT_PATTERN = r"^[a-zA-Z0-9_-]{1,40}$"
 Strategy = Literal["best_value", "cheapest", "fastest", "highest_quality", "custom"]
+RANKING_POLICY = "quoted-eta-v1"
 DEFAULT_WEIGHTS = {"quality": 60, "cost": 30, "speed": 10}
 
 
@@ -56,5 +57,5 @@ def rank_offers(bids, budget, remaining, strategy, history, weights=None):
         }
         score = sum(factors[k] * v for k, v in priorities.items())
         scores[bid["id"]] = score
-        bid.update(score=round(float(score), 4), paid=paid, samples=samples, remaining=remaining)
+        bid.update(policy_version=RANKING_POLICY, score=round(float(score), 4), paid=paid, samples=samples, remaining=remaining)
     return sorted(eligible, key=lambda b: (-scores[b["id"]], b["quote"], b["id"]))

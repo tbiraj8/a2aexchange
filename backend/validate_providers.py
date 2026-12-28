@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from backend.policies import verify
-from backend.routing import LAYOUT_PATTERN, Strategy, Weights, rank_offers
+from backend.routing import LAYOUT_PATTERN, RANKING_POLICY, Strategy, Weights, rank_offers
 
 
 class Strict(BaseModel):
@@ -27,7 +27,7 @@ class Attempt(Strict):
     quote: int = Field(ge=2)
     eta: int = Field(gt=0)
     elapsed_ms: int | None = Field(ge=0)
-    outcome: Literal["delivered", "missing", "abstained", "error"]
+    outcome: Literal["delivered", "missing", "abstained", "error", "timeout"]
     result: dict | None
     released: bool
     cost_micros: int = Field(ge=0)
@@ -42,6 +42,7 @@ class Case(Strict):
 
 
 class Study(Strict):
+    max_attempts: int = Field(default=1, ge=1, le=3)
     routing: Strategy = "best_value"
     weights: Weights | None = None
     group_by_layout: bool = False
@@ -61,6 +62,47 @@ class Study(Strict):
         return self
 
 
+def choose_attempts(study, case, history):
+    """Only quote terms and past decisions are visible to ranking, never the scoring labels."""
+    remaining = case.deadline_seconds * 1000
+    selected = []
+    weights = study.weights.model_dump() if study.weights else None
+    while len(selected) < study.max_attempts:
+        offers = [dict(id=name, quote=a.quote, eta=a.eta, expired=False)
+                  for name, a in case.attempts.items() if name not in selected]
+        eligible = rank_offers(offers, case.budget, remaining / 1000, study.routing, history, weights)
+        if not eligible:
+            break
+        name = eligible[0]["id"]
+        attempt = case.attempts[name]
+        selected.append(name)
+        if attempt.elapsed_ms is not None:
+            remaining -= attempt.elapsed_ms
+        # A direct success may be too late as a replacement.
+        released = attempt.released and (len(selected) == 1 or remaining > 0)
+        paid, samples = history.get(name, (0, 0))
+        history[name] = (paid + int(released), samples + 1)
+        if (released or remaining <= 1000 or attempt.elapsed_ms is None
+                or attempt.outcome in ("missing", "timeout")):
+            break
+    return selected
+
+
+def score_chain(chain, deadline_ms):
+    """Count all attempts but score the final delivery once per submitted job."""
+    elapsed = sum(r["elapsed_ms"] or 0 for r in chain)
+    if len(chain) > 1 and elapsed >= deadline_ms:
+        row = chain[-1]
+        row.update(success=False, timely=False, late=row["late"] or row["timely"],
+                   wrong=False, refund=False, paid_credits=0, refunded_credits=row["offered_credits"])
+    final = chain[-1].copy()
+    final["elapsed_ms"] = elapsed if final["elapsed_ms"] is not None else None
+    for field in ("cost", "review", "wrong", "refund", "attempts", "offered_credits",
+                  "paid_credits", "refunded_credits", "missing", "abstained", "error", "timeout", "late"):
+        final[field] = sum(r[field] for r in chain)
+    return final
+
+
 def evaluate(study, labels):
     if set(labels) != set(study.cases):
         raise ValueError("One independent label is required per case")
@@ -69,21 +111,20 @@ def evaluate(study, labels):
     routed = []
     spreads = []
     histories = {}
+    selections = {name: 0 for name in names}
+    layout_rows = {}
+    retry_orders = recovered = 0
     weights = study.weights.model_dump() if study.weights else None
     for key, case in study.cases.items():
         if sorted(case.attempts) != names:
             raise ValueError("Include all providers, including explicit missing attempts")
-        offers = [
-            dict(id=name, quote=a.quote, eta=a.eta, expired=False)
-            for name, a in case.attempts.items()
-        ]
-        # Only opt in for layout codes available at submission time.
-        history = histories.setdefault(case.layout if study.group_by_layout else None, {})
-        eligible = rank_offers(offers, case.budget, case.deadline_seconds, study.routing, history, weights)
-        if len(eligible) >= 2:
-            quotes = [bid["quote"] for bid in eligible]
-            spreads.append(max(quotes) - min(quotes))
-        chosen = eligible[0]["id"] if eligible else None
+        group = case.layout if study.group_by_layout else None
+        selected = choose_attempts(study, case, histories.setdefault(group, {}))
+        bucket = layout_rows.setdefault(case.layout, dict(
+            submitted=0, direct_success=[0] * len(names), routed_success=0, attempts=0,
+        ))
+        bucket["submitted"] += 1
+        observations = {}
         for name, attempt in case.attempts.items():
             if attempt.eta > case.deadline_seconds or attempt.quote > case.budget:
                 if (
@@ -103,7 +144,7 @@ def evaluate(study, labels):
             timely = (
                 attempt.outcome == "delivered" and attempt.elapsed_ms < case.deadline_seconds * 1000
             )
-            success = timely and all(
+            success = timely and set(attempt.result) == set(Label.model_fields) and all(
                 c["ok"] for c in verify(labels[key].model_dump(), attempt.result)
             )
             row = dict(
@@ -116,15 +157,31 @@ def evaluate(study, labels):
                 missing=attempt.outcome == "missing",
                 abstained=attempt.outcome == "abstained",
                 error=attempt.outcome == "error",
+                timeout=attempt.outcome == "timeout",
                 late=attempt.outcome == "delivered" and not timely,
                 elapsed_ms=attempt.elapsed_ms,
+                attempts=1,
+                offered_credits=attempt.quote - 1,
+                paid_credits=(attempt.quote - 1) if attempt.released else 0,
+                refunded_credits=0 if attempt.released else (attempt.quote - 1),
             )
             groups[name].append(row)
-            if name == chosen:
-                routed.append(row)
-                # Replay only the selected provider's settlement, never the hidden label.
-                paid, samples = history.get(name, (0, 0))
-                history[name] = (paid + int(attempt.released), samples + 1)
+            observations[name] = row
+            bucket["direct_success"][names.index(name)] += int(success)
+
+        if len(observations) >= 2:
+            quotes = [case.attempts[name].quote for name in observations]
+            spreads.append(max(quotes) - min(quotes))
+        if selected:
+            for name in selected:
+                selections[name] += 1
+            final = score_chain([observations[name].copy() for name in selected], case.deadline_seconds * 1000)
+            if final["attempts"] > 1:
+                retry_orders += 1
+                recovered += int(final["success"] and bool(final["paid_credits"]))
+            bucket["routed_success"] += int(final["success"])
+            bucket["attempts"] += final["attempts"]
+            routed.append(final)
 
     def metrics(rows):
         totals = {
@@ -132,11 +189,16 @@ def evaluate(study, labels):
             for k in (
                 "success",
                 "timely",
+                "attempts",
+                "offered_credits",
+                "paid_credits",
+                "refunded_credits",
                 "wrong",
                 "refund",
                 "missing",
                 "abstained",
                 "error",
+                "timeout",
                 "late",
                 "cost",
                 "review",
@@ -205,7 +267,13 @@ def evaluate(study, labels):
         and route["wrong"] == 0
     )
     return dict(
+        ranking_policy=RANKING_POLICY,
         routing=study.routing,
+        max_attempts=study.max_attempts,
+        retried_orders=retry_orders,
+        recovered_orders=recovered,
+        selections_by_index=[selections[name] for name in names],
+        by_layout=list(layout_rows.values()),
         group_by_layout=study.group_by_layout,
         weights=weights,
         verdict="insufficient_evidence" if not enough else ("passed" if passed else "failed"),

@@ -427,7 +427,7 @@ def get_task(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
         stage=job["stage"],
         routing=job["routing"], weights=job["weights"], verification=job["verification"],
         review_until=job["review_until"].isoformat() if job["review_until"] else None,
-        ranking=[{k: b[k] for k in ("id", "score", "paid", "samples", "remaining")}
+        ranking=[{k: b[k] for k in ("id", "score", "paid", "samples", "remaining", "policy_version") if k in b}
                  for b in job["bids"] if "score" in b],
         next_action=job["next_action"].isoformat() if job["next_action"] else None,
         offers=[{k: b[k] for k in ("id", "quote", "eta")} for b in job["bids"]],

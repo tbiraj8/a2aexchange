@@ -1,0 +1,105 @@
+{
+  "invoice": "demo-01",
+  "runtime": "ollama/ollama:0.6.8",
+  "examples": {
+    "original_prompt": {
+      "job": "20bdd5c7-6785-4a53-9685-3e66e6102c9f",
+      "outcome": "REFUNDED",
+      "receipt_sha256": "1e0427eced782cc6b95a6da13a75625e0031569a324f25cc7f69bc1c48ac689e",
+      "seller": "market:primary",
+      "price": 7,
+      "extractor": "ollama",
+      "model": "qwen2.5:0.5b",
+      "offers": [
+        {
+          "id": "market:primary",
+          "quote": 8,
+          "eta": 20
+        },
+        {
+          "id": "market:rival",
+          "quote": 9,
+          "eta": 20
+        }
+      ],
+      "inference": {
+        "provider": "ollama",
+        "status": "abstained",
+        "elapsed_ms": 14925,
+        "input_tokens": 81,
+        "output_tokens": 45
+      },
+      "elapsed_ms": 16049,
+      "replay_verified": true,
+      "available": 100,
+      "held": 0,
+      "reconciled": true
+    },
+    "intermediate_prompt": {
+      "job": "d84d524d-90e8-4047-839a-901d79a3260c",
+      "outcome": "REFUNDED",
+      "receipt_sha256": "c31bd28869127bf8e25ff6d547e5b4381cce6322a70d206c946d9609e43c99b7",
+      "seller": "market:primary",
+      "price": 7,
+      "extractor": "ollama",
+      "model": "qwen2.5:0.5b",
+      "offers": [
+        {
+          "id": "market:primary",
+          "quote": 8,
+          "eta": 20
+        },
+        {
+          "id": "market:rival",
+          "quote": 9,
+          "eta": 20
+        }
+      ],
+      "inference": {
+        "provider": "ollama",
+        "status": "delivered",
+        "elapsed_ms": 10090,
+        "input_tokens": 131,
+        "output_tokens": 45
+      },
+      "elapsed_ms": 11170,
+      "replay_verified": true,
+      "available": 100,
+      "held": 0,
+      "reconciled": true
+    },
+    "final_prompt": {
+      "job": "f641b03c-9366-4cd8-8a31-d47b4c59f31c",
+      "outcome": "PAID",
+      "receipt_sha256": "acc23d73d448527b4f2233847a5af792dbcda6822c43f2caa042bcb1d4b732a6",
+      "seller": "market:primary",
+      "price": 7,
+      "extractor": "ollama",
+      "model": "qwen2.5:0.5b",
+      "offers": [
+        {
+          "id": "market:primary",
+          "quote": 8,
+          "eta": 20
+        },
+        {
+          "id": "market:rival",
+          "quote": 9,
+          "eta": 20
+        }
+      ],
+      "inference": {
+        "provider": "ollama",
+        "status": "delivered",
+        "elapsed_ms": 737,
+        "input_tokens": 209,
+        "output_tokens": 39
+      },
+      "elapsed_ms": 2185,
+      "replay_verified": true,
+      "available": 93,
+      "held": 0,
+      "reconciled": true
+    }
+  }
+}
