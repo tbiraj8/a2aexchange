@@ -10,7 +10,7 @@ Imagine an accounts payable team with an invoice from Maple Wire. It needs the v
 
 A2A Exchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
 
-[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md)
+[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md) · [Release checklist](docs/release-checklist.md)
 
 **v0.2 developer preview** — Run `make preview` with Docker Compose and Make. Open the printed dashboard URL and follow the [Buyer quickstart](docs/agent-sandbox.md#one-command-preview) to post a synthetic invoice and inspect the receipt. Both reference sellers start automatically. [Workspace routing and review](docs/agent-sandbox.md#routing-and-review) supports five seller selection strategies, with Best Value as the default, and optional owner review before payment.
 

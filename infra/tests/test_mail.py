@@ -49,7 +49,8 @@ class MailTests(unittest.TestCase):
         self.ses.send_email.assert_called_once()
         sent = self.ses.send_email.call_args.kwargs
         self.assertEqual(sent["Destination"], {"ToAddresses": ["owner@example.org"]})
-        self.assertEqual(sent["ReplyToAddresses"], ["buyer@example.org"])
+        self.assertNotIn("ReplyToAddresses", sent)
+        self.assertIn("Do not reply", sent["Message"]["Body"]["Text"]["Data"])
         self.assertNotIn("private", str(sent))
         self.assertNotIn("other@example.org", str(sent))
         self.assertIn("Hello", sent["Message"]["Body"]["Text"]["Data"])

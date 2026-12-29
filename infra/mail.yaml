@@ -155,7 +155,6 @@ Resources:
       Code:
         ZipFile: |
           import os
-          import re
           from email import policy
           from email.parser import BytesParser
 
@@ -200,11 +199,10 @@ Resources:
                       obj["Body"].close()
                   # Send a new text-only message to the fixed inbox. Never copy MIME headers.
                   body = f"To: {', '.join(recipients)}\nEnvelope sender: {sender}\nReference: {key}\n"
-                  body += "Text preview only. Check sender before replying. Attachments omitted.\n\n"
+                  body += "Do not reply to this preview. Review the original in S3. Attachments omitted.\n\n"
                   body += text or "No text preview available. Check the private original in S3."
-                  reply = [sender] if re.fullmatch(r"[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", sender) else []
                   boto3.client("ses").send_email(
-                      Source=SOURCE, Destination={"ToAddresses": [inbox]}, ReplyToAddresses=reply,
+                      Source=SOURCE, Destination={"ToAddresses": [inbox]},
                       Message={"Subject": {"Data": "[A2A] " + subject, "Charset": "UTF-8"},
                                "Body": {"Text": {"Data": body, "Charset": "UTF-8"}}})
   AllowSES:

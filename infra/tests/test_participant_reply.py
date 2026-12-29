@@ -74,6 +74,8 @@ class ParticipantReplyTests(unittest.TestCase):
         for original in (
             ORIGINAL.replace(b"ap+invoices@example.org", b"forward@a2aexchange.net"),
             ORIGINAL.replace(b"partners@", b"unknown@"),
+            ORIGINAL.replace(b"To: partners@", b"To: other@example.org, partners@"),
+            b"To: support@a2aexchange.net\r\n" + ORIGINAL,
             ORIGINAL.replace(b"Message-ID:", b"X-Unrelated:"),
         ):
             with self.assertRaises(ValueError):

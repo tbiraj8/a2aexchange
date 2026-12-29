@@ -114,6 +114,15 @@ def test_missing_evidence_never_passes(tmp_path, batch, missing):
     assert not run(tmp_path, batch)["passed"]
 
 
+@pytest.mark.parametrize("field", ["vendor", "invoice_id"])
+def test_matching_blank_labels_cannot_count_as_correct(tmp_path, batch, field):
+    batch["labels"]["case-000"][field] = " \t"
+    for attempt in batch["study"]["cases"]["case-000"]["attempts"].values():
+        attempt["result"][field] = " \t"
+    with pytest.raises(ValueError):
+        run(tmp_path, batch)
+
+
 def test_unmatched_submission_still_includes_exchange_work(tmp_path, batch):
     for seller in batch["study"]["cases"]["case-000"]["attempts"].values():
         seller.update(quote=11, elapsed_ms=None, result=None, released=False,

@@ -27,10 +27,7 @@ def one_address(message, field):
 def compose(original, text):
     """Only use the original sender and thread headers. Never copy body or attachments."""
     message = BytesHeaderParser(policy=policy.default).parsebytes(original)
-    if message.defects or not any(
-        a.addr_spec.lower() in ALIASES for header in message.get_all("To", [])
-        for a in header.addresses
-    ):
+    if message.defects or one_address(message, "To").lower() not in ALIASES:
         raise ValueError("Use the original message addressed to a monitored alias")
     sender = one_address(message, "From")
     if sender.lower().endswith("@" + DOMAIN) or (

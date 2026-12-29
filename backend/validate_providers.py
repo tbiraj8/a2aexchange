@@ -18,8 +18,8 @@ class Strict(BaseModel):
 
 
 class Label(Strict):
-    vendor: str = Field(min_length=1)
-    invoice_id: str = Field(min_length=1)
+    vendor: str = Field(pattern=r"\S")
+    invoice_id: str = Field(pattern=r"\S")
     total_cents: int = Field(ge=0)
 
 

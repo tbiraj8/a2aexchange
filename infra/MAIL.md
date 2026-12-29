@@ -50,7 +50,7 @@ Expect priority 10 and inbound-smtp.us-east-1.amazonaws.com. Test each address f
 
 SES stores originals, including attachments and filtered mail, in the encrypted private bucket. S3 expiration is scheduled after seven days. It is asynchronous. The destination inbox keeps its own copies under its retention policy. The Lambda sends text previews up to 30,000 characters for messages up to 2 MB. Larger or HTML-only messages get a retrieval notice. Spam or virus checks without a pass, failed DMARC, empty return paths and same-domain envelope senders are skipped. Review delivery failures and missing messages using Lambda errors and the private bucket. Asynchronous retries can duplicate messages.
 
-The forwarding address is forward@a2aexchange.net. Reply-To uses the envelope sender when it is a simple email address. This may be a bounce address. Verify the original contact and your own From address before replying. Ordinary replies can reveal the destination inbox. Branded replies require a separate send-as configuration. The [SES sandbox](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html) restricts sending to verified recipients until AWS approves production access. No unsolicited campaign or production request is part of activation.
+The forwarding address is forward@a2aexchange.net. Previews omit Reply-To because the envelope sender may be a bounce address or differ from the author. Do not reply directly to a preview. Use the original message and the branded reply tool below. The [SES sandbox](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html) restricts sending to verified recipients until AWS approves production access. No unsolicited campaign or production request is part of activation.
 
 [SES charges](https://aws.amazon.com/ses/pricing/) include receiving, message chunks and outgoing previews. S3, Lambda and logs add usage charges. Volume, spam and message size determine the bill. There is no hard dollar cap.
 
@@ -67,7 +67,7 @@ The [participant reply tool](participant_reply.py) handles one requested respons
 python3 infra/participant_reply.py /private/path/original.eml /private/path/reply.txt
 ```
 
-3. Review the recipient, subject and content. The tool refuses multiple or conflicting addresses, messages addressed outside the three aliases, internal senders and common mailing list or automated messages. Inspect unusual mail separately. Do not edit incoming headers to force a match.
+3. Review the recipient, subject and content. The tool refuses multiple or conflicting addresses, messages without exactly one monitored alias in To, internal senders and common mailing list or automated messages. Inspect unusual mail separately. Do not edit incoming headers to force a match.
 
 Sending is a separate, deliberate action. Only after authorization and SES production approval, an operator with the [infra dependencies](requirements.txt) and temporary AWS credentials can add `--send` and type the entire recipient address at the terminal. The operator needs `ses:GetAccount`, `ses:GetEmailIdentity`, `ses:GetSuppressedDestination` and `ses:SendEmail` in us-east-1. Never reuse or broaden the forwarding Lambda role. The tool checks suppression settings, the recipient suppression list, domain verification and DKIM before attempting delivery.
 
