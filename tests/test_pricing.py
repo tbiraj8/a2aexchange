@@ -73,3 +73,17 @@ def test_pricing_rules_handle_ties_single_source_and_expired_offers():
 
     none = compare_pricing(single, budget=7, remaining=30)
     assert all(row["seller"] is None and row["price"] is None for row in none.values())
+
+
+def test_padding_a_quote_raises_the_counter_but_not_the_posted_rate():
+    from backend.pricing_study import study
+
+    report = study()
+    base, padded, solo, solo_padded, _, tied = report["results"]
+    assert base["prices"]["counter.v1"] == 5
+    assert padded["prices"]["counter.v1"] == 6
+    assert padded["prices"]["first_price.v1"] == 7
+    assert padded["prices"]["rate_card.v1"] == base["prices"]["rate_card.v1"] == 6
+    assert padded["prices"]["second_price.v1"] == base["prices"]["second_price.v1"] == 8
+    assert solo["prices"]["second_price.v1"] is solo_padded["prices"]["second_price.v1"] is None
+    assert tied["prices"]["second_price.v1"] == 7

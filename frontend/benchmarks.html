@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/src/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Benchmarks · A2A Exchange</title>
+    <meta
+      name="description"
+      content="On 100 synthetic invoices, Gemma alone verified all 100 on time. Default routing verified 92. Allowing retries recovered the gap in an offline replay."
+    />
+    <link rel="stylesheet" href="/src/guide.css" />
+  </head>
+  <body>
+    <header>
+      <div class="row">
+        <a class="brand" href="/"><span>⇄</span>A2A Exchange</a>
+        <nav>
+          <a href="/how-it-works">How it works</a
+          ><a aria-current="page" href="/benchmarks">Benchmarks</a
+          ><a href="/developers">Developers</a><a href="/demo">Demo ↗</a
+          ><a class="pilot-nav" href="/#pilot">Join the pilot</a>
+        </nav>
+      </div>
+    </header>
+    <main class="guide">
+      <aside aria-label="On this page">
+        <div class="label">Benchmarks</div>
+        <a href="#accuracy">Extraction results</a
+        ><a href="#pricing">What if quotes rise?</a
+        ><a href="#settlement">Did credits reconcile?</a
+        ><a href="#decision">What would convince us?</a>
+      </aside>
+      <article>
+        <div class="label">Developer preview / Benchmarks</div>
+        <h1>When does routing help?</h1>
+        <p>
+          On 100 synthetic invoices, Gemma alone verified all 100 on time.
+          Default routing verified 92. Allowing retries recovered the gap in an
+          offline replay.
+        </p>
+        <section id="accuracy">
+          <h2>Extraction results</h2>
+          <p>
+            December 27, 2026 · Five synthetic layouts · 300 measured local
+            model calls. Each row covers the same 100 invoices.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th>
+                <th>Correct on time</th>
+                <th>Attempts</th>
+                <th>Paid credits</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Gemma 2 2B</th>
+                <td>100</td>
+                <td>100</td>
+                <td>700</td>
+              </tr>
+              <tr>
+                <th scope="row">Qwen 2.5 0.5B</th>
+                <td>92</td>
+                <td>100</td>
+                <td>460</td>
+              </tr>
+              <tr>
+                <th scope="row">Llama 3.2 1B</th>
+                <td>24</td>
+                <td>100</td>
+                <td>144</td>
+              </tr>
+              <tr>
+                <th scope="row">Best Value</th>
+                <td>92</td>
+                <td>100</td>
+                <td>460</td>
+              </tr>
+              <tr>
+                <th scope="row">Best Value with retries</th>
+                <td>100</td>
+                <td>108</td>
+                <td>530</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>
+            Default routing always chose Qwen. All eight missed checks involved
+            the vendor name. With up to three attempts, the policy changed some
+            initial choices and retried six orders. The replay used 108
+            attempts. Live purchases still settle once.
+          </p>
+          <p>
+            Prices were simulated. Counting refunded attempts raises the retry
+            cost from 530 to 572 credits. These numbers cannot establish cash
+            savings.
+          </p>
+          <a
+            href="https://github.com/tbiraj8/a2aexchange/blob/main/evidence/local-model-study.json"
+            >Inspect the redacted results ↗</a
+          >
+        </section>
+        <section id="pricing">
+          <h2>What if a seller pads a quote?</h2>
+          <p>
+            In a separate simulation, two sellers offer the same turnaround for
+            6 and 8 credits. We raise only the first quote to 7 and keep the
+            buyer’s cap at 10.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th>Original price</th>
+                <th>After padding</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">One-credit counter</th>
+                <td>5</td>
+                <td>6</td>
+              </tr>
+              <tr>
+                <th scope="row">First price</th>
+                <td>6</td>
+                <td>7</td>
+              </tr>
+              <tr>
+                <th scope="row">Second price</th>
+                <td>8</td>
+                <td>8</td>
+              </tr>
+              <tr>
+                <th scope="row">Posted rate</th>
+                <td>6</td>
+                <td>6</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>
+            The counter still looks like a discount, but the buyer pays one more
+            credit. A first-price rule also rewards padding here. The posted
+            rate stays fixed by design. A second price needs at least two
+            eligible offers. This example cannot predict how independent sellers
+            will bid.
+          </p>
+          <a
+            href="https://github.com/tbiraj8/a2aexchange/blob/main/evidence/pricing-study.json"
+            >Inspect the pricing scenarios ↗</a
+          >
+        </section>
+        <section id="settlement">
+          <h2>Did credits reconcile?</h2>
+          <p>
+            A separate PostgreSQL test used ten workers and 100 scripted jobs.
+            It included intentional errors and timeouts. The ledger recorded 60
+            payments, 30 refunds and 10 unmatched jobs. All 1,000 credits
+            reconciled with zero left in reserve.
+          </p>
+          <a
+            href="https://github.com/tbiraj8/a2aexchange/blob/main/evidence/benchmark.json"
+            >Inspect the settlement run ↗</a
+          >
+        </section>
+        <section id="decision">
+          <h2>What would convince us?</h2>
+          <p>
+            Compare routing against the best individual provider on at least 100
+            approved, independently labeled invoices across five or more
+            layouts. Include failures, review and provider costs. Choose one
+            metric in advance, either cost per correct on-time job or review
+            time per submission.
+          </p>
+          <p>
+            Our target is at least 10% improvement, no loss of correctness or
+            on-time completion and zero known incorrect releases. This study is
+            still pending.
+          </p>
+        </section>
+        <a class="primary" href="/#pilot">Join the pilot →</a>
+      </article>
+    </main>
+    <footer>
+      <div class="row">
+        <a href="/">← Home</a>
+        <nav><a href="/about">About</a><a href="/security">Security</a></nav>
+      </div>
+    </footer>
+  </body>
+</html>

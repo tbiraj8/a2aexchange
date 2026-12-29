@@ -71,14 +71,14 @@ Resources:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Metadata:
       com.aws.cloudformation.Context:
-        why: Limit browser requests to bundled assets.
+        why: Allow bundled assets and pilot submissions to the dedicated interview endpoint.
         must: [Disallow framing and external scripts]
     Properties:
       ResponseHeadersPolicyConfig:
         Name: !Sub '${AWS::StackName}-headers'
         SecurityHeadersConfig:
           ContentSecurityPolicy:
-            ContentSecurityPolicy: "default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; font-src 'self' data:; img-src 'self' data:"
+            ContentSecurityPolicy: "default-src 'self'; connect-src https://pilot.a2aexchange.net; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; font-src 'self' data:; img-src 'self' data:"
             Override: true
           ContentTypeOptions: {Override: true}
           FrameOptions: {FrameOption: DENY, Override: true}

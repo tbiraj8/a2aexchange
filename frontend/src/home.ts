@@ -6,46 +6,72 @@ function redirectLegacyWorkspace() {
 window.addEventListener("hashchange", redirectLegacyWorkspace);
 redirectLegacyWorkspace();
 
-// Use the same draft for mail apps and webmail. Keep the mailto links usable
-// even when JavaScript or clipboard access is unavailable.
-function enablePilotCopy() {
-  const panel = document.querySelector<HTMLElement>(".pilot-copy");
-  const status = panel?.querySelector('[role="status"]');
-  const manual = panel?.querySelector("textarea");
-  if (!panel || !status || !manual) return;
-
-  let latestCopy = 0;
-  for (const option of document.querySelectorAll<HTMLElement>(
-    ".pilot-option",
-  )) {
-    const link = option.querySelector("a");
-    const button = option.querySelector("button");
-    if (!link || !button) continue;
-    const url = new URL(link.href);
-    const subject = url.searchParams.get("subject");
-    const body = url.searchParams.get("body");
-    if (!subject || !body) continue;
-    const draft = `To: ${url.pathname}\nSubject: ${subject}\n\n${body}`;
-    button.hidden = false;
-    button.addEventListener("click", async () => {
-      const request = ++latestCopy;
-      panel.hidden = false;
-      manual.hidden = true;
-      status.textContent = "";
-      try {
-        await navigator.clipboard.writeText(draft);
-        if (request !== latestCopy) return;
-        status.textContent = `Copied “${subject}”. Paste into your email app and review before sending.`;
-      } catch {
-        if (request !== latestCopy) return;
-        status.textContent = "Select and copy this draft into your email app.";
-        manual.value = draft;
-        manual.hidden = false;
-        manual.focus();
-        manual.select();
-      }
-    });
+function enableApplication() {
+  const form = document.querySelector<HTMLFormElement>("#application")!;
+  const status = document.querySelector<HTMLElement>("#application-status")!;
+  const button = form.querySelector("button")!;
+  const profile = form.querySelector("select")!;
+  const local =
+    location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  const url = local
+    ? "/applications"
+    : "https://pilot.a2aexchange.net/applications";
+  function fields() {
+    const seller = new FormData(form).get("role") === "seller";
+    document.querySelector("#profile-label")!.textContent = seller
+      ? "Supported document formats"
+      : "Monthly invoice volume";
+    document.querySelector("#note-label")!.textContent = seller
+      ? "Models or API availability"
+      : "Current tool or biggest challenge";
+    const choices = seller
+      ? ["Text", "PDF", "Scans", "Multiple formats"]
+      : ["Under 100", "100–999", "1,000–9,999", "10,000+"];
+    profile.replaceChildren(
+      new Option("Select one", ""),
+      ...choices.map((label) => new Option(label, label)),
+    );
+    form.querySelector<HTMLInputElement>("[name=note]")!.value = "";
   }
+  fields();
+  for (const radio of form.querySelectorAll("[name=role]"))
+    radio.addEventListener("change", fields);
+  form.hidden = false;
+  if (local) status.textContent = "Local test only. Use synthetic details.";
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const body = Object.fromEntries(new FormData(form));
+    button.disabled = true;
+    status.textContent = "Submitting…";
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        credentials: "omit",
+        redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, consent: body.consent === "on" }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.status === 202) {
+        form.reset();
+        form.hidden = true;
+        status.textContent = local
+          ? "Saved locally for testing."
+          : "Thank you for your interest. We review one application per email and role. No account has been created.";
+        status.focus();
+      } else if (response.status === 422)
+        status.textContent =
+          "Check your name, organization, email and selections, then try again.";
+      else if (response.status === 429)
+        status.textContent = "Too many requests. Wait a minute and try again.";
+      else throw new Error();
+    } catch {
+      status.textContent =
+        "We couldn’t confirm your application. Try again or contact partners@a2aexchange.net.";
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
-
-enablePilotCopy();
+enableApplication();

@@ -189,3 +189,10 @@ export function simulate(path: string, body?: object, quoteDelay = 1000) {
     );
   return job;
 }
+
+// The developer portal runs in its own tab and skips the animated waiting period.
+export function runExample(order: Request) {
+  const job = simulate("jobs", order) as Job;
+  advance(Date.parse(job.created_at) + 1000 * job.deadline_seconds);
+  return { job, available: state.accounts[0].credits };
+}

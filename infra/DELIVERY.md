@@ -27,7 +27,7 @@ runs every component check and produces the hosted build used by deployment.
 
 | Changed input | Automatic deployment |
 | --- | --- |
-| Frontend project, recorded benchmark or synthetic invoice documents | Build and test the hosted UI, upload the verified assets, demo and index to the existing site bucket, invalidate /, /index.html and /demo and compare live HTML |
+| Frontend project, recorded benchmark or synthetic invoice documents | Build and test the hosted UI, upload the verified assets and eleven pages and the OpenAPI contract to the existing site bucket, invalidate all thirteen paths and compare live HTML |
 | Backend, agents, fixtures or Compose packaging | Publish a private ZIP and update the IAM-only Lambda simulation in `a2aexchange-backend` |
 | `infra/site.yaml` | Reconcile the published site stack, preserving the zone and routing parameters |
 | `infra/backend.yaml` | Reconcile the runtime using the previously deployed ZIP unless code also changed |
@@ -43,9 +43,9 @@ that remove or replace resources or affect unapproved logical IDs stop for
 review. DNS, certificate and bucket policy edits require the owner process in
 [the hosting guide](README.md).
 
-## Publishing the two pages
+## Publishing the public pages
 
-The release uploads demo.html as the extensionless S3 object `demo` with HTML content type before publishing index.html. CloudFront serves /demo directly. Repeat the owner bootstrap below for the delivery role's new object permission before releasing this change. Check both URLs after deployment.
+The release uploads the demo, quickstart, protocol, about, security, how-it-works, benchmarks, developers, developer-portal and api-reference pages as extensionless HTML objects before index.html. Publish /openapi.json as application/json. Verify the [pilot endpoint and privacy notice](pilot/README.md) and repeat owner bootstrap for the new exact S3 object permissions before automated publication. Verify every page after deployment.
 
 ## Production environment
 
@@ -132,3 +132,7 @@ A smoke failure after successful provisioning does not roll back live content
 automatically. Fix or revert through a reviewed PR, then force the affected
 target if reverting to an already checkpointed version. Inspect CloudFormation
 events before retrying a failed first creation. Preserve retained data.
+
+### Gateway API documentation
+
+After a gateway route or schema change, run `sh infra/export-api.sh > /tmp/a2a-openapi.json && cp /tmp/a2a-openapi.json frontend/gateway-openapi.json` from the repository root. Review the diff for sensitive examples before release. CI compares the checked-in document with the gateway export. The reference and download use the same document.

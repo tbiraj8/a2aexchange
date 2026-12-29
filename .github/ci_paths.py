@@ -6,6 +6,10 @@ import sys
 
 DOCKER_BUILD = {".dockerignore", "Dockerfile", "Makefile"}
 HOSTED_SITE = {
+    "agents/interop/buyer.py",
+    "backend/starters/seller.py",
+    "backend/starters/seller.ts",
+    "LICENSE",
     "evidence/benchmark.json",
     "infra/check.py",
     "infra/release.sh",
@@ -28,11 +32,11 @@ def select_checks(paths):
         backend = path.startswith("backend/")
         fixtures = path.startswith("tests/fixtures/")
         docker = path in DOCKER_BUILD
-        if frontend or path in HOSTED_SITE:
+        if frontend or path in HOSTED_SITE or path.startswith("infra/pilot/"):
             selected.add("frontend")
         if path.startswith("infra/") or path in PREVIEW or fixtures:
             selected.add("infrastructure")
-        if backend or path.startswith("tests/") or docker or path in {
+        if backend or path == "frontend/gateway-openapi.json" or path.startswith("tests/") or docker or path in {
             "agents/client.py",
             "compose.yaml",
         }:

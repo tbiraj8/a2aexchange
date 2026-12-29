@@ -245,70 +245,122 @@ pre {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.pilot-options {
+.hero > div .caption {
+  font-size: 14px;
+  margin-top: 22px;
+}
+#pilot {
+  align-items: start;
+}
+#pilot > div {
+  min-width: 0;
+}
+.pilot-note {
+  margin-top: 24px;
+}
+#application {
+  background: white;
+  border: 1px solid #dcdce4;
+  border-radius: 18px;
+  padding: clamp(18px, 3vw, 32px);
+  font-size: 14px;
+}
+#application:not([hidden]) {
   display: grid;
   gap: 14px;
 }
-.pilot-option {
-  padding: 18px 24px;
-  border: 1px solid #dcdce4;
-  border-radius: 14px;
-  background: white;
+#application fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
 }
-.pilot-option a {
-  display: block;
-  font-size: 15px;
-  font-weight: 450;
-  color: #56566a;
+#application label,
+#application legend {
+  font-weight: 600;
 }
-.pilot-options a > span {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 4px;
-  font-size: 20px;
-  font-weight: 680;
-  letter-spacing: -0.04em;
-  color: #5234c4;
+#application input:not([type="radio"], [type="checkbox"]),
+#application select {
+  width: 100%;
+  font: inherit;
+  font-weight: 440;
+  color: inherit;
+  background: #fafafa;
+  padding: 11px;
+  border-radius: 7px;
+  border: 1px solid #b9b9c9;
+  margin-top: 5px;
+  min-width: 0;
 }
-.pilot-option:is(:hover, :focus-within) {
+#application :focus-visible {
+  outline: 3px solid #755ade;
+  outline-offset: 2px;
+}
+#application .pair,
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.choices label {
+  border-radius: 8px;
+  border: 1px solid #ccc;
+  padding: 10px;
+  cursor: pointer;
+  margin-top: 5px;
+}
+.choices label:has(:checked) {
+  color: #4933ab;
+  background: #f4f2ff;
   border-color: #6145dd;
-  background: #f3f1ff;
 }
-@media (max-width: 480px) {
+#application input {
+  accent-color: #593ed2;
+}
+#application .consent,
+.choices label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+#application .consent {
+  font-weight: 450;
+  color: #45455b;
+}
+#application button {
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  border: 0;
+}
+#application button:disabled {
+  opacity: 0.65;
+}
+#application-status:not(:empty) {
+  padding: 18px;
+  border-left: 4px solid #6145dd;
+  background: #eeedf6;
+  color: #19192b;
+}
+@media (max-width: 1000px) {
+  header .row {
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 18px 0;
+  }
   nav {
     flex-wrap: wrap;
-    gap: 10px;
-    font-size: 13px;
+    gap: 12px 18px;
   }
 }
-
-.pilot-option a:hover {
-  text-decoration: none;
-}
-.pilot-option button {
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  background: none;
-  padding: 8px 0;
-  margin: 4px 0 -6px;
-  border: 0;
-  color: #5234c4;
-  cursor: pointer;
-}
-.pilot-option button:hover {
-  text-decoration: underline;
-}
-.pilot-copy {
-  font-size: 14px;
-  color: #44425c;
-}
-.pilot-copy textarea {
-  width: 100%;
-  margin-top: 8px;
-  padding: 12px;
-  font: inherit;
-  border: 1px solid #716e89;
-  border-radius: 8px;
-  resize: vertical;
+@media (max-width: 520px) {
+  #application .pair {
+    grid-template-columns: 1fr;
+  }
+  nav {
+    font-size: 13px;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
 }

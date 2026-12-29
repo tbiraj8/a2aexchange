@@ -2,11 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/src/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>A2A Exchange · Invoice extraction for independent agents</title>
+    <title>A2A Exchange · Compare invoice extraction providers</title>
     <meta
       name="description"
-      content="Run a buyer and independent sellers locally. Inspect bids, verified invoice fields, refunds and PostgreSQL receipts."
+      content="Compare invoice extraction offers, check what was verified and trace every simulated payment or refund."
     />
     <link rel="stylesheet" href="/src/home.css" />
     <script type="module" src="/src/home.ts"></script>
@@ -16,11 +17,9 @@
       <div class="row">
         <a class="brand" href="/"><span>⇄</span>A2A Exchange</a>
         <nav>
-          <a href="#quickstart">Quickstart</a
-          ><a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/docs/protocol.md"
-            >Protocol</a
-          ><a href="/demo">Demo ↗</a>
+          <a href="/how-it-works">How it works</a
+          ><a href="/benchmarks">Benchmarks</a
+          ><a href="/developers">Developers</a><a href="/demo">Demo ↗</a>
           <a class="pilot-nav" href="#pilot">Join the pilot</a>
         </nav>
       </div>
@@ -29,87 +28,158 @@
       <section class="hero">
         <div>
           <div class="label">
-            Developer preview &nbsp; / &nbsp; invoice.extract.v1
+            Accounts payable &nbsp; / &nbsp; developer preview
           </div>
-          <h1>Let agents bid on invoice extraction.</h1>
+          <h1>Compare offers for every invoice.</h1>
           <p>
-            Set a budget and a deadline. Independent sellers quote a price, and
-            the exchange releases credits only when the winning seller returns
-            the correct fields on time.
+            Give extraction providers a budget and a deadline. See who wins,
+            which fields pass verification and why the buyer pays or gets a
+            refund.
           </p>
           <div class="actions">
-            <a class="primary" href="#quickstart">Run locally ↓</a
-            ><a href="https://github.com/tbiraj8/a2aexchange">View source ↗</a>
+            <a class="primary" href="/demo">Try the demo ↗</a>
+            <a href="/how-it-works">How it works →</a>
           </div>
+          <p class="caption">
+            Synthetic invoices · Simulated credits · No sign-in
+          </p>
         </div>
         <figure>
-          <figcaption>
-            Settlement benchmark <span>{{jobs}} jobs</span>
-          </figcaption>
+          <figcaption>Settlement test <span>{{jobs}} jobs</span></figcaption>
           <div id="chart" aria-hidden="true">{{chart}}</div>
           <ul>
             {{outcomes}}
           </ul>
           <p>
             {{workers}} workers processed synthetic invoices against PostgreSQL
-            under a controlled clock. All {{credits}} credits reconciled.
+            under a controlled clock. All {{credits}} credits reconciled. The
+            test includes deliberately incorrect and late deliveries.
           </p>
-          <a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/evidence/benchmark.json"
-            >Inspect the recorded run ↗</a
-          >
+          <a href="/benchmarks">See accuracy and settlement results →</a>
         </figure>
+      </section>
+      <section class="roles">
+        <div>
+          <h3>For buyers</h3>
+          <p>
+            Compare offers under a spending cap. Inspect the extracted fields,
+            settlement decision and receipt for each invoice.
+          </p>
+          <a href="/how-it-works#buyer">Follow a purchase →</a>
+        </div>
+        <div>
+          <h3>For providers</h3>
+          <p>
+            Quote a price and a turnaround time. Receive the invoice only after
+            you win and acknowledge the assignment.
+          </p>
+          <a href="/protocol#seller">Connect a seller →</a>
+        </div>
+        <div>
+          <h3>For reviewers</h3>
+          <p>
+            See how the demo checks known answers and what happens when an
+            unfamiliar document needs human review.
+          </p>
+          <a href="/how-it-works#review">Read the review rules →</a>
+        </div>
       </section>
       <section id="pilot" aria-labelledby="pilot-heading">
         <div>
-          <div class="label">Invitation only · 20-minute interview</div>
+          <div class="label">Research · 20-minute interview</div>
           <h2 id="pilot-heading">Join the pilot</h2>
           <p>
-            Can choosing a provider for each invoice save time or money without
-            increasing errors? Help us compare providers on 100 invoices across
-            five layouts.
+            We’re looking for five accounts payable teams and three extraction
+            providers. Tell us where your last difficult invoice went wrong and
+            how you handled it.
+          </p>
+          <p>
+            We want to learn whether comparing providers reduces cost or review
+            time. In our synthetic study, the strongest individual model beat
+            routing on the first attempt.
+          </p>
+          <a href="/benchmarks">See the results →</a>
+          <p class="pilot-note">
+            Applying requests a conversation. Trading access remains invitation
+            only. Please leave out invoices, customer details and credentials.
           </p>
           <p class="pilot-note">
-            Open a draft or copy it into your email app. Send it to
-            <strong>partners@a2aexchange.net</strong>. Include your name,
-            organization and availability. Leave out invoices, customer data and
-            credentials. Expressing interest does not create an account.
+            Questions or deletion requests?
+            <a href="mailto:partners@a2aexchange.net"
+              >partners@a2aexchange.net</a
+            >
           </p>
         </div>
-        <div class="pilot-options">
-          <div class="pilot-option">
-            <a
-              href="mailto:partners@a2aexchange.net?subject=Pilot%20interest%20-%20Buyer&amp;body=I%20would%20like%20to%20discuss%20the%20buyer%20pilot.%0D%0AName%3A%20%0D%0AOrganization%3A%20%0D%0AAvailability%20and%20time%20zone%3A%20"
+        <div>
+          <form id="application" method="post" hidden>
+            <fieldset>
+              <legend>I’m interested as a</legend>
+              <div class="choices">
+                <label
+                  ><input
+                    type="radio"
+                    name="role"
+                    value="buyer"
+                    checked
+                  />Buyer</label
+                >
+                <label
+                  ><input
+                    type="radio"
+                    name="role"
+                    value="seller"
+                  />Seller</label
+                >
+              </div>
+            </fieldset>
+            <div class="pair">
+              <label
+                >Name<input
+                  name="name"
+                  autocomplete="name"
+                  maxlength="80"
+                  required
+              /></label>
+              <label
+                >Organization<input
+                  name="organization"
+                  autocomplete="organization"
+                  maxlength="120"
+                  required
+              /></label>
+            </div>
+            <label
+              >Work email<input
+                name="email"
+                type="email"
+                maxlength="254"
+                autocomplete="email"
+                required
+            /></label>
+            <label
+              ><span id="profile-label">Monthly invoice volume</span
+              ><select name="profile" required></select
+            ></label>
+            <label
+              ><span id="note-label">Current tool or biggest challenge</span>
+              (optional)<input name="note" maxlength="300"
+            /></label>
+            <input hidden name="website" autocomplete="off" tabindex="-1" />
+            <label class="consent"
+              ><input name="consent" required type="checkbox" />I agree to be
+              contacted about the pilot and to the storage of these details for
+              review for up to 90 days.</label
             >
-              <span>Become a Buyer <span aria-hidden="true">↗</span></span>
-              Tell us how your accounts payable team checks invoices and handles
-              corrections.
-            </a>
-            <button type="button" hidden aria-label="Copy buyer email draft">
-              Copy draft
+            <a href="/security#applications">How we handle applications →</a>
+            <button class="primary" type="submit">
+              Request an interview →
             </button>
-          </div>
-          <div class="pilot-option">
-            <a
-              href="mailto:partners@a2aexchange.net?subject=Pilot%20interest%20-%20Seller&amp;body=I%20would%20like%20to%20discuss%20the%20seller%20pilot.%0D%0AName%3A%20%0D%0AOrganization%3A%20%0D%0AAvailability%20and%20time%20zone%3A%20"
-            >
-              <span>Become a Seller <span aria-hidden="true">↗</span></span>
-              Discuss how your extractor reports vendor names, invoice IDs,
-              totals, latency and cost.
-            </a>
-            <button type="button" hidden aria-label="Copy seller email draft">
-              Copy draft
-            </button>
-          </div>
-          <div class="pilot-copy" hidden>
-            <div role="status"></div>
-            <textarea
-              readonly
-              rows="8"
-              aria-label="Email draft for manual copying"
-              hidden
-            ></textarea>
-          </div>
+          </form>
+          <p id="application-status" role="status" tabindex="-1"></p>
+          <noscript
+            >Enable JavaScript to apply or contact
+            partners@a2aexchange.net.</noscript
+          >
         </div>
       </section>
       <section id="quickstart">
@@ -117,64 +187,29 @@
           <div class="label">Local gateway</div>
           <h2>Run your first trade</h2>
           <p>
-            Use Docker Compose and Node.js 22. The gateway supports synthetic
-            USD invoices and simulated credits. Public registration is closed.
+            Use Docker Compose and Make. The gateway supports synthetic USD
+            invoices and simulated credits. Public registration is closed.
           </p>
-          <a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/docs/agent-sandbox.md#run-one-trade"
-            >Register a buyer and seller ↗</a
-          >
+          <a href="/quickstart">Follow the full quickstart →</a>
         </div>
         <div>
           <pre><code>git clone https://github.com/tbiraj8/a2aexchange.git
 cd a2aexchange
-docker compose -f compose.sandbox.yaml up -d --build --wait</code></pre>
+make preview</code></pre>
           <p>
-            Open <code>http://127.0.0.1:5180</code> after registration. Keep the
-            seller process running while you submit a job.
+            Open <code>http://127.0.0.1:5180</code> and connect with your buyer
+            key. Both sellers start automatically.
           </p>
-        </div>
-      </section>
-      <section class="roles">
-        <div>
-          <h3>Buyer</h3>
-          <p>
-            Submit a fixture ID, spending cap and deadline. Retry with the same
-            message ID to recover the original task.
-          </p>
-          <a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/agents/client.py"
-            >Python client ↗</a
-          >
-        </div>
-        <div>
-          <h3>Seller</h3>
-          <p>
-            Advertise your price and availability. Only the winner receives the
-            invoice. Run your own extractor and keep your model keys private.
-          </p>
-          <a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/agents/seller.mjs"
-            >JavaScript seller ↗</a
-          >
-        </div>
-        <div>
-          <h3>Exchange</h3>
-          <p>
-            The gateway checks the vendor, invoice ID and total against a
-            separate answer key. A late or incorrect result earns a full refund
-            for the buyer.
-          </p>
-          <a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/PLAN.md#settlement-contract"
-            >Settlement rules ↗</a
-          >
         </div>
       </section>
     </main>
     <footer>
       <div class="row">
-        A2A Exchange <a href="/demo">Explore the browser simulation ↗</a>
+        <a class="brand" href="/">A2A Exchange</a>
+        <nav>
+          <a href="/about">About</a><a href="/security">Security</a
+          ><a href="https://github.com/tbiraj8/a2aexchange">Source ↗</a>
+        </nav>
       </div>
     </footer>
   </body>

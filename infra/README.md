@@ -1,6 +1,6 @@
 # a2aexchange.net hosting
 
-The [CloudFormation template](site.yaml) owns every new AWS hosting resource.
+The [CloudFormation template](site.yaml) owns the static site resources. The [pilot application endpoint](pilot/README.md) has its own stack and data store. Verify that endpoint and the privacy terms before publishing the application form.
 The existing domain registration and authoritative Route 53 public zone are
 external prerequisites. Do not create another zone, change nameservers or
 create resources in the console. The script reads the zone ID at runtime.
@@ -62,7 +62,7 @@ Check the target stack and region in [the release script](release.sh) before pre
    to the stack bucket, with hashed assets first and HTML last. Files are
    release content. Only CloudFormation provisions infrastructure.
 3. Run `sh infra/release.sh publish`. The script compares the CloudFront
-   index and /demo against the local build before preparing a second change set.
+   index and all ten extensionless pages and the API contract against the local build before preparing a second change set.
    Review and execute it to enable apex routing. Verify HTTPS, HTTP redirect,
    and a complete browser trade at `https://a2aexchange.net`.
 4. For later template revisions use `sh infra/release.sh update` to preserve
