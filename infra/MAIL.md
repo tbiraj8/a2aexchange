@@ -55,3 +55,20 @@ The forwarding address is forward@a2aexchange.net. Reply-To uses the envelope se
 [SES charges](https://aws.amazon.com/ses/pricing/) include receiving, message chunks and outgoing previews. S3, Lambda and logs add usage charges. Volume, spam and message size determine the bill. There is no hard dollar cap.
 
 To stop receiving, redeploy with PublishMX=no, allow cached MX answers to expire, then deactivate only if this stack still owns the active set. Use `aws ses set-active-receipt-rule-set` without a name to deactivate. Deactivate before deleting the stack. The retained bucket continues its lifecycle policy.
+
+## Review a branded reply locally
+
+The [participant reply tool](participant_reply.py) handles one requested response at a time. It uses the original message's From address and Message-ID. It ignores the envelope return path, copies no incoming body, attachments or CCs, and sets From and Reply-To to `biraj@a2aexchange.net`. It does not change Gmail settings or grant the site permission to send.
+
+1. Check the sender, the original request and any opt-out or complaint privately. Headers alone cannot prove who wrote a message. Use the reference in a forwarded preview to locate the **original** email in the mail bucket before it expires. Save the original as `original.eml` in a private directory outside the project. A downloaded Gmail forwarding notice has the wrong sender.
+2. Write the plain-text reply as `reply.txt` in that directory. Never include credentials or invoice contents. Preview from the repository root in a private terminal. The following command uses the standard library and makes no network requests.
+
+```sh
+python3 infra/participant_reply.py /private/path/original.eml /private/path/reply.txt
+```
+
+3. Review the recipient, subject and content. The tool refuses multiple or conflicting addresses, messages addressed outside the three aliases, internal senders and common mailing list or automated messages. Inspect unusual mail separately. Do not edit incoming headers to force a match.
+
+Sending is a separate, deliberate action. Only after authorization and SES production approval, an operator with the [infra dependencies](requirements.txt) and temporary AWS credentials can add `--send` and type the entire recipient address at the terminal. The operator needs `ses:GetAccount`, `ses:GetEmailIdentity`, `ses:GetSuppressedDestination` and `ses:SendEmail` in us-east-1. Never reuse or broaden the forwarding Lambda role. The tool checks suppression settings, the recipient suppression list, domain verification and DKIM before attempting delivery.
+
+A private `.reply-status` file beside the original prevents another attempt from the same file path. Keep it with the original. Renaming or copying the input does not carry this protection to another path. If an attempt times out, reconcile it privately before any retry. An SES acceptance ID confirms submission only. Respect the agreed data retention period for downloaded originals, replies and local status files.

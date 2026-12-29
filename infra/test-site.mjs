@@ -71,15 +71,54 @@ try {
   assert.equal(new URL(page.url()).hash, "#pilot");
   const pilot = page.getByRole("region", { name: "Join the pilot" });
   assert.equal(await pilot.locator("form, input").count(), 0);
+  // Never touch the developer's system clipboard during the browser test.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (draft) => {
+          if (window.denyCopy) throw Error("Clipboard unavailable");
+          window.copiedDraft = draft;
+        },
+      },
+    });
+  });
   for (const role of ["Buyer", "Seller"]) {
-    const link = pilot.getByRole("link", { name: new RegExp("Become a " + role) });
+    const link = pilot.getByRole("link", {
+      name: new RegExp("Become a " + role),
+    });
     const draft = new URL(await link.getAttribute("href"));
     assert.equal(draft.protocol, "mailto:");
     assert.equal(draft.pathname, "partners@a2aexchange.net");
     assert.equal(draft.searchParams.get("subject"), "Pilot interest - " + role);
     assert.deepEqual([...draft.searchParams.keys()], ["subject", "body"]);
     assert.match(draft.searchParams.get("body"), /Organization:/);
+    const copy = pilot.getByRole("button", {
+      name: `Copy ${role.toLowerCase()} email draft`,
+    });
+    const expected = `To: ${draft.pathname}\nSubject: ${draft.searchParams.get("subject")}\n\n${draft.searchParams.get("body")}`;
+    await copy.click();
+    assert.equal(await page.evaluate(() => window.copiedDraft), expected);
+    assert.match(await pilot.getByRole("status").innerText(), /Copied/);
+    await page.evaluate(() => {
+      window.denyCopy = true;
+    });
+    await copy.click();
+    const manual = pilot.getByRole("textbox");
+    assert.equal(await manual.inputValue(), expected.replaceAll("\r\n", "\n"));
+    assert.equal(
+      await manual.evaluate(
+        (box) => box.readOnly && box === document.activeElement,
+      ),
+      true,
+    );
+    await page.evaluate(() => {
+      window.denyCopy = false;
+    });
+    await copy.click();
+    assert.ok(await manual.isHidden());
   }
+  await page.reload();
+  await page.evaluate(() => document.fonts.ready);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     assert.ok(
