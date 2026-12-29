@@ -29,19 +29,24 @@ try {
       applications.push(route.request().postDataJSON());
       return route.fulfill({ status: 202, headers, body: "{}" });
     }
+    const pages = [
+      "/demo",
+      "/quickstart",
+      "/protocol",
+      "/about",
+      "/security",
+      "/how-it-works",
+      "/benchmarks",
+      "/developers",
+      "/developer-portal",
+      "/api-reference",
+    ];
     if (
       url.origin !== "https://a2aexchange.net" ||
       !(
         url.pathname === "/" ||
-        [
-          "/demo",
-          "/quickstart",
-          "/protocol",
-          "/about",
-          "/security",
-          "/how-it-works",
-          "/benchmarks",
-        ].includes(url.pathname) ||
+        url.pathname === "/openapi.json" ||
+        pages.includes(url.pathname) ||
         url.pathname.startsWith("/assets/")
       )
     ) {
@@ -51,15 +56,7 @@ try {
     const file =
       url.pathname === "/"
         ? "index.html"
-        : [
-              "/demo",
-              "/quickstart",
-              "/protocol",
-              "/about",
-              "/security",
-              "/how-it-works",
-              "/benchmarks",
-            ].includes(url.pathname)
+        : pages.includes(url.pathname)
           ? url.pathname.slice(1) + ".html"
           : url.pathname.slice(1);
     return route.fulfill({
@@ -159,7 +156,20 @@ try {
       await page.screenshot({ path: "evidence/home-" + width + ".png" });
     }
   }
-  for (const guide of ["quickstart", "protocol"]) {
+  for (const guide of [
+    "quickstart",
+    "protocol",
+    "developers",
+    "api-reference",
+    "developer-portal",
+  ]) {
+    await page.locator("header summary").click();
+    await page.keyboard.press("Escape");
+    assert.equal(
+      await page.locator("header details").getAttribute("open"),
+      null,
+    );
+    await page.locator("header summary").click();
     await page.locator('header a[href="/' + guide + '"]').click();
     assert.equal(new URL(page.url()).pathname, "/" + guide);
     assert.equal(await page.locator("article h1").count(), 1);
@@ -176,6 +186,66 @@ try {
       );
       if (process.env.GUIDE_SCREENSHOT)
         await page.screenshot({ path: "dist/" + guide + "-" + width + ".png" });
+    }
+    if (guide === "developers") {
+      for (const [name, source] of Object.entries({
+        "buyer.py": "agents/interop/buyer.py",
+        "seller.py": "backend/starters/seller.py",
+        "seller.ts": "backend/starters/seller.ts",
+        LICENSE: "LICENSE",
+        "openapi.json": "frontend/gateway-openapi.json",
+      })) {
+        const [download] = await Promise.all([
+          page.waitForEvent("download", { timeout: 5000 }),
+          page.locator('a[download="' + name + '"]').click(),
+        ]);
+        assert.equal(download.suggestedFilename(), name);
+        assert.deepEqual(
+          readFileSync(await download.path()),
+          readFileSync(source),
+        );
+      }
+    }
+    if (guide === "api-reference") {
+      const contract = JSON.parse(
+        readFileSync("frontend/gateway-openapi.json", "utf8"),
+      );
+      const endpoint = page.locator("#routes>details:visible");
+      assert.equal(await endpoint.count(), Object.keys(contract.paths).length);
+      await page.locator("#role").selectOption("Buyer");
+      await page.locator("#search").fill("post message:send");
+      assert.equal(await endpoint.count(), 1);
+      await endpoint.locator("summary").first().click();
+      await page
+        .getByText("Model · Order", { exact: true })
+        .waitFor({ timeout: 3000 });
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await page.locator("#role").selectOption("Seller");
+      assert.equal(await endpoint.count(), 0);
+    }
+    if (guide === "developer-portal") {
+      const run = page.locator("#run");
+      const submit = async (expected) => {
+        await run.click();
+        assert.match(await page.locator("#result").innerText(), expected);
+      };
+      await submit(/PAID/);
+      assert.equal(await page.locator("#balance").innerText(), "93 available");
+      const request = JSON.parse(await page.locator("#payload").innerText());
+      assert.equal(request.message.parts[0].data.budget, 10);
+      await page.locator("#scenario").selectOption("wrong_total");
+      await submit(/REFUNDED/);
+      await page.locator("#scenario").selectOption("expired");
+      await submit(/REFUNDED/);
+      assert.equal(await page.locator("#balance").innerText(), "93 available");
+      await page.locator("#budget").fill("7");
+      await submit(/UNMATCHED/);
+      await page.locator("#budget").fill("7.5");
+      assert.ok(await run.isDisabled());
     }
     await page.locator("header .brand").click();
   }

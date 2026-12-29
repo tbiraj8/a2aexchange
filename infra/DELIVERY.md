@@ -27,7 +27,7 @@ runs every component check and produces the hosted build used by deployment.
 
 | Changed input | Automatic deployment |
 | --- | --- |
-| Frontend project, recorded benchmark or synthetic invoice documents | Build and test the hosted UI, upload the verified assets and eight pages to the existing site bucket, invalidate all nine paths and compare live HTML |
+| Frontend project, recorded benchmark or synthetic invoice documents | Build and test the hosted UI, upload the verified assets and eleven pages and the OpenAPI contract to the existing site bucket, invalidate all thirteen paths and compare live HTML |
 | Backend, agents, fixtures or Compose packaging | Publish a private ZIP and update the IAM-only Lambda simulation in `a2aexchange-backend` |
 | `infra/site.yaml` | Reconcile the published site stack, preserving the zone and routing parameters |
 | `infra/backend.yaml` | Reconcile the runtime using the previously deployed ZIP unless code also changed |
@@ -45,7 +45,7 @@ review. DNS, certificate and bucket policy edits require the owner process in
 
 ## Publishing the public pages
 
-The release uploads the demo, quickstart, protocol, about, security, how-it-works and benchmarks pages as extensionless HTML objects before index.html. Verify the [pilot endpoint and privacy notice](pilot/README.md) and repeat owner bootstrap for the new exact S3 object permissions before automated publication. Verify every page after deployment.
+The release uploads the demo, quickstart, protocol, about, security, how-it-works, benchmarks, developers, developer-portal and api-reference pages as extensionless HTML objects before index.html. Publish /openapi.json as application/json. Verify the [pilot endpoint and privacy notice](pilot/README.md) and repeat owner bootstrap for the new exact S3 object permissions before automated publication. Verify every page after deployment.
 
 ## Production environment
 

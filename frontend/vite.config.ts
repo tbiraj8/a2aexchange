@@ -67,6 +67,9 @@ export default defineConfig(({ mode }) => ({
               "security.html",
               "how-it-works.html",
               "benchmarks.html",
+              "developers.html",
+              "developer-portal.html",
+              "api-reference.html",
             ],
           },
         }
@@ -78,8 +81,32 @@ export default defineConfig(({ mode }) => ({
             name: "project-home",
             transformIndexHtml: {
               order: "pre",
-              handler: (html, ctx) =>
-                ctx.path === "/index.html" ? projectHome() : html,
+              handler(html, ctx) {
+                const page = ctx.path === "/index.html" ? projectHome() : html;
+                if (!page.includes('<a href="/developers">Developers</a>'))
+                  return page;
+                return page
+                  .replace(
+                    '<a href="/developers">Developers</a>',
+                    readFileSync(
+                      new URL("./developer-menu.html", import.meta.url),
+                      "utf8",
+                    ),
+                  )
+                  .replace(
+                    "</head>",
+                    '<script type="module" src="/src/dev-menu.ts"></script></head>',
+                  );
+              },
+            },
+            generateBundle() {
+              this.emitFile({
+                type: "asset",
+                fileName: "openapi.json",
+                source: readFileSync(
+                  new URL("./gateway-openapi.json", import.meta.url),
+                ),
+              });
             },
           },
         ]

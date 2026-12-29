@@ -96,6 +96,7 @@ jobs:
         with:
           persist-credentials: false
       - run: make test
+      - run: sh infra/export-api.sh | cmp - frontend/gateway-openapi.json
       - run: make benchmark > results.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

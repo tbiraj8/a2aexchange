@@ -152,7 +152,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/review":
             return self.send(200, dashboard(self.server.store.rows(), self.server.token).encode(), "text/html")
         route = urlsplit(self.path).path
-        if route in ("/", "/demo", "/quickstart", "/protocol", "/about", "/security", "/how-it-works", "/benchmarks"):
+        if route == "/openapi.json":
+            return self.send(200, (SITE / "openapi.json").read_bytes(), "application/json")
+        if route in ("/developers", "/api-reference", "/developer-portal", "/", "/demo", "/quickstart", "/protocol", "/about", "/security", "/how-it-works", "/benchmarks"):
             return self.send(200, (SITE / ((route[1:] or "index") + ".html")).read_bytes(), "text/html")
         file = (SITE / route.lstrip("/")).resolve()
         if file.parent == SITE / "assets" and file.is_file():

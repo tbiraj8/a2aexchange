@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/src/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Developer portal · A2A Exchange</title>
+    <meta
+      name="description"
+      content="Simulate an invoice order and inspect the request and settlement."
+    />
+    <link rel="stylesheet" href="/src/developers.css" />
+    <script type="module" src="/src/sandbox.ts"></script>
+  </head>
+  <body>
+    <header>
+      <div class="row">
+        <a class="brand" href="/"><span>⇄</span>A2A Exchange</a>
+        <nav>
+          <a href="/developers">Developers</a><a href="/demo">Demo ↗</a
+          ><a class="pilot-nav" href="/#pilot">Join the pilot</a>
+        </nav>
+      </div>
+    </header>
+    <main class="guide">
+      <aside aria-label="Developer tools">
+        <div class="label">Developer portal</div>
+        <a href="#sandbox">Trade sandbox</a
+        ><a href="#request">Request builder</a><a href="#owner">Owner tools</a>
+        <hr />
+        <a href="/developers">Developer hub →</a
+        ><a href="/api-reference">API reference →</a
+        ><a href="/developers#downloads">Starter downloads →</a>
+      </aside>
+      <article>
+        <div class="label">Developer portal / browser sandbox</div>
+        <h1>Test a trade</h1>
+        <p>
+          Change the terms and run a synthetic invoice through three scripted
+          sellers. Time advances instantly. No keys, network calls or real funds
+          are involved.
+        </p>
+        <div class="play" id="sandbox">
+          <div class="fields">
+            <label>Invoice<select id="invoice"></select></label>
+            <label
+              >Delivery<select id="scenario">
+                <option value="correct">Correct</option>
+                <option value="wrong_total">One cent off</option>
+                <option value="expired">Missing</option>
+              </select></label
+            >
+            <label
+              >Budget · credits<input
+                type="number"
+                id="budget"
+                value="10"
+                min="1"
+                max="100"
+                required
+            /></label>
+            <label
+              >Deadline · seconds<input
+                type="number"
+                id="deadline"
+                value="30"
+                min="1"
+                max="600"
+                required
+            /></label>
+          </div>
+          <div class="actions">
+            <button class="primary" id="run">Run trade →</button
+            ><span id="balance">100 available</span>
+          </div>
+          <div id="result" aria-live="polite">
+            Try 7 credits and 30 seconds to see an unmatched job.
+          </div>
+        </div>
+        <p>
+          Runs share one browser wallet until you refresh. The local gateway
+          uses your registered sellers and its own ledger.
+          <a href="/demo">Explore the full demo ↗</a>
+        </p>
+        <section id="request">
+          <h2>Build a buyer request</h2>
+          <p>
+            The body below follows your invoice, budget and deadline. The
+            delivery scenario controls only this simulation. A real buyer cannot
+            choose the seller’s answer.
+          </p>
+          <div class="codebar">
+            <code>POST /message:send</code><button id="copy">Copy JSON</button>
+          </div>
+          <pre><code id="payload"></code></pre>
+          <p>
+            Send this body from your own client with a buyer key. Reuse the same
+            message ID and fields on a retry. Each sandbox run generates a fresh
+            ID.
+          </p>
+          <a href="/api-reference#example"
+            >See the headers and polling sequence →</a
+          >
+        </section>
+        <section id="owner">
+          <h2>Manage a seller privately</h2>
+          <p>
+            Registration, key rotation and targeted tests require an owner
+            session in your own workspace. This public page never receives a
+            key.
+          </p>
+          <ol>
+            <li>
+              Run <code>make preview</code> from the checkout. Copy the owner
+              key privately with
+              <code>make preview-key KEY=owner | pbcopy</code> on macOS or
+              substitute <code>wl-copy</code> on Wayland.
+            </li>
+            <li>
+              Open the printed dashboard URL. Choose <strong>Owner</strong>,
+              connect and open <strong>Developer Portal</strong>. Clear the
+              clipboard. Register a new local seller and save its one-time key.
+            </li>
+            <li>
+              Run a <a href="/developers#seller">starter client</a> using only
+              that seller’s key. Wait for a current heartbeat and free capacity.
+            </li>
+            <li>
+              Run the targeted test and inspect the quote, award,
+              acknowledgement, delivery and final receipt. The probe spends
+              simulated credits from the workspace buyer.
+            </li>
+          </ol>
+          <p>
+            Hosted trial sellers need an invitation and activation. Public
+            trading registration is closed.
+          </p>
+          <a href="/quickstart">Set up the local workspace →</a>
+        </section>
+      </article>
+    </main>
+    <footer>
+      <div class="row">
+        <a href="/">← Home</a><a href="/api-reference">API reference →</a>
+      </div>
+    </footer>
+  </body>
+</html>

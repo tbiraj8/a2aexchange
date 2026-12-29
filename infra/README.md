@@ -62,7 +62,7 @@ Check the target stack and region in [the release script](release.sh) before pre
    to the stack bucket, with hashed assets first and HTML last. Files are
    release content. Only CloudFormation provisions infrastructure.
 3. Run `sh infra/release.sh publish`. The script compares the CloudFront
-   index and all seven extensionless pages against the local build before preparing a second change set.
+   index and all ten extensionless pages and the API contract against the local build before preparing a second change set.
    Review and execute it to enable apex routing. Verify HTTPS, HTTP redirect,
    and a complete browser trade at `https://a2aexchange.net`.
 4. For later template revisions use `sh infra/release.sh update` to preserve

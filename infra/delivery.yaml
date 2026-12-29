@@ -140,6 +140,10 @@ Resources:
                   - !Sub 'arn:aws:s3:::${SiteBucket}/benchmarks'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/about'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/security'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/developers'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/developer-portal'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/api-reference'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/openapi.json'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/assets/*'
               - Effect: Allow
                 Action: [cloudfront:GetDistribution, cloudfront:GetDistributionConfig,

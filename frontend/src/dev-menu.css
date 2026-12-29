@@ -1,0 +1,62 @@
+.dev-menu {
+  position: relative;
+  font-weight: 610;
+}
+.dev-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+.dev-menu summary::-webkit-details-marker {
+  display: none;
+}
+.dev-menu summary::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin: 0 2px 3px 9px;
+}
+.dev-menu[open] summary,
+.dev-menu summary:hover {
+  color: #5234c4;
+}
+.dev-menu div {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: -16px;
+  z-index: 10;
+  background: white;
+  border: 1px solid #dcdce4;
+  border-radius: 14px;
+  box-shadow: 0 12px 36px #19192b20;
+  min-width: 210px;
+  padding: 8px;
+}
+.dev-menu a {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 8px;
+}
+.dev-menu a:hover,
+.dev-menu a:focus-visible {
+  background: #f2efff;
+  color: #4933ab;
+  text-decoration: none;
+}
+@media (max-width: 700px) {
+  header nav {
+    position: relative;
+    flex-wrap: wrap;
+  }
+  .dev-menu {
+    position: static;
+  }
+  .dev-menu div {
+    left: 0;
+    right: 0;
+    min-width: 0;
+  }
+}

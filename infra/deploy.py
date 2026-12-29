@@ -13,7 +13,8 @@ import zipfile
 
 COMPONENTS = {
     "site": ("infra/site.yaml",),
-    "frontend": ("frontend/", "tests/fixtures/invoices.json", "evidence/benchmark.json"),
+    "frontend": ("frontend/", "tests/fixtures/invoices.json", "evidence/benchmark.json",
+                 "agents/interop/buyer.py", "backend/starters/", "LICENSE"),
     "backend": (
         "backend/",
         "agents/",
@@ -163,18 +164,20 @@ def upload(s3, cf, cdn, distribution, folder):
         ".woff2": "font/woff2",
         ".svg": "image/svg+xml",
         ".html": "text/html",
+        ".json": "application/json",
     }
     assets = sorted((folder / "assets").iterdir())
     if not assets:
         raise ValueError("Empty build")
-    pages = ["demo", "quickstart", "protocol", "about", "security", "how-it-works", "benchmarks"]
-    routes = ["/", "/index.html", *("/" + page for page in pages)]
-    for path in assets + [folder / f"{page}.html" for page in pages] + [folder / "index.html"]:
+    pages = ["demo", "quickstart", "protocol", "about", "security", "how-it-works", "benchmarks",
+             "developers", "developer-portal", "api-reference"]
+    routes = ["/", "/index.html", "/openapi.json", *("/" + page for page in pages)]
+    for path in assets + [folder / "openapi.json"] + [folder / f"{page}.html" for page in pages] + [folder / "index.html"]:
         if path.is_symlink() or not path.is_file():
             raise ValueError("Invalid site asset")
         cache = (
             "public,max-age=60"
-            if path.suffix == ".html"
+            if path.suffix in (".html", ".json")
             else "public,max-age=31536000,immutable"
         )
         s3.put_object(
@@ -197,7 +200,7 @@ def upload(s3, cf, cdn, distribution, folder):
         WaiterConfig={"Delay": 10, "MaxAttempts": 60},
     )
     for route in routes:
-        file = "index.html" if route in ("/", "/index.html") else route[1:] + ".html"
+        file = route[1:] + ".html" if route[1:] in pages else route[1:] or "index.html"
         with urllib.request.urlopen("https://a2aexchange.net" + route, timeout=20) as res:
             if res.read() != (folder / file).read_bytes():
                 raise RuntimeError(f"Live HTML verification failed for {route}")

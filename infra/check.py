@@ -55,7 +55,10 @@ def check():
                 not path.name.startswith(".env"), "Unexpected local configuration")
         inspect(path)
     require((DIST / "index.html").is_file() and not DIST.is_symlink(), "Build hosted UI first")
-    pages = {"index.html", "demo.html", "quickstart.html", "protocol.html", "about.html", "security.html", "how-it-works.html", "benchmarks.html"}
+    pages = {"index.html", "demo.html", "quickstart.html", "protocol.html", "about.html", "security.html", "how-it-works.html", "benchmarks.html",
+             "developers.html", "developer-portal.html", "api-reference.html"}
+    require((DIST / "openapi.json").read_bytes() == (ROOT.parent / "frontend/gateway-openapi.json").read_bytes(),
+            "Published contract must match the gateway export")
     icons = list((DIST / "assets").glob("favicon-*.svg"))
     require(len(icons) == 1 and icons[0].read_bytes() == (ROOT.parent / "frontend/src/favicon.svg").read_bytes(),
             "Expected a single unmodified exchange icon")
@@ -68,7 +71,7 @@ def check():
     for path in DIST.rglob("*"):
         inspect(path)
         rel = path.relative_to(DIST).as_posix()
-        if rel in pages or rel in {"assets", icon}:
+        if rel in pages or rel in {"assets", icon, "openapi.json"}:
             continue
         require(re.fullmatch(r"assets/[\w-]+\.(js|css|woff2)", rel), f"Unexpected file: {rel}")
         if path.suffix in {".js", ".css"}:
