@@ -116,3 +116,30 @@ aside a:hover {
     width: 100%;
   }
 }
+.guide table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.guide th,
+.guide td {
+  padding: 12px 6px;
+  border-bottom: 1px solid #dcdce4;
+  text-align: right;
+}
+.guide th:first-child {
+  text-align: left;
+}
+.guide thead {
+  color: #4933ab;
+  background: #eeedf6;
+}
+@media (max-width: 550px) {
+  .guide table {
+    font-size: 13px;
+  }
+  .guide th,
+  .guide td {
+    padding: 8px 4px;
+  }
+}

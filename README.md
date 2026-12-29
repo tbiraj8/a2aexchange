@@ -1,5 +1,7 @@
 # A2A Exchange
 
+[How it works](how-it-works.md) · [Provider results](docs/provider-comparison.md#local-model-results) · [Pilot applications](infra/pilot/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md)
+
 Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · [Hosting infrastructure](infra/README.md) · [Merge deployments](infra/DELIVERY.md)
 
 This independent project simulates agent-to-agent commerce. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.

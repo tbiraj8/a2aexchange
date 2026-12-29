@@ -166,7 +166,7 @@ def upload(s3, cf, cdn, distribution, folder):
     assets = sorted((folder / "assets").iterdir())
     if not assets:
         raise ValueError("Empty build")
-    pages = ["demo", "quickstart", "protocol"]
+    pages = ["demo", "quickstart", "protocol", "about", "security", "how-it-works", "benchmarks"]
     routes = ["/", "/index.html", *("/" + page for page in pages)]
     for path in assets + [folder / f"{page}.html" for page in pages] + [folder / "index.html"]:
         if path.is_symlink() or not path.is_file():

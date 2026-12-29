@@ -44,7 +44,7 @@ verify() {
     origin=$(output DistributionDomain)
     case "$origin" in *.cloudfront.net) ;; *) exit 1 ;; esac
     curl -fsS --max-time 30 "https://$origin/" | cmp - "$dist/index.html"
-    for page in demo quickstart protocol; do
+    for page in demo quickstart protocol about security how-it-works benchmarks; do
         curl -fsS --max-time 30 "https://$origin/$page" | cmp - "$dist/$page.html"
     done
     echo "Distribution pages match local build"
@@ -76,7 +76,7 @@ case "${1:-check}" in
         # Upload build artifacts only. Keep old asset URLs valid for cached HTML.
         aws s3 cp "$dist/assets/" "s3://$bucket/assets/" --recursive --no-follow-symlinks \
             --cache-control 'public,max-age=31536000,immutable' --only-show-errors
-        for page in demo quickstart protocol; do
+        for page in demo quickstart protocol about security how-it-works benchmarks; do
             aws s3 cp "$dist/$page.html" "s3://$bucket/$page" --content-type text/html \
                 --cache-control 'public,max-age=60' --only-show-errors
         done

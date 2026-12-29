@@ -1,0 +1,95 @@
+{
+  "source": "synthetic",
+  "budget": 10,
+  "seconds": 30,
+  "posted_prices": [
+    6,
+    8
+  ],
+  "results": [
+    {
+      "scenario": "competition",
+      "quotes": [
+        6,
+        8
+      ],
+      "eligible": 2,
+      "prices": {
+        "counter.v1": 5,
+        "first_price.v1": 6,
+        "second_price.v1": 8,
+        "rate_card.v1": 6
+      }
+    },
+    {
+      "scenario": "competition",
+      "quotes": [
+        7,
+        8
+      ],
+      "eligible": 2,
+      "prices": {
+        "counter.v1": 6,
+        "first_price.v1": 7,
+        "second_price.v1": 8,
+        "rate_card.v1": 6
+      }
+    },
+    {
+      "scenario": "single_source",
+      "quotes": [
+        6,
+        11
+      ],
+      "eligible": 1,
+      "prices": {
+        "counter.v1": 5,
+        "first_price.v1": 6,
+        "second_price.v1": null,
+        "rate_card.v1": 6
+      }
+    },
+    {
+      "scenario": "single_source",
+      "quotes": [
+        7,
+        11
+      ],
+      "eligible": 1,
+      "prices": {
+        "counter.v1": 6,
+        "first_price.v1": 7,
+        "second_price.v1": null,
+        "rate_card.v1": 6
+      }
+    },
+    {
+      "scenario": "tie_after_padding",
+      "quotes": [
+        6,
+        7
+      ],
+      "eligible": 2,
+      "prices": {
+        "counter.v1": 5,
+        "first_price.v1": 6,
+        "second_price.v1": 7,
+        "rate_card.v1": 6
+      }
+    },
+    {
+      "scenario": "tie_after_padding",
+      "quotes": [
+        7,
+        7
+      ],
+      "eligible": 2,
+      "prices": {
+        "counter.v1": 6,
+        "first_price.v1": 7,
+        "second_price.v1": 7,
+        "rate_card.v1": 6
+      }
+    }
+  ]
+}

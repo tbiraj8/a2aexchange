@@ -14,13 +14,34 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
+  const applications = [];
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
+    if (url.href === "https://pilot.a2aexchange.net/applications") {
+      const headers = {
+        "Access-Control-Allow-Origin": "https://a2aexchange.net",
+        "Access-Control-Allow-Headers": "content-type",
+        "Access-Control-Allow-Methods": "POST",
+      };
+      if (route.request().method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers });
+      assert.equal(route.request().method(), "POST");
+      applications.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, headers, body: "{}" });
+    }
     if (
       url.origin !== "https://a2aexchange.net" ||
       !(
         url.pathname === "/" ||
-        ["/demo", "/quickstart", "/protocol"].includes(url.pathname) ||
+        [
+          "/demo",
+          "/quickstart",
+          "/protocol",
+          "/about",
+          "/security",
+          "/how-it-works",
+          "/benchmarks",
+        ].includes(url.pathname) ||
         url.pathname.startsWith("/assets/")
       )
     ) {
@@ -30,7 +51,15 @@ try {
     const file =
       url.pathname === "/"
         ? "index.html"
-        : ["/demo", "/quickstart", "/protocol"].includes(url.pathname)
+        : [
+              "/demo",
+              "/quickstart",
+              "/protocol",
+              "/about",
+              "/security",
+              "/how-it-works",
+              "/benchmarks",
+            ].includes(url.pathname)
           ? url.pathname.slice(1) + ".html"
           : url.pathname.slice(1);
     return route.fulfill({
@@ -44,7 +73,7 @@ try {
   });
   await page.goto("https://a2aexchange.net/");
   await page
-    .getByRole("heading", { name: "Let agents bid on invoice extraction." })
+    .getByRole("heading", { name: "Compare offers for every invoice." })
     .waitFor({ timeout: 3000 });
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
   const run = JSON.parse(
@@ -70,52 +99,46 @@ try {
   await page.getByRole("link", { name: "Join the pilot" }).click();
   assert.equal(new URL(page.url()).hash, "#pilot");
   const pilot = page.getByRole("region", { name: "Join the pilot" });
-  assert.equal(await pilot.locator("form, input").count(), 0);
-  // Never touch the developer's system clipboard during the browser test.
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: async (draft) => {
-          if (window.denyCopy) throw Error("Clipboard unavailable");
-          window.copiedDraft = draft;
-        },
-      },
+  for (const role of ["buyer", "seller"]) {
+    await pilot.getByRole("radio", { name: role }).check();
+    await pilot.getByLabel("Name", { exact: true }).fill("Test User");
+    await pilot.getByLabel("Organization", { exact: true }).fill("Example");
+    await pilot.getByLabel("Work email").fill("test@example.org");
+    const profile = role === "buyer" ? "100–999" : "PDF";
+    await pilot.getByRole("combobox").selectOption(profile);
+    const submit = pilot.getByRole("button");
+    await submit.click();
+    assert.equal(applications.length, role === "buyer" ? 0 : 1);
+    await pilot.getByRole("checkbox").check();
+    await submit.click();
+    await pilot
+      .getByText(/Thank you for your interest/)
+      .waitFor({ timeout: 3000 });
+    assert.deepEqual(applications.at(-1), {
+      role,
+      name: "Test User",
+      email: "test@example.org",
+      organization: "Example",
+      profile,
+      note: "",
+      consent: true,
+      website: "",
     });
-  });
-  for (const role of ["Buyer", "Seller"]) {
-    const link = pilot.getByRole("link", {
-      name: new RegExp("Become a " + role),
-    });
-    const draft = new URL(await link.getAttribute("href"));
-    assert.equal(draft.protocol, "mailto:");
-    assert.equal(draft.pathname, "partners@a2aexchange.net");
-    assert.equal(draft.searchParams.get("subject"), "Pilot interest - " + role);
-    assert.deepEqual([...draft.searchParams.keys()], ["subject", "body"]);
-    assert.match(draft.searchParams.get("body"), /Organization:/);
-    const copy = pilot.getByRole("button", {
-      name: `Copy ${role.toLowerCase()} email draft`,
-    });
-    const expected = `To: ${draft.pathname}\nSubject: ${draft.searchParams.get("subject")}\n\n${draft.searchParams.get("body")}`;
-    await copy.click();
-    assert.equal(await page.evaluate(() => window.copiedDraft), expected);
-    assert.match(await pilot.getByRole("status").innerText(), /Copied/);
-    await page.evaluate(() => {
-      window.denyCopy = true;
-    });
-    await copy.click();
-    const manual = pilot.getByRole("textbox");
-    assert.equal(await manual.inputValue(), expected.replaceAll("\r\n", "\n"));
-    assert.equal(
-      await manual.evaluate(
-        (box) => box.readOnly && box === document.activeElement,
+    await page.reload();
+  }
+  for (const route of ["how-it-works", "benchmarks", "about", "security"]) {
+    await page
+      .locator('a[href="/' + route + '"]')
+      .first()
+      .click();
+    assert.equal(new URL(page.url()).pathname, "/" + route);
+    await page.setViewportSize({ width: 375, height: 850 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
       ),
-      true,
     );
-    await page.evaluate(() => {
-      window.denyCopy = false;
-    });
-    await copy.click();
-    assert.ok(await manual.isHidden());
+    await page.locator("header .brand").click();
   }
   await page.reload();
   await page.evaluate(() => document.fonts.ready);
@@ -142,10 +165,15 @@ try {
     assert.equal(await page.locator("article h1").count(), 1);
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
-      assert.ok(await page.evaluate(() =>
-        document.documentElement.scrollWidth <= innerWidth &&
-        [...document.querySelectorAll("aside a")].every(a => document.querySelector(a.hash))
-      ));
+      assert.ok(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <= innerWidth &&
+            [...document.querySelectorAll("aside a")].every((a) =>
+              document.querySelector(a.hash),
+            ),
+        ),
+      );
       if (process.env.GUIDE_SCREENSHOT)
         await page.screenshot({ path: "dist/" + guide + "-" + width + ".png" });
     }
@@ -160,7 +188,7 @@ try {
     .getByRole("link", { name: /A2A Exchange/ })
     .click({ timeout: 3000 });
   await page
-    .getByRole("heading", { name: "Let agents bid on invoice extraction." })
+    .getByRole("heading", { name: "Compare offers for every invoice." })
     .waitFor();
   await page.evaluate(() => {
     location.hash = "workspaces";
@@ -201,7 +229,9 @@ try {
   assert.equal(await page.locator(".list button").count(), 6);
   await page.getByRole("button", { name: "Benchmarks" }).click();
   await page.getByText("Best Value · 11 cr / 30s").waitFor({ timeout: 3000 });
-  const failures = page.getByRole("table", { name: "Invoice results" }).locator("tbody tr");
+  const failures = page
+    .getByRole("table", { name: "Invoice results" })
+    .locator("tbody tr");
   assert.equal(await failures.count(), 3);
   const focus = page.getByLabel("Focus strategy");
   const compare = page.getByRole("button", { name: "Run comparison" });
@@ -211,7 +241,9 @@ try {
   await compare.click();
   await page.getByText("Cheapest · 11 cr / 30s").waitFor({ timeout: 3000 });
   assert.equal(await page.locator("tbody").last().locator("tr").count(), 4);
-  await page.getByText("Standard alone cost less per success").waitFor({ timeout: 3000 });
+  await page
+    .getByText("Standard alone cost less per success")
+    .waitFor({ timeout: 3000 });
   if (process.env.BENCH_SCREENSHOT) {
     await page.setViewportSize({ width: 1280, height: 920 });
     await page.screenshot({ path: "evidence/benchmarks.png", fullPage: true });

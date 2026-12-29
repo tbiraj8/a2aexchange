@@ -55,7 +55,7 @@ def check():
                 not path.name.startswith(".env"), "Unexpected local configuration")
         inspect(path)
     require((DIST / "index.html").is_file() and not DIST.is_symlink(), "Build hosted UI first")
-    pages = {"index.html", "demo.html", "quickstart.html", "protocol.html"}
+    pages = {"index.html", "demo.html", "quickstart.html", "protocol.html", "about.html", "security.html", "how-it-works.html", "benchmarks.html"}
     html = "".join((DIST / page).read_text() for page in pages)
     for path in DIST.rglob("*"):
         inspect(path)

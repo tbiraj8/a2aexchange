@@ -63,6 +63,10 @@ export default defineConfig(({ mode }) => ({
               "demo.html",
               "quickstart.html",
               "protocol.html",
+              "about.html",
+              "security.html",
+              "how-it-works.html",
+              "benchmarks.html",
             ],
           },
         }

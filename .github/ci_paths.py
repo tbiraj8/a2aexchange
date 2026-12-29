@@ -28,7 +28,7 @@ def select_checks(paths):
         backend = path.startswith("backend/")
         fixtures = path.startswith("tests/fixtures/")
         docker = path in DOCKER_BUILD
-        if frontend or path in HOSTED_SITE:
+        if frontend or path in HOSTED_SITE or path.startswith("infra/pilot/"):
             selected.add("frontend")
         if path.startswith("infra/") or path in PREVIEW or fixtures:
             selected.add("infrastructure")

@@ -136,6 +136,10 @@ Resources:
                   - !Sub 'arn:aws:s3:::${SiteBucket}/demo'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/quickstart'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/protocol'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/how-it-works'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/benchmarks'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/about'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/security'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/assets/*'
               - Effect: Allow
                 Action: [cloudfront:GetDistribution, cloudfront:GetDistributionConfig,

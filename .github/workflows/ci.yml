@@ -63,6 +63,7 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install -r infra/requirements.txt
       - run: sh infra/release.sh check
+      - run: node infra/pilot/test.mjs
       - if: inputs.release
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -83,7 +84,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -r infra/requirements.txt
-      - run: cfn-lint -r us-east-1 -t infra/backend.yaml infra/delivery.yaml infra/mail.yaml infra/lab/*.yaml
+      - run: cfn-lint -r us-east-1 -t infra/backend.yaml infra/delivery.yaml infra/mail.yaml infra/pilot/stack.yaml infra/lab/*.yaml
       - run: python -m unittest discover -s infra/tests
 
   settlement:

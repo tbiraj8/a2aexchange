@@ -34,6 +34,12 @@ If partner commitments or approved data are pending, record the blocker and cont
 
 ### A · Prove the benefit to buyers
 
+The [application form and private review tool](../infra/pilot/README.md) support recruitment. A submitted form counts as interest only. Before publication verify the contact mailbox, reviewer access, deletion and storage policy. The [contribution guide](../CONTRIBUTING.md) explains the pending license decision.
+
+For A02 ask about the last difficult invoice, current provider, review minutes, missing fields, rejection evidence and what the team would pay to avoid a repeat. Record interview counts and explicit written commitments separately. Do not publish participant identities.
+
+For A03–A05 preserve the registered primary comparison. Include separate diagnostic runs for a direct extractor, that extractor with verification, routing with verification, and bidding with routing and verification. Use the same limits and count the costs of every call. If bidding adds no measurable benefit, test verification and receipts as the primary value proposition before expanding the market.
+
 - [x] **A01 — Rehearse locally.** Run `make rehearsal` and compare with the [saved synthetic run](../evidence/beta-rehearsal.json). Run `make test` including [partner scorer tests](../tests/test_partner_study.py). Verify missing approvals, a wrong release and a missed improvement target each prevent a pass. Add missing cases. Record counts and differences. This closes only A01.
 
 - [ ] **A02 — Recruit participants.** Interview five accounts payable teams and three providers. Document written commitments from two buyers and two independent sellers.
@@ -50,6 +56,8 @@ If partner commitments or approved data are pending, record the blocker and cont
 
 - [ ] **B05 — Freeze trading rules.** Complete the [pricing and verification experiments](../PLAN.md#policy-experiments-by-milestone). Record collisions, false refunds, ties, padded quotes and single-source outcomes. Publish chosen rule versions before the trial. Verify role-filtered receipts include terms, input fingerprint, policy versions, timestamps, outcome, transfer references and a stable digest on replay.
 - [ ] **B06 — Verify release assets.** Run `sh infra/release.sh check`. Check published links, pricing, deadlines, support contact and refund instructions against the candidate.
+
+The [pricing replay](../evidence/pricing-study.json) covers the one-credit counter, first price, second price and fixed rates on synthetic offers. Reproduce with `python3 -m backend.pricing_study`. Test actual sealed bids with independent sellers before selecting a replacement rule. Report prices, coverage and seller outcomes including single-source situations.
 
 ### C · Verify the actual trial environment
 
@@ -82,6 +90,10 @@ Apply the [full R1 criteria](../PLAN.md#access-and-spending) to each ID. Repeat 
 
 ## F · Supervise approved real invoices (R2)
 
+Before F03, require field-level rejection reasons, separate buyer rejection and timeout rates, neutral sampling of rejections and a seller appeal linked to the original receipt. Define access to extracted output before acceptance and an independent decision deadline. Test disagreement, buyer silence and late evidence. Keep settled history immutable. A new hold or a change in payment authority requires a reviewed settlement policy and concurrency tests.
+
+Use A02 evidence to prioritize v2 fields. Evaluate invoice and due dates, purchase order, tax, currency, line items and source locations on approved scans and difficult layouts. Keep v1 compatible. Require currency-aware integer minor units, totals reconciliation, missing-field handling and field-level accuracy results before advertising support.
+
 - [ ] **F01 — Protect documents (R2-01).** Obtain processing approval and publish retention terms. Enforce redacted PDF limits, quarantine, short-lived winner-only access and deletion of source and derived data. Verify expiry, reassignment, backup handling and ledger integrity with test documents.
 - [ ] **F02 — Review and disputes (R2-02–03).** Disclose separate delivery and review deadlines. Hold timely unseen results in `REVIEW_REQUIRED` for explicit reviewer acceptance. Show source and fields together. Record reviewer, reason, policy and time. Race approval against expiry. Rejection, silence or lateness refunds once. Link support cases to immutable receipts.
 - [ ] **F03 — Authorize supervised intake.** Verify F01–F02 on the pilot deployment against [R2 criteria](../PLAN.md#supervised-pilot-acceptance-criteria). Record approved participants, document scope, reviewers and stop procedure before enabling real uploads.
@@ -104,3 +116,4 @@ Append one row per attempt, including failed checks. Link redacted evidence or u
 | --- | --- | --- | --- | --- |
 | A01 | 2026-12-29 · 8202590 plus local A01 changes | Local Docker Compose, disposable PostgreSQL · Codex | `make test` passed 219 tests with three warnings (one Starlette deprecation and two pytest cache permissions). Missing or denied approval, wrong releases and below-target improvements blocked a pass. `make rehearsal` reproduced all prior values for seeds 725 and 9173. Pooled routing achieved 78/100 and 68/100, grouped routing 92/100 each. The [refreshed report](../evidence/beta-rehearsal.json) adds policy, attempt, layout and credit details. All four verdicts remain `insufficient_evidence`. | A02 needs independent participants. Keep trial invitations on hold. |
 | C01–C06 partial | 2026-12-29 · dfe74c1 plus local deployment files | AWS us-east-1 · internal workspace | [Launch record](../infra/workspace/README.md) covers the restricted host, live gateway, two sellers, one payment, one refund, restart and PostgreSQL restore with zero discrepancies. A read-only rollback check matched the workspace and public releases. | No partner access. Billing and worker alerting, operator MFA, isolation and failure cases, and the full recovery drill remain open. |
+| A02 and B05 preparation | 2026-12-29 · 3b95530 plus feedback changes | Local browser, SQLite and Docker · Codex | Verified buyer and seller submissions, duplicate suppression, private review and deletion with synthetic contacts. Replayed six pricing scenarios. All 220 backend tests passed. | No interviews or commitments counted. The hosted application endpoint, consent text, retention and owner review remain pending. |
