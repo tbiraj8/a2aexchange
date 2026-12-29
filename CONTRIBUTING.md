@@ -13,4 +13,4 @@ Start with the [preview](docs/agent-sandbox.md#one-command-preview) and [accepta
 
 Use a focused change against main. Include the behavior change, linked issue, commands and results. Attach before and after screenshots for UI changes using synthetic data. Include reconciliation results for ledger changes. Respect the [protected review process](docs/merge-approval.md).
 
-The project owner has not selected a repository license. Discuss contribution terms with the maintainer before submitting code. Third-party dependencies retain their own licenses.
+A2A Exchange uses the [MIT License](LICENSE). Only submit code you have the right to contribute under those terms. Third-party dependencies retain their own licenses.

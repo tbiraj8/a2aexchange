@@ -4,7 +4,7 @@ On 2026-12-29 the site release used main dfe74c1 plus local Quickstart and Proto
 
 ## Inventory and recovery
 
-- The existing `a2aexchange-site` stack owns the website. Only versioned content changed. Local ignored `private-study/launch-dfe74c1/` contains before.json, after.json (initial release), guides.json (final release), previous.html and the workspace stack ID. Preserve those files for rollback.
+- The existing `a2aexchange-site` stack owns the website. Only versioned content changed. Local ignored `private-study/launch-dfe74c1/` contains before.json, after.json (initial release), guides.json (guide release), favicon.json (favicon release), previous.html and the workspace stack ID. Preserve those files for rollback.
 - The new `a2aexchange-workspace` stack owns the Lightsail host, static address and app.a2aexchange.net A record. HTTPS and SSH allow only the Operator IPv4 /32. If it changes, review a CloudFormation change set updating only Operator. Reject host replacement. Port 80 serves ACME challenges only.
 - On the host, ~/exchange contains the release, Docker Compose configuration, local secrets and preview scripts. Secrets must remain private. The database runs on a Docker volume. Lightsail snapshots are scheduled at 06:00 UTC. Daily PostgreSQL dumps are rotated in /var/backups/a2a. Check host logs with `sudo journalctl -t a2a-workspace`. This does not page an operator.
 - From the repository root use `sh infra/workspace/ssh.sh 'cd exchange && sudo docker compose ps'` with the authorized AWS session. The helper uses temporary credentials and verifies AWS host keys. For the dashboard, copy a seven-day key directly to the Mac clipboard using the command below. Substitute owner for buyer only for admin tasks. Clear the clipboard after use.
@@ -25,6 +25,6 @@ For renewal use the same helper with `renew buyer` instead of `key buyer`, then 
 
 ## Launch verification
 
-The read-only launch check matched all three stack resources and both public releases (18 uploaded versions across 17 keys). The previous homepage dependencies remain present. The Lightsail plan costs $24 per month before snapshots and usage charges. No billing alarm was provisioned by this stack.
+The read-only launch check matched all three stack resources and three public releases (23 uploaded versions across 18 keys). The previous homepage dependencies remain present. The Lightsail plan costs $24 per month before snapshots and usage charges. No billing alarm was provisioned by this stack.
 
 On 2026-12-29 both seller heartbeats were active. HTTPS readiness returned 200 and anonymous workspace access returned 401. The test paid seven credits and refunded a second seven-credit reserve for an incorrect delivery. After restart the buyer had 93 credits and none held. Reconciliation checked three accounts and two jobs with zero discrepancies on both the workspace and a temporary restore. The temporary database was dropped. Daily snapshot scheduling was enabled separately. This exercise did not restore a Lightsail snapshot or authorize partner access.

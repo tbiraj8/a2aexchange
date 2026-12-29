@@ -48,16 +48,16 @@ def verify():
     bucket = next(o["OutputValue"] for o in site["Outputs"] if o["OutputKey"] == "Bucket")
     inventory = aws("s3api", "list-object-versions", "--bucket", bucket)
     current = {v["Key"]: v["VersionId"] for v in inventory["Versions"] if v["IsLatest"]}
-    before, first, final = [
+    before, first, guides, final = [
         dict(json.loads((RECORD / filename).read_text()))
-        for filename in ("before.json", "after.json", "guides.json")
+        for filename in ("before.json", "after.json", "guides.json", "favicon.json")
     ]
     require(current == final, "Site has changed since launch. Review later deployments before rollback.")
     previous = (RECORD / "previous.html").read_text()
     assets = re.findall(r'(?:href|src)="/(assets/[^"]+)"', previous)
     require(assets and all(key in before and before[key] == current.get(key) for key in assets),
             "Previous homepage dependencies changed")
-    changes = [(key, version) for old, new in ((before, first), (first, final))
+    changes = [(key, version) for old, new in ((before, first), (first, guides), (guides, final))
                for key, version in new.items() if old.get(key) != version]
     print(f"Site inventory matches. {len(changes)} uploaded versions across "
           f"{len(dict(changes))} keys. Previous homepage assets remain available.")

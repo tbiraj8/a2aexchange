@@ -47,8 +47,8 @@ package:
 	docker image save -o $$stage/exchange.tar "$$image"; \
 	sed "s|a2aexchange:local|$$image|" compose.release.yaml > $$stage/compose.yaml; \
 	cp docs/package.md $$stage/README.md; \
-	cp agents/seller.mjs $$stage/seller.mjs; \
-	tar -czf dist/a2aexchange.tar.gz -C "$$stage" compose.yaml exchange.tar README.md seller.mjs; \
+	cp agents/seller.mjs LICENSE "$$stage/"; \
+	tar -czf dist/a2aexchange.tar.gz -C "$$stage" compose.yaml exchange.tar README.md seller.mjs LICENSE; \
 	(cd dist && sh ../infra/sha256.sh a2aexchange.tar.gz > a2aexchange.tar.gz.sha256); \
 	echo "Built dist/a2aexchange.tar.gz ($$image)"
 
@@ -58,6 +58,7 @@ package-test: package
 	stage=$$(mktemp -d dist/check.XXXXXXXX); \
 	trap 'rm -rf "$$stage"' EXIT; \
 	tar -xzf dist/a2aexchange.tar.gz -C "$$stage"; \
+	cmp LICENSE "$$stage/LICENSE"; \
 	export EXCHANGE_COMPOSE="$$stage/compose.yaml"; unset EXCHANGE_IMAGE; \
 	docker image load -i "$$stage/exchange.tar"; \
 	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f "$$EXCHANGE_COMPOSE" down -v; rm -rf "$$stage"' EXIT; \

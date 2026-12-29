@@ -34,7 +34,7 @@ If partner commitments or approved data are pending, record the blocker and cont
 
 ### A · Prove the benefit to buyers
 
-The [application form and private review tool](../infra/pilot/README.md) support recruitment. A submitted form counts as interest only. Before publication verify the contact mailbox, reviewer access, deletion and storage policy. The [contribution guide](../CONTRIBUTING.md) explains the pending license decision.
+The [application form and private review tool](../infra/pilot/README.md) support recruitment. A submitted form counts as interest only. Before publication verify the contact mailbox, reviewer access, deletion and storage policy. Include the [MIT License](../LICENSE) in release bundles.
 
 For A02 ask about the last difficult invoice, current provider, review minutes, missing fields, rejection evidence and what the team would pay to avoid a repeat. Record interview counts and explicit written commitments separately. Do not publish participant identities.
 

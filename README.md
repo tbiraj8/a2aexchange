@@ -1,6 +1,6 @@
 # A2A Exchange
 
-[How it works](how-it-works.md) · [Provider results](docs/provider-comparison.md#local-model-results) · [Pilot applications](infra/pilot/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md)
+[How it works](how-it-works.md) · [Provider results](docs/provider-comparison.md#local-model-results) · [Pilot applications](infra/pilot/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md) · [MIT License](LICENSE)
 
 Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · [Hosting infrastructure](infra/README.md) · [Merge deployments](infra/DELIVERY.md)
 

@@ -56,11 +56,19 @@ def check():
         inspect(path)
     require((DIST / "index.html").is_file() and not DIST.is_symlink(), "Build hosted UI first")
     pages = {"index.html", "demo.html", "quickstart.html", "protocol.html", "about.html", "security.html", "how-it-works.html", "benchmarks.html"}
-    html = "".join((DIST / page).read_text() for page in pages)
+    icons = list((DIST / "assets").glob("favicon-*.svg"))
+    require(len(icons) == 1 and icons[0].read_bytes() == (ROOT.parent / "frontend/src/favicon.svg").read_bytes(),
+            "Expected a single unmodified exchange icon")
+    icon = icons[0].relative_to(DIST).as_posix()
+    html = ""
+    for page in pages:
+        markup = (DIST / page).read_text()
+        require(f'rel="icon" type="image/svg+xml" href="/{icon}"' in markup, f"Missing icon in {page}")
+        html += markup
     for path in DIST.rglob("*"):
         inspect(path)
         rel = path.relative_to(DIST).as_posix()
-        if rel in pages or rel == "assets":
+        if rel in pages or rel in {"assets", icon}:
             continue
         require(re.fullmatch(r"assets/[\w-]+\.(js|css|woff2)", rel), f"Unexpected file: {rel}")
         if path.suffix in {".js", ".css"}:
