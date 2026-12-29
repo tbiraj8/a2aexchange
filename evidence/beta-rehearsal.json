@@ -7,7 +7,62 @@
         "lines",
         "tagged"
       ],
+      "ranking_policy": "quoted-eta-v1",
       "routing": "best_value",
+      "max_attempts": 1,
+      "retried_orders": 0,
+      "recovered_orders": 0,
+      "selections_by_index": [
+        2,
+        98
+      ],
+      "by_layout": [
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 20,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 20,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            20,
+            0
+          ],
+          "routed_success": 0,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 20,
+          "attempts": 20
+        }
+      ],
       "group_by_layout": false,
       "weights": null,
       "verdict": "insufficient_evidence",
@@ -27,11 +82,16 @@
         {
           "success": 20,
           "timely": 20,
+          "attempts": 100,
+          "offered_credits": 500,
+          "paid_credits": 100,
+          "refunded_credits": 400,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 80,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 60000,
           "review": 0,
@@ -46,11 +106,16 @@
         {
           "success": 80,
           "timely": 80,
+          "attempts": 100,
+          "offered_credits": 700,
+          "paid_credits": 560,
+          "refunded_credits": 140,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 20,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 80000,
           "review": 0,
@@ -67,11 +132,16 @@
       "routed": {
         "success": 78,
         "timely": 78,
+        "attempts": 100,
+        "offered_credits": 696,
+        "paid_credits": 546,
+        "refunded_credits": 150,
         "wrong": 0,
         "refund": 0,
         "missing": 0,
         "abstained": 22,
         "error": 0,
+        "timeout": 0,
         "late": 0,
         "cost": 79600,
         "review": 0,
@@ -93,7 +163,62 @@
         "lines",
         "tagged"
       ],
+      "ranking_policy": "quoted-eta-v1",
       "routing": "best_value",
+      "max_attempts": 1,
+      "retried_orders": 0,
+      "recovered_orders": 0,
+      "selections_by_index": [
+        28,
+        72
+      ],
+      "by_layout": [
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            20,
+            0
+          ],
+          "routed_success": 20,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        }
+      ],
       "group_by_layout": true,
       "weights": null,
       "verdict": "insufficient_evidence",
@@ -111,11 +236,16 @@
         {
           "success": 20,
           "timely": 20,
+          "attempts": 100,
+          "offered_credits": 500,
+          "paid_credits": 100,
+          "refunded_credits": 400,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 80,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 60000,
           "review": 0,
@@ -130,11 +260,16 @@
         {
           "success": 80,
           "timely": 80,
+          "attempts": 100,
+          "offered_credits": 700,
+          "paid_credits": 560,
+          "refunded_credits": 140,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 20,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 80000,
           "review": 0,
@@ -151,11 +286,16 @@
       "routed": {
         "success": 92,
         "timely": 92,
+        "attempts": 100,
+        "offered_credits": 644,
+        "paid_credits": 604,
+        "refunded_credits": 40,
         "wrong": 0,
         "refund": 0,
         "missing": 0,
         "abstained": 8,
         "error": 0,
+        "timeout": 0,
         "late": 0,
         "cost": 74400,
         "review": 0,
@@ -179,7 +319,62 @@
         "lines",
         "tagged"
       ],
+      "ranking_policy": "quoted-eta-v1",
       "routing": "best_value",
+      "max_attempts": 1,
+      "retried_orders": 0,
+      "recovered_orders": 0,
+      "selections_by_index": [
+        24,
+        76
+      ],
+      "by_layout": [
+        {
+          "submitted": 20,
+          "direct_success": [
+            20,
+            0
+          ],
+          "routed_success": 6,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 16,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 16,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 14,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 16,
+          "attempts": 20
+        }
+      ],
       "group_by_layout": false,
       "weights": null,
       "verdict": "insufficient_evidence",
@@ -199,11 +394,16 @@
         {
           "success": 20,
           "timely": 20,
+          "attempts": 100,
+          "offered_credits": 500,
+          "paid_credits": 100,
+          "refunded_credits": 400,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 80,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 60000,
           "review": 0,
@@ -218,11 +418,16 @@
         {
           "success": 80,
           "timely": 80,
+          "attempts": 100,
+          "offered_credits": 700,
+          "paid_credits": 560,
+          "refunded_credits": 140,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 20,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 80000,
           "review": 0,
@@ -239,11 +444,16 @@
       "routed": {
         "success": 68,
         "timely": 68,
+        "attempts": 100,
+        "offered_credits": 652,
+        "paid_credits": 464,
+        "refunded_credits": 188,
         "wrong": 0,
         "refund": 0,
         "missing": 0,
         "abstained": 32,
         "error": 0,
+        "timeout": 0,
         "late": 0,
         "cost": 75200,
         "review": 0,
@@ -265,7 +475,62 @@
         "lines",
         "tagged"
       ],
+      "ranking_policy": "quoted-eta-v1",
       "routing": "best_value",
+      "max_attempts": 1,
+      "retried_orders": 0,
+      "recovered_orders": 0,
+      "selections_by_index": [
+        28,
+        72
+      ],
+      "by_layout": [
+        {
+          "submitted": 20,
+          "direct_success": [
+            20,
+            0
+          ],
+          "routed_success": 20,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        },
+        {
+          "submitted": 20,
+          "direct_success": [
+            0,
+            20
+          ],
+          "routed_success": 18,
+          "attempts": 20
+        }
+      ],
       "group_by_layout": true,
       "weights": null,
       "verdict": "insufficient_evidence",
@@ -283,11 +548,16 @@
         {
           "success": 20,
           "timely": 20,
+          "attempts": 100,
+          "offered_credits": 500,
+          "paid_credits": 100,
+          "refunded_credits": 400,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 80,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 60000,
           "review": 0,
@@ -302,11 +572,16 @@
         {
           "success": 80,
           "timely": 80,
+          "attempts": 100,
+          "offered_credits": 700,
+          "paid_credits": 560,
+          "refunded_credits": 140,
           "wrong": 0,
           "refund": 0,
           "missing": 0,
           "abstained": 20,
           "error": 0,
+          "timeout": 0,
           "late": 0,
           "cost": 80000,
           "review": 0,
@@ -323,11 +598,16 @@
       "routed": {
         "success": 92,
         "timely": 92,
+        "attempts": 100,
+        "offered_credits": 644,
+        "paid_credits": 604,
+        "refunded_credits": 40,
         "wrong": 0,
         "refund": 0,
         "missing": 0,
         "abstained": 8,
         "error": 0,
+        "timeout": 0,
         "late": 0,
         "cost": 74400,
         "review": 0,

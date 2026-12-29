@@ -96,6 +96,16 @@ def test_incomplete_or_inconsistent_inputs_are_rejected(tmp_path, batch, invalid
         run(tmp_path, batch)
 
 
+@pytest.mark.parametrize("section,field", [
+    ("registration", "consent_ref"),
+    ("study", "approved_held_out"),
+])
+def test_omitted_approval_is_invalid_even_with_passing_results(tmp_path, batch, section, field):
+    del batch[section][field]
+    with pytest.raises(ValueError, match=field):
+        run(tmp_path, batch)
+
+
 @pytest.mark.parametrize("missing", ["approval", "coverage", "layouts", "payments"])
 def test_missing_evidence_never_passes(tmp_path, batch, missing):
     if missing == "approval":
