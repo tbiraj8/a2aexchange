@@ -1,4 +1,4 @@
-"""Check both public routes against the bytes sent to the private origin."""
+"""Check all public routes against the bytes sent to the private origin."""
 
 import tempfile
 import unittest
@@ -16,18 +16,19 @@ class SiteUploadTests(unittest.TestCase):
             {"OutputKey": "Bucket", "OutputValue": "site"}
         ]}]}
         cdn.create_invalidation.return_value = {"Invalidation": {"Id": "example"}}
-        fetch.return_value.__enter__.return_value.read.side_effect = [b"home", b"demo"]
+        fetch.return_value.__enter__.return_value.read.side_effect = [b"home", b"home", b"demo", b"quickstart", b"protocol"]
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             (folder / "assets").mkdir()
             (folder / "assets/app.js").write_bytes(b"app")
-            (folder / "demo.html").write_bytes(b"demo")
+            for name in ("demo", "quickstart", "protocol"):
+                (folder / f"{name}.html").write_bytes(name.encode())
             (folder / "index.html").write_bytes(b"home")
             upload(s3, cf, cdn, "dist", folder)
         objects = [call.kwargs for call in s3.put_object.call_args_list]
-        self.assertEqual([o["Key"] for o in objects], ["assets/app.js", "demo", "index.html"])
+        self.assertEqual([o["Key"] for o in objects], ["assets/app.js", "demo", "quickstart", "protocol", "index.html"])
         self.assertEqual(objects[1]["ContentType"], "text/html")
         self.assertEqual(objects[1]["Body"], b"demo")
         paths = cdn.create_invalidation.call_args.kwargs["InvalidationBatch"]["Paths"]
-        self.assertEqual(paths, {"Quantity": 3, "Items": ["/", "/index.html", "/demo"]})
-        self.assertEqual(fetch.call_args.args[0], "https://a2aexchange.net/demo")
+        self.assertEqual(paths, {"Quantity": 5, "Items": ["/", "/index.html", "/demo", "/quickstart", "/protocol"]})
+        self.assertEqual(fetch.call_args.args[0], "https://a2aexchange.net/protocol")

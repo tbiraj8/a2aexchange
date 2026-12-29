@@ -134,6 +134,8 @@ Resources:
                   - !Sub '${Artifacts.Arn}/state/*'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/index.html'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/demo'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/quickstart'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/protocol'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/assets/*'
               - Effect: Allow
                 Action: [cloudfront:GetDistribution, cloudfront:GetDistributionConfig,

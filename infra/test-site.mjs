@@ -20,7 +20,7 @@ try {
       url.origin !== "https://a2aexchange.net" ||
       !(
         url.pathname === "/" ||
-        url.pathname === "/demo" ||
+        ["/demo", "/quickstart", "/protocol"].includes(url.pathname) ||
         url.pathname.startsWith("/assets/")
       )
     ) {
@@ -30,8 +30,8 @@ try {
     const file =
       url.pathname === "/"
         ? "index.html"
-        : url.pathname === "/demo"
-          ? "demo.html"
+        : ["/demo", "/quickstart", "/protocol"].includes(url.pathname)
+          ? url.pathname.slice(1) + ".html"
           : url.pathname.slice(1);
     return route.fulfill({
       path: new URL("../frontend/dist-hosted/" + file, import.meta.url)
@@ -135,6 +135,21 @@ try {
       await page.setViewportSize({ width, height });
       await page.screenshot({ path: "evidence/home-" + width + ".png" });
     }
+  }
+  for (const guide of ["quickstart", "protocol"]) {
+    await page.locator('header a[href="/' + guide + '"]').click();
+    assert.equal(new URL(page.url()).pathname, "/" + guide);
+    assert.equal(await page.locator("article h1").count(), 1);
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() =>
+        document.documentElement.scrollWidth <= innerWidth &&
+        [...document.querySelectorAll("aside a")].every(a => document.querySelector(a.hash))
+      ));
+      if (process.env.GUIDE_SCREENSHOT)
+        await page.screenshot({ path: "dist/" + guide + "-" + width + ".png" });
+    }
+    await page.locator("header .brand").click();
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page

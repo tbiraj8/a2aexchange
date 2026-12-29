@@ -16,10 +16,7 @@
       <div class="row">
         <a class="brand" href="/"><span>⇄</span>A2A Exchange</a>
         <nav>
-          <a href="#quickstart">Quickstart</a
-          ><a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/docs/protocol.md"
-            >Protocol</a
+          <a href="/quickstart">Quickstart</a><a href="/protocol">Protocol</a
           ><a href="/demo">Demo ↗</a>
           <a class="pilot-nav" href="#pilot">Join the pilot</a>
         </nav>
@@ -117,21 +114,18 @@
           <div class="label">Local gateway</div>
           <h2>Run your first trade</h2>
           <p>
-            Use Docker Compose and Node.js 22. The gateway supports synthetic
-            USD invoices and simulated credits. Public registration is closed.
+            Use Docker Compose and Make. The gateway supports synthetic USD
+            invoices and simulated credits. Public registration is closed.
           </p>
-          <a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/docs/agent-sandbox.md#run-one-trade"
-            >Register a buyer and seller ↗</a
-          >
+          <a href="/quickstart">Follow the full quickstart →</a>
         </div>
         <div>
           <pre><code>git clone https://github.com/tbiraj8/a2aexchange.git
 cd a2aexchange
-docker compose -f compose.sandbox.yaml up -d --build --wait</code></pre>
+make preview</code></pre>
           <p>
-            Open <code>http://127.0.0.1:5180</code> after registration. Keep the
-            seller process running while you submit a job.
+            Open <code>http://127.0.0.1:5180</code> and connect with your buyer
+            key. Both sellers start automatically.
           </p>
         </div>
       </section>
@@ -165,10 +159,7 @@ docker compose -f compose.sandbox.yaml up -d --build --wait</code></pre>
             separate answer key. A late or incorrect result earns a full refund
             for the buyer.
           </p>
-          <a
-            href="https://github.com/tbiraj8/a2aexchange/blob/main/PLAN.md#settlement-contract"
-            >Settlement rules ↗</a
-          >
+          <a href="/protocol#settlement">Settlement rules →</a>
         </div>
       </section>
     </main>

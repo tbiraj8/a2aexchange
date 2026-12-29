@@ -1,0 +1,118 @@
+@import "./home.css";
+.guide {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 740px);
+  gap: 8%;
+  padding: 72px 0 96px;
+}
+aside {
+  align-self: start;
+  position: sticky;
+  top: 36px;
+  border-left: 1px solid #dcdce4;
+  padding-left: 20px;
+}
+aside a {
+  display: block;
+  color: #515166;
+  font-size: 14px;
+  margin-top: 16px;
+}
+nav [aria-current],
+aside a:hover {
+  color: #593ed2;
+}
+.guide h1 {
+  font-size: clamp(42px, 5vw, 64px);
+}
+.guide h2 {
+  font-size: clamp(27px, 3vw, 34px);
+  margin-top: 0;
+}
+.guide section {
+  display: block;
+  padding: 36px 0;
+  scroll-margin-top: 12px;
+}
+.guide section:last-child {
+  border: 0;
+}
+.guide p,
+.guide li,
+.guide dd {
+  overflow-wrap: anywhere;
+}
+.guide article > p {
+  font-size: 19px;
+}
+.guide pre {
+  background: #1b1932;
+  color: #f7f6ff;
+  border: 0;
+  border-radius: 12px;
+  padding: 22px;
+}
+.guide code {
+  font:
+    0.91em/1.65 ui-monospace,
+    monospace;
+}
+.guide pre code {
+  font-size: 14px;
+}
+.guide ol {
+  padding-left: 22px;
+}
+.guide li {
+  margin: 12px 0;
+}
+.guide li::marker {
+  color: #593ed2;
+  font-weight: 700;
+}
+.guide dt {
+  font-weight: 670;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.guide dd {
+  margin: 4px 0;
+  color: #56566a;
+}
+.guide .flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  background: #eeedf6;
+  padding: 18px;
+  border-radius: 12px;
+  font-weight: 650;
+  color: #4933ab;
+}
+@media (max-width: 850px) {
+  .guide {
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+    padding: 32px 0;
+  }
+  aside {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    border: 0;
+    padding: 0;
+  }
+  aside a {
+    margin: 0;
+  }
+  aside .label {
+    width: 100%;
+  }
+  .guide article {
+    min-width: 0;
+    width: 100%;
+  }
+}

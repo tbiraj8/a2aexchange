@@ -1,0 +1,41 @@
+# Overlay compose.sandbox.yaml and compose.preview.yaml from the repository root.
+x-trial: &trial
+  EXCHANGE_MODE: trial
+  DATABASE_URL: host=db dbname=exchange user=exchange password=${APP_PASSWORD:?required}
+  GATEWAY_URL: https://app.a2aexchange.net/api
+services:
+  db:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
+      APP_PASSWORD: ${APP_PASSWORD:?required}
+    volumes:
+      - ./init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+  gateway:
+    restart: unless-stopped
+    environment:
+      <<: *trial
+      FORWARDED_ALLOW_IPS: 172.29.71.1
+    extra_hosts: ["app.a2aexchange.net:172.29.71.1"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('https://app.a2aexchange.net/api/ready', timeout=2)"]
+  worker:
+    restart: unless-stopped
+    environment: *trial
+  python:
+    restart: unless-stopped
+    extra_hosts: ["app.a2aexchange.net:172.29.72.1"]
+    environment:
+      EXCHANGE_URL: https://app.a2aexchange.net/api
+  node:
+    restart: unless-stopped
+    extra_hosts: ["app.a2aexchange.net:172.29.72.1"]
+    environment:
+      EXCHANGE_URL: https://app.a2aexchange.net/api
+networks:
+  default:
+    ipam:
+      config: [{subnet: 172.29.71.0/24}]
+  sellers:
+    ipam:
+      config: [{subnet: 172.29.72.0/24}]

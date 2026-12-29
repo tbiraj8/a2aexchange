@@ -56,7 +56,16 @@ export default defineConfig(({ mode }) => ({
   envDir: false,
   build:
     mode === "hosted"
-      ? { rollupOptions: { input: ["index.html", "demo.html"] } }
+      ? {
+          rollupOptions: {
+            input: [
+              "index.html",
+              "demo.html",
+              "quickstart.html",
+              "protocol.html",
+            ],
+          },
+        }
       : {},
   plugins:
     mode === "hosted"

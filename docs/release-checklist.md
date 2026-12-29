@@ -1,6 +1,6 @@
 # A2A Exchange release checklist
 
-**Decision — Keep the developer preview local. Hold partner invitations.** The next external milestone is [R1a](../PLAN.md#closed-trial-and-partner-rollout), an invitation-only trial using synthetic invoices and simulated credits. The two biggest gaps in the repository evidence are an independent comparison that proves buyer value and a verified trial deployment.
+**Decision — Keep the hosted workspace restricted to internal testing. Hold partner invitations.** The next external milestone is [R1a](../PLAN.md#closed-trial-and-partner-rollout), an invitation-only trial using synthetic invoices and simulated credits. The two biggest gaps in the repository evidence are an independent comparison that proves buyer value and completion of the hosted trial checks.
 
 Checked items have implementation, tests or saved evidence in the repository. Open items need completion or evidence for the release candidate. Record the commit, date, environment and result when checking them off. Keep participant identities and raw invoices private.
 
@@ -103,3 +103,4 @@ Append one row per attempt, including failed checks. Link redacted evidence or u
 | ID | Date and revision | Environment and owner | Evidence and result | Blocker or next action |
 | --- | --- | --- | --- | --- |
 | A01 | 2026-12-29 · 8202590 plus local A01 changes | Local Docker Compose, disposable PostgreSQL · Codex | `make test` passed 219 tests with three warnings (one Starlette deprecation and two pytest cache permissions). Missing or denied approval, wrong releases and below-target improvements blocked a pass. `make rehearsal` reproduced all prior values for seeds 725 and 9173. Pooled routing achieved 78/100 and 68/100, grouped routing 92/100 each. The [refreshed report](../evidence/beta-rehearsal.json) adds policy, attempt, layout and credit details. All four verdicts remain `insufficient_evidence`. | A02 needs independent participants. Keep trial invitations on hold. |
+| C01–C06 partial | 2026-12-29 · dfe74c1 plus local deployment files | AWS us-east-1 · internal workspace | [Launch record](../infra/workspace/README.md) covers the restricted host, live gateway, two sellers, one payment, one refund, restart and PostgreSQL restore with zero discrepancies. A read-only rollback check matched the workspace and public releases. | No partner access. Billing and worker alerting, operator MFA, isolation and failure cases, and the full recovery drill remain open. |
