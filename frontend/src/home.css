@@ -233,3 +233,82 @@ pre {
     margin-bottom: 6px;
   }
 }
+
+.pilot-nav {
+  color: #5234c4;
+}
+#pilot {
+  scroll-margin-top: 20px;
+}
+.pilot-note {
+  margin-bottom: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.pilot-options {
+  display: grid;
+  gap: 14px;
+}
+.pilot-option {
+  padding: 18px 24px;
+  border: 1px solid #dcdce4;
+  border-radius: 14px;
+  background: white;
+}
+.pilot-option a {
+  display: block;
+  font-size: 15px;
+  font-weight: 450;
+  color: #56566a;
+}
+.pilot-options a > span {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 20px;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+  color: #5234c4;
+}
+.pilot-option:is(:hover, :focus-within) {
+  border-color: #6145dd;
+  background: #f3f1ff;
+}
+@media (max-width: 480px) {
+  nav {
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 13px;
+  }
+}
+
+.pilot-option a:hover {
+  text-decoration: none;
+}
+.pilot-option button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  background: none;
+  padding: 8px 0;
+  margin: 4px 0 -6px;
+  border: 0;
+  color: #5234c4;
+  cursor: pointer;
+}
+.pilot-option button:hover {
+  text-decoration: underline;
+}
+.pilot-copy {
+  font-size: 14px;
+  color: #44425c;
+}
+.pilot-copy textarea {
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px;
+  font: inherit;
+  border: 1px solid #716e89;
+  border-radius: 8px;
+  resize: vertical;
+}

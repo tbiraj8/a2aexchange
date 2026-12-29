@@ -1,0 +1,247 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Participant correspondence for a2aexchange.net in us-east-1. Publish MX only after verification and rule activation.
+Parameters:
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+  Inbox:
+    Type: String
+    NoEcho: true
+    AllowedPattern: '[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+    MaxLength: 254
+  PublishMX:
+    Type: String
+    Default: 'no'
+    AllowedValues: ['no', 'yes']
+Rules:
+  MailRegion:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', us-east-1]
+        AssertDescription: Use us-east-1 for all mail resources.
+Conditions:
+  Live: !Equals [!Ref PublishMX, 'yes']
+Resources:
+  Domain:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: a2aexchange.net
+      MailFromAttributes:
+        MailFromDomain: bounce.a2aexchange.net
+        BehaviorOnMxFailure: USE_DEFAULT_VALUE
+  Destination:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref Inbox
+  Authentication:
+    Type: AWS::Route53::RecordSetGroup
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: !GetAtt Domain.DkimDNSTokenName1
+          Type: CNAME
+          TTL: '300'
+          ResourceRecords: [!GetAtt Domain.DkimDNSTokenValue1]
+        - Name: !GetAtt Domain.DkimDNSTokenName2
+          Type: CNAME
+          TTL: '300'
+          ResourceRecords: [!GetAtt Domain.DkimDNSTokenValue2]
+        - Name: !GetAtt Domain.DkimDNSTokenName3
+          Type: CNAME
+          TTL: '300'
+          ResourceRecords: [!GetAtt Domain.DkimDNSTokenValue3]
+        - Name: bounce.a2aexchange.net.
+          Type: MX
+          TTL: '300'
+          ResourceRecords: ['10 feedback-smtp.us-east-1.amazonses.com.']
+        - Name: bounce.a2aexchange.net.
+          Type: TXT
+          TTL: '300'
+          ResourceRecords: ['"v=spf1 include:amazonses.com ~all"']
+        - Name: _dmarc.a2aexchange.net.
+          Type: TXT
+          TTL: '300'
+          ResourceRecords: ['"v=DMARC1; p=none"']
+  Messages:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      # One short-lived copy of correspondence, no previous versions.
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteMail
+            Status: Enabled
+            ExpirationInDays: 7
+  Ruleset:
+    Type: AWS::SES::ReceiptRuleSet
+    Properties:
+      RuleSetName: !Sub '${AWS::StackName}-inbound'
+  DeliveryPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Messages
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Messages.Arn, !Sub '${Messages.Arn}/*']
+            Condition:
+              Bool: {'aws:SecureTransport': 'false'}
+          - Effect: Allow
+            Principal: {Service: ses.amazonaws.com}
+            Action: s3:PutObject
+            Resource: !Sub '${Messages.Arn}/mail/*'
+            Condition:
+              StringEquals:
+                AWS:SourceAccount: !Ref AWS::AccountId
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/${Ruleset}:receipt-rule/participants'
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+  ForwardRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ParticipantForwarding
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Messages.Arn}/mail/*'
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/a2aexchange.net'
+                  - !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${Inbox}'
+                Condition:
+                  StringEquals:
+                    ses:FromAddress: forward@a2aexchange.net
+                  ForAllValues:StringEquals:
+                    ses:Recipients: [!Ref Inbox]
+  Forward:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt ForwardRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref Logs
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          BUCKET: !Ref Messages
+          INBOX: !Ref Inbox
+      Code:
+        ZipFile: |
+          import os
+          from email import policy
+          from email.parser import BytesParser
+
+          import boto3
+
+          ALIASES = {name + "@a2aexchange.net" for name in ("biraj", "partners", "support")}
+          SOURCE = "forward@a2aexchange.net"
+
+          def preview(raw):
+              msg = BytesParser(policy=policy.default).parsebytes(raw)
+              subject = " ".join(str(msg.get("Subject", "")).split())[:120]
+              part = msg.get_body(preferencelist=("plain",))
+              text = part.get_content() if part else ""
+              return subject, text[:30000]
+
+          def handler(event, context):
+              inbox = os.environ["INBOX"]
+              if inbox.lower().endswith("@a2aexchange.net"):
+                  raise ValueError("External inbox required")
+              for record in event["Records"]:
+                  item = record["ses"]
+                  receipt, mail = item["receipt"], item["mail"]
+                  recipients = sorted(ALIASES.intersection(r.lower() for r in receipt["recipients"]))
+                  sender = mail["source"]
+                  if not recipients or not sender or sender.lower().endswith("@a2aexchange.net"):
+                      continue
+                  if any(receipt.get(k, {}).get("status") != "PASS"
+                         for k in ("spamVerdict", "virusVerdict")):
+                      continue
+                  if receipt.get("dmarcVerdict", {}).get("status") == "FAIL":
+                      continue
+                  key = "mail/" + mail["messageId"]
+                  obj = boto3.client("s3").get_object(Bucket=os.environ["BUCKET"], Key=key)
+                  subject, text = "", ""
+                  try:
+                      if obj["ContentLength"] <= 2000000:
+                          try:
+                              subject, text = preview(obj["Body"].read())
+                          except (ValueError, LookupError, TypeError, RecursionError):
+                              pass
+                  finally:
+                      obj["Body"].close()
+                  # Send a new text-only message to the fixed inbox. Never copy MIME headers.
+                  body = f"To: {', '.join(recipients)}\nEnvelope sender: {sender}\nReference: {key}\n"
+                  body += "Do not reply to this preview. Review the original in S3. Attachments omitted.\n\n"
+                  body += text or "No text preview available. Check the private original in S3."
+                  boto3.client("ses").send_email(
+                      Source=SOURCE, Destination={"ToAddresses": [inbox]},
+                      Message={"Subject": {"Data": "[A2A] " + subject, "Charset": "UTF-8"},
+                               "Body": {"Text": {"Data": body, "Charset": "UTF-8"}}})
+  AllowSES:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Forward
+      Principal: ses.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/${Ruleset}:receipt-rule/participants'
+  Receive:
+    Type: AWS::SES::ReceiptRule
+    DependsOn: [AllowSES, DeliveryPolicy]
+    Properties:
+      RuleSetName: !Ref Ruleset
+      Rule:
+        Name: participants
+        Enabled: true
+        ScanEnabled: true
+        Recipients: [biraj@a2aexchange.net, partners@a2aexchange.net, support@a2aexchange.net]
+        Actions:
+          - S3Action:
+              BucketName: !Ref Messages
+              ObjectKeyPrefix: mail/
+          - LambdaAction:
+              FunctionArn: !GetAtt Forward.Arn
+              InvocationType: Event
+  MailRouting:
+    Type: AWS::Route53::RecordSet
+    Condition: Live
+    DependsOn: [Receive, Authentication, Destination]
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: a2aexchange.net.
+      Type: MX
+      TTL: '300'
+      ResourceRecords: ['10 inbound-smtp.us-east-1.amazonaws.com.']
+Outputs:
+  ReceiptRuleSet:
+    Value: !Ref Ruleset
+  MailBucket:
+    Value: !Ref Messages

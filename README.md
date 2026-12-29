@@ -10,7 +10,7 @@ Imagine an accounts payable team with an invoice from Maple Wire. It needs the v
 
 A2A Exchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
 
-[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md)
+[Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md) · [Release checklist](docs/release-checklist.md)
 
 **v0.2 developer preview** — Run `make preview` with Docker Compose and Make. Open the printed dashboard URL and follow the [Buyer quickstart](docs/agent-sandbox.md#one-command-preview) to post a synthetic invoice and inspect the receipt. Both reference sellers start automatically. [Workspace routing and review](docs/agent-sandbox.md#routing-and-review) supports five seller selection strategies, with Best Value as the default, and optional owner review before payment.
 
@@ -45,6 +45,8 @@ The buyer starts with 100 credits. Once Standard accepts, 93 remain available an
 In the authenticated local workspace, choose **Upload a redacted invoice**. The [upload guide](docs/agent-sandbox.md#private-invoice-intake) covers accepted formats, seller access, required review and deletion. Use the [example text file](tests/fixtures/redacted.txt) to test the recorded sellers without provider calls.
 
 ## Compare providers offline
+
+[Independent partner study](docs/partner-study.md) · Record buyer and seller commitments, account for routing overhead and check the 10% target and incorrect release count with `make partner-study COHORT=/absolute/private/folder`.
 
 [100-invoice local model study](docs/provider-comparison.md#local-model-results) · [Redacted JSON report](evidence/local-model-study.json)
 

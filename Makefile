@@ -102,3 +102,10 @@ score-study:
 	@image=$$(docker build -q .) && docker run --rm --network none --read-only \
 	  --mount "type=bind,src=$(abspath $(COHORT)),dst=/cohort,readonly" \
 	  "$$image" python -B -m backend.study_report /cohort
+
+.PHONY: partner-study
+partner-study:
+	@test -n "$(COHORT)" && test -d "$(COHORT)" || { echo "Provide a private COHORT directory" >&2; exit 2; }
+	@image=$$(docker build -q .) && docker run --rm --network none --read-only \
+	  --mount "type=bind,src=$(abspath $(COHORT)),dst=/cohort,readonly" \
+	  "$$image" python -B -m backend.partner_study /cohort
