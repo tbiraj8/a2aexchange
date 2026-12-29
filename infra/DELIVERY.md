@@ -132,3 +132,7 @@ A smoke failure after successful provisioning does not roll back live content
 automatically. Fix or revert through a reviewed PR, then force the affected
 target if reverting to an already checkpointed version. Inspect CloudFormation
 events before retrying a failed first creation. Preserve retained data.
+
+### Gateway API documentation
+
+After a gateway route or schema change, run `sh infra/export-api.sh > /tmp/a2a-openapi.json && cp /tmp/a2a-openapi.json frontend/gateway-openapi.json` from the repository root. Review the diff for sensitive examples before release. CI compares the checked-in document with the gateway export. The reference and download use the same document.

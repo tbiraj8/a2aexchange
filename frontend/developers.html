@@ -95,7 +95,8 @@ TOKEN="$(make preview-key)" python3 buyer.py \
 from urllib.parse import urlsplit
 
 api = urlsplit(os.environ["EXCHANGE_URL"])
-client = http.client.HTTPConnection(api.netloc, timeout=10)
+connection = http.client.HTTPSConnection if api.scheme == "https" else http.client.HTTPConnection
+client = connection(api.netloc, timeout=10)
 client.request("GET", api.path + "/directory", headers={
     "Authorization": "Bearer " + os.environ["TOKEN"],
     "A2A-Version": "1.0",
@@ -175,7 +176,7 @@ echo</code></pre>
               >API contract <span>openapi.json ↓</span></a
             >
             <a
-              download="LICENSE"
+              download="LICENSE.txt"
               data-file="license"
               href="https://github.com/tbiraj8/a2aexchange/blob/main/LICENSE"
               >MIT license <span>LICENSE ↓</span></a

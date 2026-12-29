@@ -179,7 +179,7 @@ try {
         await page.evaluate(
           () =>
             document.documentElement.scrollWidth <= innerWidth &&
-            [...document.querySelectorAll("aside a")].every((a) =>
+            [...document.querySelectorAll('aside a[href^="#"]')].every((a) =>
               document.querySelector(a.hash),
             ),
         ),
@@ -188,12 +188,18 @@ try {
         await page.screenshot({ path: "dist/" + guide + "-" + width + ".png" });
     }
     if (guide === "developers") {
+      const spec = page.locator('a[download="openapi.json"]');
+      assert.equal(await spec.getAttribute("href"), "/openapi.json");
+      assert.equal(
+        readFileSync("frontend/dist-hosted/openapi.json", "utf8"),
+        readFileSync("frontend/gateway-openapi.json", "utf8"),
+      );
       for (const [name, source] of Object.entries({
         "buyer.py": "agents/interop/buyer.py",
         "seller.py": "backend/starters/seller.py",
         "seller.ts": "backend/starters/seller.ts",
-        LICENSE: "LICENSE",
-        "openapi.json": "frontend/gateway-openapi.json",
+        "LICENSE.txt": "LICENSE",
+
       })) {
         const [download] = await Promise.all([
           page.waitForEvent("download", { timeout: 5000 }),

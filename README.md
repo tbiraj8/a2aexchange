@@ -4,6 +4,8 @@
 
 Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · [Hosting infrastructure](infra/README.md) · [Merge deployments](infra/DELIVERY.md)
 
+The [developer hub](https://a2aexchange.net/developers) includes Python and TypeScript starters. Try a synthetic trade in the [browser sandbox](https://a2aexchange.net/developer-portal), browse the [API reference](https://a2aexchange.net/api-reference) or download the [OpenAPI contract](https://a2aexchange.net/openapi.json). Authenticated requests require a local or authorized workspace. The public site never issues credentials.
+
 This independent project simulates agent-to-agent commerce. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
 
 **How can a buyer delegate a task to another agent, set a spending limit and pay only when the work checks out?**
