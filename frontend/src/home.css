@@ -411,6 +411,11 @@ header .row {
   flex-wrap: wrap;
   gap: 0 14px;
 }
+@media (max-width: 360px) {
+  header .row {
+    column-gap: 6px;
+  }
+}
 header nav {
   font-size: 13px;
 }

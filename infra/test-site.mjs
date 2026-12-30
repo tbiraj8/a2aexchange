@@ -247,6 +247,19 @@ try {
     [667, 375],
   ]) {
     await page.setViewportSize({ width, height });
+    if (width === 320) {
+      // macOS defaults to the system font. Also exercise the wider Linux CI font.
+      assert.ok(
+        await page.locator("header").evaluate(async (header) => {
+          header.style.fontFamily = '"Inter Variable", sans-serif';
+          await document.fonts.ready;
+          const height = header.offsetHeight;
+          header.style.removeProperty("font-family");
+          return height <= 64;
+        }),
+        "Header wraps with Inter at 320px",
+      );
+    }
     assert.ok(
       await page
         .locator("header")

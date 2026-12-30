@@ -103,9 +103,6 @@ header .appearance select {
   }
 }
 @media (max-width: 360px) {
-  header .row {
-    column-gap: 6px;
-  }
   header .row .brand {
     font-size: 17px;
     gap: 6px;
