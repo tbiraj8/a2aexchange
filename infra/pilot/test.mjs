@@ -53,7 +53,10 @@ try {
     await page.getByLabel("Name", { exact: true }).fill("Example Person");
     await page.getByLabel("Organization", { exact: true }).fill("Example Co");
     await page.getByLabel("Work email").fill("example@example.org");
-    await page.getByRole("combobox").selectOption({ index: 1 });
+    await page
+      .locator("#application")
+      .getByRole("combobox")
+      .selectOption({ index: 1 });
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: /Request an interview/ }).click();
     await page.getByText("Saved locally for testing.").waitFor();

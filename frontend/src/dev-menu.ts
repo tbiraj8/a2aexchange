@@ -1,3 +1,4 @@
+import { mountAppearance } from "./theme";
 import "./dev-menu.css";
 const menu = document.querySelector<HTMLDetailsElement>(".dev-menu");
 if (menu) {
@@ -36,7 +37,9 @@ if (nav) {
   toggle.className = "menu-toggle";
   toggle.setAttribute("aria-controls", "main-navigation");
   nav.id = "main-navigation";
-  nav.before(toggle);
+  const appearance = document.createElement("span");
+  nav.before(appearance, toggle);
+  mountAppearance(appearance);
   const setOpen = (open: boolean) => {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.textContent = open ? "Close" : "Menu";

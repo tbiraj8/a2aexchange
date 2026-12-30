@@ -65,6 +65,26 @@ try {
     .getByRole("heading", { name: "Compare offers for every invoice." })
     .waitFor({ timeout: 3000 });
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
+  const appearance = page.getByRole("combobox", { name: "Appearance" });
+  const currentTheme = () => page.locator("html").getAttribute("data-theme");
+  assert.equal(await appearance.inputValue(), "system");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator('html[data-theme="dark"]').waitFor();
+  await appearance.selectOption("light");
+  await page.reload();
+  assert.equal(await currentTheme(), "light");
+  assert.equal(await appearance.inputValue(), "light");
+  await appearance.selectOption("dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("https://a2aexchange.net/demo");
+  await appearance.waitFor();
+  assert.equal(await currentTheme(), "dark");
+  assert.equal(await appearance.inputValue(), "dark");
+  await page.goto("https://a2aexchange.net/developers");
+  assert.equal(await currentTheme(), "dark");
+  await appearance.selectOption("system");
+  assert.equal(await currentTheme(), "light");
+  await page.goto("https://a2aexchange.net/");
   const outcome = page.locator("#outcome");
   assert.match(await outcome.innerText(), /7 credits paid to Standard/);
   await page.getByLabel("1¢ off").check();
@@ -106,6 +126,9 @@ try {
   const note = pilot.locator('input[name="note"]');
   await pilot.getByRole("combobox").selectOption("100–999");
   await note.fill("Buyer draft");
+  await appearance.selectOption("dark");
+  assert.equal(await note.inputValue(), "Buyer draft");
+  await appearance.selectOption("system");
   await pilot.getByRole("radio", { name: "Seller" }).check();
   assert.equal(await note.inputValue(), "");
   assert.equal(await pilot.getByRole("combobox").inputValue(), "");
