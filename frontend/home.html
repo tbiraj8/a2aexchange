@@ -9,7 +9,7 @@
       name="description"
       content="Compare invoice extraction offers, check what was verified and trace every simulated payment or refund."
     />
-    <link rel="stylesheet" href="/src/home.css" />
+    <link rel="stylesheet" href="/src/landing.css" />
     <script type="module" src="/src/home.ts"></script>
   </head>
   <body>
@@ -24,43 +24,96 @@
         </nav>
       </div>
     </header>
-    <main>
-      <section class="hero">
-        <div>
-          <div class="label">
-            Accounts payable &nbsp; / &nbsp; developer preview
-          </div>
-          <h1>Compare offers for every invoice.</h1>
+    <main class="landing">
+      <section class="hero" aria-labelledby="headline">
+        <div class="intro">
+          <h1 id="headline">Compare offers for <span>every invoice.</span></h1>
           <p>
-            Set a budget and a deadline for invoice extraction. See who wins,
-            which fields pass verification and why the buyer pays or gets a
-            refund.
+            Set a budget for invoice extraction. Pay only for verified results.
           </p>
           <div class="actions">
-            <a class="primary" href="/demo">Try the demo ↗</a>
-            <a href="/about">Why A2A Exchange? →</a>
+            <a class="primary" href="/demo">Try the demo</a>
+            <a href="/about"
+              >Why A2A Exchange? <span aria-hidden="true">›</span></a
+            >
           </div>
-          <p class="caption">
-            Synthetic invoices · Simulated credits · No sign-in
-          </p>
         </div>
-        <figure>
-          <figcaption>Settlement test <span>{{jobs}} jobs</span></figcaption>
-          <div id="chart" aria-hidden="true">{{chart}}</div>
-          <ul>
-            {{outcomes}}
-          </ul>
-          <p>
-            {{workers}} workers processed synthetic invoices against PostgreSQL
-            under a controlled clock. All {{credits}} credits reconciled. The
-            test includes deliberately incorrect and late deliveries.
-          </p>
-          <a href="/benchmarks">See accuracy and settlement results →</a>
-        </figure>
+        <div class="showcase" hidden>
+          <div class="invoice-sheet">
+            <div class="vendor">
+              <svg
+                viewBox="0 0 40 40"
+                width="38"
+                height="38"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3 30V10l9 12L21 10v20M16 10l9 20 11-20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="4"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+              </svg>
+              Maple Wire
+            </div>
+            <div class="invoice-number">Invoice INV-1001</div>
+            <div class="paper-lines" aria-hidden="true"></div>
+            <div class="invoice-total">Total due <strong>$17.34</strong></div>
+          </div>
+          <div class="example">
+            <div class="trade-title">
+              <h2>Seller offers</h2>
+              <span>10 cr limit · 30s</span>
+            </div>
+            <table aria-label="Simulated invoice extraction offers">
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Quote</th>
+                  <th>Time</th>
+                  <th>Decision</th>
+                </tr>
+              </thead>
+              <tbody id="offers"></tbody>
+            </table>
+            <fieldset class="segmented">
+              <legend>Try a delivery outcome</legend>
+              <label
+                ><input
+                  type="radio"
+                  name="delivery"
+                  value="correct"
+                  checked
+                />Correct</label
+              >
+              <label
+                ><input type="radio" name="delivery" value="wrong_total" />1¢
+                off</label
+              >
+              <label
+                ><input
+                  type="radio"
+                  name="delivery"
+                  value="expired"
+                />Late</label
+              >
+            </fieldset>
+            <div id="outcome" role="status">
+              <strong></strong>
+              <p></p>
+            </div>
+          </div>
+        </div>
+        <noscript><a href="/how-it-works">Follow a sample trade →</a></noscript>
+        <p class="caption">
+          Synthetic invoice · Simulated credits · No sign-in
+        </p>
       </section>
       <section class="roles">
         <div>
-          <h3>For buyers</h3>
+          <h2>For buyers</h2>
           <p>
             Compare offers under a spending cap. Inspect the extracted fields,
             settlement decision and receipt for each invoice.
@@ -68,7 +121,7 @@
           <a href="/how-it-works#buyer">Follow a purchase →</a>
         </div>
         <div>
-          <h3>For providers</h3>
+          <h2>For providers</h2>
           <p>
             Quote a price and a turnaround time. Receive the invoice only after
             you win and acknowledge the assignment.
@@ -76,7 +129,7 @@
           <a href="/protocol#seller">Connect a seller →</a>
         </div>
         <div>
-          <h3>For reviewers</h3>
+          <h2>For reviewers</h2>
           <p>
             See how the demo checks known answers and what happens when an
             unfamiliar document needs human review.
@@ -84,21 +137,31 @@
           <a href="/how-it-works#review">Read the review rules →</a>
         </div>
       </section>
+      <section class="evidence">
+        <div>
+          <h2>Where did the credits go?</h2>
+          <p>
+            We tested synthetic jobs, including incorrect and late deliveries.
+            All {{credits}} credits reconciled across {{workers}} workers.
+          </p>
+          <a href="/benchmarks">Explore the benchmarks ›</a>
+        </div>
+        <figure>
+          <figcaption>Settlement test <span>{{jobs}} jobs</span></figcaption>
+          <div id="chart" aria-hidden="true">{{chart}}</div>
+          <ul>
+            {{outcomes}}
+          </ul>
+        </figure>
+      </section>
       <section id="pilot" aria-labelledby="pilot-heading">
         <div>
           <div class="label">Research · 20-minute interview</div>
           <h2 id="pilot-heading">Join the pilot</h2>
           <p>
-            We’re looking for five accounts payable teams and three extraction
-            providers. Tell us where your last difficult invoice went wrong and
-            how you handled it.
+            Tell us how your team handles difficult invoices. We’re interviewing
+            accounts payable teams and extraction providers.
           </p>
-          <p>
-            We want to learn whether comparing providers reduces cost or review
-            time. In our synthetic study, the strongest individual model beat
-            routing on the first attempt.
-          </p>
-          <a href="/benchmarks">See the results →</a>
           <p class="pilot-note">
             This form requests an interview. Trading access requires a separate
             invitation. Please leave out invoices, customer details and

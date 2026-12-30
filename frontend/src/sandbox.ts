@@ -1,3 +1,4 @@
+import { describeTrade } from "./trade-example";
 import { runExample, simulate } from "./browser-demo";
 
 const invoice = document.querySelector<HTMLSelectElement>("#invoice")!;
@@ -38,8 +39,10 @@ function build() {
 build();
 for (const control of [invoice, budget, deadline, scenario])
   control.addEventListener("input", () => {
-    build();
-    result.textContent = "Run the trade to check the new terms.";
+    const order = build();
+    result.textContent = order
+      ? "Run the trade to check the new terms."
+      : payload.textContent;
   });
 run.addEventListener("click", () => {
   const order = build();
@@ -47,23 +50,13 @@ run.addEventListener("click", () => {
   const { job, available } = runExample(order);
   document.querySelector("#balance")!.textContent = available + " available";
   const heading = document.createElement("strong");
-  heading.textContent = job.state + " · " + job.reason;
+  const { title, detail } = describeTrade(job);
+  heading.textContent = job.state + " · " + title;
   const prices = document.createElement("p");
   prices.textContent = job.bids
     .map((b) => b.name + " " + b.quote + " cr / " + b.eta + "s")
     .join(" · ");
-  result.replaceChildren(
-    heading,
-    prices,
-    job.price
-      ? job.price +
-          " credits " +
-          (job.state === "PAID"
-            ? "paid to " + job.seller
-            : "returned to buyer") +
-          ". Zero held."
-      : "No credits moved.",
-  );
+  result.replaceChildren(heading, prices, detail);
 });
 copy.addEventListener("click", async () => {
   try {

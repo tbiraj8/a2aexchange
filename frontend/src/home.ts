@@ -1,3 +1,4 @@
+import { showExample } from "./trade-example";
 function redirectLegacyWorkspace() {
   if (location.hash === "#workspaces") location.replace("/demo#workspaces");
 }
@@ -86,3 +87,4 @@ function enableApplication() {
   });
 }
 enableApplication();
+showExample();

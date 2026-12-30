@@ -8,7 +8,9 @@
 aside {
   align-self: start;
   position: sticky;
-  top: 36px;
+  top: 92px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
   border-left: 1px solid #dcdce4;
   padding-left: 20px;
 }
@@ -32,7 +34,7 @@ aside a:hover {
 .guide section {
   display: block;
   padding: 36px 0;
-  scroll-margin-top: 12px;
+  scroll-margin-top: 10px;
 }
 .guide section:last-child {
   border: 0;
@@ -43,7 +45,7 @@ aside a:hover {
   overflow-wrap: anywhere;
 }
 .guide article > p {
-  font-size: 19px;
+  font-size: clamp(17px, 2vw, 20px);
 }
 .guide pre {
   background: #1b1932;
@@ -99,6 +101,7 @@ aside a:hover {
   }
   aside {
     position: static;
+    max-height: none;
     display: flex;
     flex-wrap: wrap;
     gap: 8px 18px;

@@ -65,11 +65,26 @@ try {
     .getByRole("heading", { name: "Compare offers for every invoice." })
     .waitFor({ timeout: 3000 });
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
+  const outcome = page.locator("#outcome");
+  assert.match(await outcome.innerText(), /7 credits paid to Standard/);
+  await page.getByLabel("1¢ off").check();
+  assert.match(
+    await outcome.innerText(),
+    /7 credits refunded.*\$17.35 instead of \$17.34/s,
+  );
+  await page.getByLabel("Late", { exact: true }).check();
+  assert.match(await outcome.innerText(), /No result arrived/);
+  await page.getByLabel("Correct", { exact: true }).check();
+  assert.match(await outcome.innerText(), /7 credits paid to Standard/);
   const run = JSON.parse(
     readFileSync(
       new URL("../evidence/benchmark.json", import.meta.url),
       "utf8",
     ),
+  );
+  assert.equal(
+    await page.locator("figcaption span").innerText(),
+    Object.values(run.outcomes).reduce((a, b) => a + b, 0) + " jobs",
   );
   const outcomes = ["PAID", "REFUNDED", "UNMATCHED"].map(
     (name) => run.outcomes[name] + " " + name.toLowerCase(),
@@ -128,7 +143,7 @@ try {
   }
   for (const route of ["how-it-works", "benchmarks", "about", "security"]) {
     await page
-      .locator('a[href="/' + route + '"]')
+      .locator('footer a[href="/' + route + '"]')
       .first()
       .click();
     assert.equal(new URL(page.url()).pathname, "/" + route);
@@ -187,6 +202,11 @@ try {
     "api-reference",
     "developer-portal",
   ]) {
+    const toggle = page.locator(".menu-toggle");
+    await toggle.click();
+    await page.keyboard.press("Escape");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await toggle.click();
     await page.locator("header summary").click();
     await page.keyboard.press("Escape");
     assert.equal(
@@ -262,12 +282,12 @@ try {
         await run.click();
         assert.match(await page.locator("#result").innerText(), expected);
       };
-      await submit(/PAID/);
+      await submit(/PAID.*paid to Standard.*quoted 8 credits and accepted 7/s);
       assert.equal(await page.locator("#balance").innerText(), "93 available");
       const request = JSON.parse(await page.locator("#payload").innerText());
       assert.equal(request.message.parts[0].data.budget, 10);
       await page.locator("#scenario").selectOption("wrong_total");
-      await submit(/REFUNDED/);
+      await submit(/REFUNDED.*\$17.35 instead of \$17.34/s);
       await page.locator("#scenario").selectOption("expired");
       await submit(/REFUNDED/);
       assert.equal(await page.locator("#balance").innerText(), "93 available");

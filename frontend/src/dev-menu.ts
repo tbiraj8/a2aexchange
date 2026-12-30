@@ -29,3 +29,50 @@ if (contents) {
   });
   contents.prepend(toggle);
 }
+
+const nav = document.querySelector("header nav");
+if (nav) {
+  const toggle = document.createElement("button");
+  toggle.className = "menu-toggle";
+  toggle.setAttribute("aria-controls", "main-navigation");
+  nav.id = "main-navigation";
+  nav.before(toggle);
+  const setOpen = (open: boolean) => {
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "Close" : "Menu";
+    if (!open && menu) menu.open = false;
+  };
+  setOpen(false);
+  toggle.addEventListener("click", () =>
+    setOpen(toggle.getAttribute("aria-expanded") !== "true"),
+  );
+  nav.addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest("a")) setOpen(false);
+  });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (
+        e.key === "Escape" &&
+        toggle.getAttribute("aria-expanded") === "true" &&
+        !menu?.open
+      ) {
+        setOpen(false);
+        toggle.focus();
+      }
+    },
+    true,
+  );
+  for (const event of ["click", "focusin"])
+    document.addEventListener(event, (e) => {
+      if (
+        e.target instanceof Node &&
+        !nav.contains(e.target) &&
+        !toggle.contains(e.target)
+      )
+        setOpen(false);
+    });
+  window
+    .matchMedia("(max-width: 850px)")
+    .addEventListener("change", () => setOpen(false));
+}
