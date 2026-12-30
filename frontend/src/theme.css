@@ -1,0 +1,335 @@
+header .appearance {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #f2f2f6;
+  color: #353542;
+  flex-shrink: 0;
+}
+header .row .appearance {
+  order: 1;
+  margin-left: 18px;
+}
+header .row nav {
+  margin-left: auto;
+}
+header .appearance select {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  border-radius: inherit;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+  color: CanvasText;
+  background: Canvas;
+}
+.appearance svg > * {
+  display: none;
+}
+.appearance:has([value="system"]:checked) .system,
+.appearance:has([value="light"]:checked) .light,
+.appearance:has([value="dark"]:checked) .dark {
+  display: block;
+}
+.appearance:hover {
+  box-shadow: 0 0 0 1px #9985f5;
+}
+.appearance:focus-within {
+  outline: 3px solid #9877ff;
+  outline-offset: 2px;
+}
+@media (max-width: 850px) {
+  header .row .appearance {
+    order: 0;
+    margin-left: auto;
+    margin-right: 12px;
+  }
+}
+@media (max-width: 1050px) {
+  header .bar nav {
+    gap: 8px;
+  }
+  header .bar nav button {
+    font-size: 12px;
+    gap: 4px;
+  }
+}
+@media (max-width: 930px) {
+  header .bar nav button svg {
+    display: none;
+  }
+}
+@media (min-width: 1100px) {
+  header .row .appearance {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    border-radius: 22px;
+    padding: 0 12px;
+    height: 34px;
+    font-size: 13px;
+  }
+  header .row .appearance::after {
+    content: "Theme";
+  }
+}
+@media (max-width: 480px) {
+  header .bar .brand {
+    font-size: 17px;
+    gap: 6px;
+  }
+  header .bar .brand i {
+    width: 30px;
+    height: 30px;
+  }
+  header .bar .live {
+    font-size: 12px;
+  }
+  header .bar nav {
+    gap: 6px;
+    overflow-x: auto;
+  }
+  header .bar nav button {
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 360px) {
+  header .row .brand {
+    font-size: 17px;
+    gap: 6px;
+  }
+  header .row .appearance {
+    margin-right: 0;
+  }
+  header .bar .live {
+    font-size: 0;
+    gap: 0;
+  }
+  header .bar .live b {
+    margin-right: 6px;
+  }
+  header .bar .appearance {
+    margin-left: 4px;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #1b1b21;
+  --raised: #292932;
+  --line: #393941;
+  --text: #f5f5f7;
+  --gray: #b6b6c3;
+  --purple: #beaaff;
+  --tint: #332b50;
+  --success: #73e5ba;
+  --warning: #ffbd80;
+  color: var(--text);
+  background: #101014;
+}
+[data-theme="dark"] body {
+  background: #101014;
+  color: var(--text);
+}
+[data-theme="dark"] header {
+  background: #15151aee;
+  border-color: var(--line);
+}
+[data-theme="dark"]
+  :is(
+    footer,
+    .roles > div,
+    .play,
+    .downloads,
+    .card,
+    .cash,
+    .dev-menu div,
+    #application,
+    .appearance
+  ) {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+[data-theme="dark"]
+  :is(
+    section,
+    aside,
+    hr,
+    details,
+    th,
+    td,
+    .guide aside a,
+    .downloads a,
+    .choices label,
+    .preview-bar
+  ) {
+  border-color: var(--line);
+}
+[data-theme="dark"]
+  :is(
+    p,
+    aside a,
+    .guide dd,
+    .site-directory nav a,
+    .site-directory p,
+    .downloads span,
+    .trade-title span,
+    .example th,
+    #routes small,
+    #balance,
+    #application .consent,
+    .paper small,
+    .labels,
+    .bench th,
+    .gateway p
+  ) {
+  color: var(--gray);
+}
+[data-theme="dark"] a,
+[data-theme="dark"]
+  :is(
+    .label,
+    .guide details[open] > summary,
+    .dev-menu summary:hover,
+    .dev-menu[open] summary,
+    nav a[aria-current],
+    aside a:hover,
+    .bench a,
+    .site-directory nav .label,
+    .bench summary,
+    .preview-bar strong,
+    .gateway .offers summary
+  ) {
+  color: var(--purple);
+}
+[data-theme="dark"] .guide li::marker {
+  color: var(--purple);
+}
+[data-theme="dark"] .num input {
+  background: transparent;
+}
+[data-theme="dark"]
+  :is(header .brand, header nav a, .cash strong, .funds strong, .num input) {
+  color: var(--text);
+}
+[data-theme="dark"] :is(.primary, header .pilot-nav, .post, .brand i) {
+  background: #6545d8;
+  color: white;
+}
+[data-theme="dark"] :is(.primary, .pilot-nav, .post):hover:not(:disabled) {
+  background: #7050e0;
+}
+[data-theme="dark"]
+  :is(
+    select,
+    .num,
+    .choice,
+    .guide input,
+    #application input:not([type="radio"], [type="checkbox"]),
+    #application select
+  ) {
+  background: var(--raised);
+  color: var(--text);
+  border-color: #565663;
+}
+[data-theme="dark"]
+  :is(.guide pre, pre, .result, .status, .bench thead th, .segmented) {
+  background: var(--raised);
+  color: var(--text);
+}
+[data-theme="dark"]
+  :is(
+    .guide .flow,
+    .guide thead,
+    .guide aside .contents-toggle,
+    .dev-menu a:hover,
+    .dev-menu a:focus-visible,
+    .codebar button,
+    #routes b,
+    #result,
+    .preview-bar,
+    .gateway .picked,
+    .gateway button.item:hover,
+    .gateway .trade-action,
+    .list button:hover,
+    .winner,
+    .winner td,
+    .checked,
+    .RESERVED,
+    .OPEN,
+    .bench table[aria-label="Provider comparison"] tbody tr:first-child,
+    #application-status:not(:empty),
+    .choices label:has(:checked)
+  ) {
+  background: var(--tint);
+  color: var(--purple);
+}
+[data-theme="dark"] :is(.checked, .choices label:has(:checked)) {
+  border-color: var(--purple);
+}
+[data-theme="dark"] :is(.PAID, .gateway .verified) {
+  background: #103e33;
+  color: var(--success);
+}
+[data-theme="dark"] :is(.REFUNDED, .UNFUNDED) {
+  background: #492f20;
+  color: var(--warning);
+}
+[data-theme="dark"] :is(.live, #outcome strong) {
+  color: var(--success);
+}
+[data-theme="dark"] #outcome.refund strong {
+  color: var(--warning);
+}
+[data-theme="dark"] .live b {
+  box-shadow: 0 0 0 4px #194036;
+}
+[data-theme="dark"] .gateway [role="alert"] {
+  color: #ff989f;
+}
+[data-theme="dark"] :is(.paper, .bench form) {
+  background: linear-gradient(115deg, #2e2644, #1c1b29);
+  border-color: #494061;
+}
+[data-theme="dark"] .intro h1 span {
+  background-image: linear-gradient(105deg, #93b2ff, #ce9fff);
+}
+[data-theme="dark"] .showcase {
+  background:
+    radial-gradient(ellipse at 25% 90%, #4754b5, transparent 64%),
+    linear-gradient(145deg, #171b38, #42275f);
+}
+[data-theme="dark"] .showcase::before,
+[data-theme="dark"] .showcase::after {
+  background: linear-gradient(#887bef44, transparent 40%);
+  box-shadow:
+    0 -2px 22px #a896fb55,
+    inset 0 4px 14px #c2bfff77;
+}
+[data-theme="dark"] .example {
+  background: #19191ff5;
+  border-color: #ffffff29;
+}
+[data-theme="dark"] .segmented label:has(:checked) {
+  background: #50505e;
+}
+[data-theme="dark"] .invoice-sheet {
+  color: #1d1d1f;
+}
+[data-theme="dark"] .invoice-sheet::before {
+  background: #ffffff26;
+}
+@media (max-width: 850px) {
+  [data-theme="dark"] :is(.invoice-sheet, .invoice-number, .vendor svg) {
+    color: white;
+  }
+}

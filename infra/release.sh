@@ -6,13 +6,19 @@ export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
 stack=a2aexchange-site
 domain=a2aexchange.net
 dist=frontend/dist-hosted
+action=${1:-check}
 
 check() {
     (cd frontend && npm run build:hosted)
     cfn-lint -r us-east-1 -t infra/site.yaml
     python3 infra/check.py
     if command -v cfn-guard >/dev/null; then
-        cfn-guard validate -r infra/site.guard -d infra/site.yaml
+        for name in site pilot/artifacts pilot/stack; do
+            cfn-guard validate -r "infra/$name.guard" -d "infra/$name.yaml"
+        done
+    elif [ "${CI:-}" = true ] || [ "$action" != check ]; then
+        echo "CloudFormation Guard is required for CI and releases." >&2
+        exit 1
     else
         echo "cfn-guard unavailable. Separate Guard policy evaluation skipped." >&2
     fi
@@ -58,7 +64,7 @@ plan() {
         --tags Project=a2aexchange
 }
 
-case "${1:-check}" in
+case "$action" in
     check) check ;;
     prepare)
         check

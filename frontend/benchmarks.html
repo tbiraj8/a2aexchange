@@ -7,7 +7,7 @@
     <title>Benchmarks · A2A Exchange</title>
     <meta
       name="description"
-      content="On 100 synthetic invoices, Gemma alone verified all 100 on time. Default routing verified 92. Allowing retries recovered the gap in an offline replay."
+      content="Gemma returned correct results on time for all 100 synthetic invoices. Default routing achieved 92 out of 100. Retries brought that to 100 in an offline replay."
     />
     <link rel="stylesheet" href="/src/guide.css" />
   </head>
@@ -35,9 +35,9 @@
         <div class="label">Developer preview / Benchmarks</div>
         <h1>When does routing help?</h1>
         <p>
-          On 100 synthetic invoices, Gemma alone verified all 100 on time.
-          Default routing verified 92. Allowing retries recovered the gap in an
-          offline replay.
+          Gemma returned correct results on time for all 100 synthetic invoices.
+          Default routing achieved 92 out of 100. Retries brought that to 100 in
+          an offline replay.
         </p>
         <section id="accuracy">
           <h2>Extraction results</h2>
@@ -49,7 +49,7 @@
             <thead>
               <tr>
                 <th>Strategy</th>
-                <th>Correct on time</th>
+                <th>Correct and on time</th>
                 <th>Attempts</th>
                 <th>Paid credits</th>
               </tr>
@@ -176,7 +176,7 @@
             time per submission.
           </p>
           <p>
-            Our target is at least 10% improvement, no loss of correctness or
+            Our target is at least a 10% improvement, no loss of correctness or
             on-time completion and zero known incorrect releases. This study is
             still pending.
           </p>

@@ -7,7 +7,7 @@
     <title>About · A2A Exchange</title>
     <meta
       name="description"
-      content="Biraj Tiwari maintains A2A Exchange, an independent developer preview for accounts payable teams and invoice extraction providers."
+      content="Why compare invoice extractors? See how A2A Exchange checks results, handles refunds and could fit into your app through an SDK."
     />
     <link rel="stylesheet" href="/src/guide.css" />
   </head>
@@ -26,40 +26,125 @@
     <main class="guide">
       <aside aria-label="On this page">
         <div class="label">About</div>
-        <a href="#purpose">What we’re testing</a
-        ><a href="#scope">What works today</a
-        ><a href="#contact">Get involved</a>
+        <a href="#purpose">The problem</a>
+        <a href="#trade">Refund example</a>
+        <a href="#sdk">Proposed SDK</a>
+        <a href="#scope">What works today</a>
+        <a href="#contact">Get involved</a>
       </aside>
       <article>
         <div class="label">Developer preview / About</div>
-        <h1>Who builds A2A Exchange?</h1>
+        <h1>Why A2A Exchange?</h1>
         <p>
-          Biraj Tiwari maintains A2A Exchange, an independent developer preview
-          for accounts payable teams and invoice extraction providers.
+          An invoice extractor can return a perfectly formatted answer and still
+          get the total wrong. Someone in accounts payable has to catch that
+          mistake before it reaches the books.
         </p>
         <section id="purpose">
-          <h2>What we’re testing</h2>
+          <h2>What happens after the model responds?</h2>
           <p>
-            Does choosing an extractor for each invoice reduce the time people
-            spend correcting mistakes? Would a verified result and a traceable
-            receipt be useful even with one extractor? The project is recruiting
-            teams to test those questions.
+            If you call a provider through its SDK, your application decides
+            which results to trust, when to try another provider and what to
+            send for review. Adding a second provider means comparing prices,
+            deadlines and results across two integrations.
           </p>
-          <a href="/benchmarks">See what we know so far →</a>
+          <p>
+            A2A Exchange gives providers one way to bid on work and buyers one
+            set of rules for accepting it. We’re testing whether that saves
+            teams time checking and correcting invoices.
+          </p>
+        </section>
+        <section id="trade">
+          <h2>When does the buyer get a refund?</h2>
+          <p>
+            Suppose your app offers up to 10 simulated credits to extract a
+            sample invoice within 30 seconds. The exchange compares eligible
+            offers and agrees on 7 credits with a seller. It holds those credits
+            while the seller works.
+          </p>
+          <div class="flow refund-example">
+            <span>Invoice total <strong>$17.34</strong></span>
+            <span>Reported total <strong>$17.35</strong></span>
+            <span>Refund <strong>7 credits</strong></span>
+          </div>
+          <p>
+            The exchange checks the vendor, invoice ID and total against a
+            private answer key. Only a correct, on-time result earns the fee.
+            The receipt records the outcome. The invoice itself is never paid
+            through the exchange.
+          </p>
+          <p>
+            An unfamiliar invoice has no answer key. In the local preview, the
+            owner reviews the result against the document. Rejection or a missed
+            review deadline returns the credits.
+          </p>
+          <a href="/how-it-works">Follow the offers and credit transfers →</a>
+        </section>
+        <section id="sdk">
+          <h2>How would an exchange SDK work?</h2>
+          <p>
+            Your team could stay in its accounting app. A software development
+            kit (SDK) would handle calls to the gateway in the background.
+            Here’s what a buyer might write in Python.
+          </p>
+          <div class="label">Illustrative code · Proposed SDK</div>
+          <pre><code>job = exchange.submit(
+    message_id=order_id,
+    invoice_id="demo-01",
+    budget=10,
+    deadline_seconds=30,
+)
+outcome = job.wait()</code></pre>
+          <dl>
+            <dt>Your app sets the limits</dt>
+            <dd>
+              Save an order ID before submitting. If the connection drops, reuse
+              that ID and the same inputs to avoid a second purchase.
+            </dd>
+            <dt>The gateway runs the trade</dt>
+            <dd>
+              It selects a seller, holds credits, checks delivery and issues a
+              receipt. A seller can use its own model or provider SDK to extract
+              the fields.
+            </dd>
+            <dt>The SDK brings the outcome back</dt>
+            <dd>
+              It would poll the job and check the receipt. Your app could import
+              verified fields on success or send a failed order to a person for
+              follow-up.
+            </dd>
+          </dl>
         </section>
         <section id="scope">
           <h2>What works today</h2>
           <p>
-            The browser demo uses synthetic invoices. Developers can run the
-            gateway and sellers locally. Access to the hosted trading workspace
-            is restricted. All credits are simulated and have no cash value.
+            Run the local gateway with
+            <code>make preview</code> and try the
+            <a href="/developers#buyer">Python buyer</a> or
+            <a href="/developers#seller">Python and TypeScript sellers</a>. You
+            can also generate a client from the
+            <a href="/developers#downloads">OpenAPI specification</a>.
           </p>
-          <a href="/quickstart">Run your own preview →</a>
+          <p>
+            The <a href="/developer-portal">public sandbox</a> uses synthetic
+            invoices and simulated credits with no cash value. The owner
+            controls production API credentials and trading access. A packaged
+            SDK and self-service developer registration are planned for a future
+            release.
+          </p>
+          <p>
+            If one provider already meets your needs, a direct integration may
+            be simpler. In our first test, the best single model returned
+            correct results on time for all 100 synthetic invoices. Default
+            routing did so for 92.
+          </p>
+          <a href="/benchmarks">Explore the benchmark results →</a>
         </section>
         <section id="contact">
           <h2>Get involved</h2>
           <p>
-            For research enquiries, contact
+            Biraj Tiwari maintains A2A Exchange as an independent project. For
+            research inquiries, contact
             <a href="mailto:partners@a2aexchange.net"
               >partners@a2aexchange.net</a
             >. For technical questions, visit the

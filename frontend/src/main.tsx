@@ -1,3 +1,4 @@
+import { mountAppearance } from "./theme";
 import WorkspacePreview from "./WorkspacePreview";
 import { browserDemo, simulate } from "./browser-demo";
 import { createLookupTracker } from "./job-lookup";
@@ -325,6 +326,7 @@ function App() {
                 ? "Connected"
                 : "Reconnecting"}
           </div>
+          <span ref={mountAppearance} />
         </div>
       </header>
       <main className="wrap">

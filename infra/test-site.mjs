@@ -1,6 +1,6 @@
 // Serve only the hosted build via Playwright routing. No live AWS calls.
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const policy = readFileSync(
   new URL("site.yaml", import.meta.url),
@@ -15,6 +15,11 @@ try {
     if (m.type() === "error") errors.push(m.text());
   });
   const applications = [];
+  const publicPages = readdirSync(
+    new URL("../frontend/dist-hosted/", import.meta.url),
+  )
+    .filter((file) => file.endsWith(".html"))
+    .map((file) => (file === "index.html" ? "/" : "/" + file.slice(0, -5)));
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.href === "https://pilot.a2aexchange.net/applications") {
@@ -29,24 +34,11 @@ try {
       applications.push(route.request().postDataJSON());
       return route.fulfill({ status: 202, headers, body: "{}" });
     }
-    const pages = [
-      "/demo",
-      "/quickstart",
-      "/protocol",
-      "/about",
-      "/security",
-      "/how-it-works",
-      "/benchmarks",
-      "/developers",
-      "/developer-portal",
-      "/api-reference",
-    ];
     if (
       url.origin !== "https://a2aexchange.net" ||
       !(
-        url.pathname === "/" ||
         url.pathname === "/openapi.json" ||
-        pages.includes(url.pathname) ||
+        publicPages.includes(url.pathname) ||
         url.pathname.startsWith("/assets/")
       )
     ) {
@@ -56,7 +48,7 @@ try {
     const file =
       url.pathname === "/"
         ? "index.html"
-        : pages.includes(url.pathname)
+        : publicPages.includes(url.pathname)
           ? url.pathname.slice(1) + ".html"
           : url.pathname.slice(1);
     return route.fulfill({
@@ -73,11 +65,69 @@ try {
     .getByRole("heading", { name: "Compare offers for every invoice." })
     .waitFor({ timeout: 3000 });
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
+  const appearance = page.getByRole("combobox", { name: "Appearance" });
+  const currentTheme = () => page.locator("html").getAttribute("data-theme");
+  assert.equal(await appearance.inputValue(), "system");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator('html[data-theme="dark"]').waitFor();
+  await appearance.selectOption("light");
+  await page.reload();
+  assert.equal(await currentTheme(), "light");
+  assert.equal(await appearance.inputValue(), "light");
+  await appearance.selectOption("dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("https://a2aexchange.net/demo");
+  await appearance.waitFor();
+  assert.equal(await currentTheme(), "dark");
+  assert.equal(await appearance.inputValue(), "dark");
+  const checkDarkLink = async (link) => {
+    const contrast = await link.evaluate((element) => {
+      function luminance(rgb) {
+        const [r, g, b] = rgb.match(/\d+/g).map((value) => {
+          const c = Number(value) / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      const surface = element.closest(".card, footer");
+      const text = luminance(getComputedStyle(element).color);
+      const background = luminance(getComputedStyle(surface).backgroundColor);
+      return (text + 0.05) / (background + 0.05);
+    });
+    assert.ok(
+      contrast >= 4.5,
+      `Low link contrast on ${page.url()}: ${contrast}`,
+    );
+  };
+  await page.getByRole("button", { name: "Benchmarks" }).click();
+  await checkDarkLink(page.getByRole("link", { name: "Export JSON" }));
+  await page.goto("https://a2aexchange.net/about");
+  await checkDarkLink(page.locator("footer a[aria-current]"));
+  await page.goto("https://a2aexchange.net/developers");
+  assert.equal(await currentTheme(), "dark");
+  await appearance.selectOption("system");
+  assert.equal(await currentTheme(), "light");
+  await page.goto("https://a2aexchange.net/");
+  const outcome = page.locator("#outcome");
+  assert.match(await outcome.innerText(), /7 credits paid to Standard/);
+  await page.getByLabel("1¢ off").check();
+  assert.match(
+    await outcome.innerText(),
+    /7 credits refunded.*\$17.35 instead of \$17.34/s,
+  );
+  await page.getByLabel("Late", { exact: true }).check();
+  assert.match(await outcome.innerText(), /No result arrived/);
+  await page.getByLabel("Correct", { exact: true }).check();
+  assert.match(await outcome.innerText(), /7 credits paid to Standard/);
   const run = JSON.parse(
     readFileSync(
       new URL("../evidence/benchmark.json", import.meta.url),
       "utf8",
     ),
+  );
+  assert.equal(
+    await page.locator("figcaption span").innerText(),
+    Object.values(run.outcomes).reduce((a, b) => a + b, 0) + " jobs",
   );
   const outcomes = ["PAID", "REFUNDED", "UNMATCHED"].map(
     (name) => run.outcomes[name] + " " + name.toLowerCase(),
@@ -96,6 +146,20 @@ try {
   await page.getByRole("link", { name: "Join the pilot" }).click();
   assert.equal(new URL(page.url()).hash, "#pilot");
   const pilot = page.getByRole("region", { name: "Join the pilot" });
+  const note = pilot.locator('input[name="note"]');
+  await pilot.getByRole("combobox").selectOption("100–999");
+  await note.fill("Buyer draft");
+  await appearance.selectOption("dark");
+  assert.equal(await note.inputValue(), "Buyer draft");
+  await appearance.selectOption("system");
+  await pilot.getByRole("radio", { name: "Seller" }).check();
+  assert.equal(await note.inputValue(), "");
+  assert.equal(await pilot.getByRole("combobox").inputValue(), "");
+  await note.fill("Seller draft");
+  await pilot.getByRole("radio", { name: "Buyer" }).check();
+  assert.equal(await note.inputValue(), "Buyer draft");
+  assert.equal(await pilot.getByRole("combobox").inputValue(), "100–999");
+  await note.clear();
   for (const role of ["buyer", "seller"]) {
     await pilot.getByRole("radio", { name: role }).check();
     await pilot.getByLabel("Name", { exact: true }).fill("Test User");
@@ -125,7 +189,7 @@ try {
   }
   for (const route of ["how-it-works", "benchmarks", "about", "security"]) {
     await page
-      .locator('a[href="/' + route + '"]')
+      .locator('footer a[href="/' + route + '"]')
       .first()
       .click();
     assert.equal(new URL(page.url()).pathname, "/" + route);
@@ -135,6 +199,17 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    if (route === "about") {
+      const contents = page.getByRole("button", { name: "On this page" });
+      const sdk = page.locator('aside a[href="#sdk"]');
+      assert.equal(await sdk.isVisible(), false);
+      await contents.press("Enter");
+      assert.ok(await sdk.isVisible());
+      await contents.press("Space");
+      assert.equal(await sdk.isVisible(), false);
+      await page.setViewportSize({ width: 1280, height: 850 });
+      assert.ok(await sdk.isVisible());
+    }
     await page.locator("header .brand").click();
   }
   await page.reload();
@@ -146,6 +221,16 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    const links = page.locator('footer a[href^="/"]:visible');
+    const paths = await links.evaluateAll((items) =>
+      items.map((a) => a.getAttribute("href")),
+    );
+    for (const route of publicPages) {
+      assert.ok(
+        paths.includes(route),
+        `Missing footer link to ${route} at ${width}px`,
+      );
+    }
     if (process.env.HOME_SCREENSHOT) {
       await pilot.screenshot({ path: "evidence/pilot-" + width + ".png" });
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -156,6 +241,53 @@ try {
       await page.screenshot({ path: "evidence/home-" + width + ".png" });
     }
   }
+  for (const [width, height] of [
+    [320, 480],
+    [375, 568],
+    [667, 375],
+  ]) {
+    await page.setViewportSize({ width, height });
+    if (width === 320) {
+      // macOS defaults to the system font. Also exercise the wider Linux CI font.
+      assert.ok(
+        await page.locator("header").evaluate(async (header) => {
+          header.style.fontFamily = '"Inter Variable", sans-serif';
+          await document.fonts.ready;
+          const height = header.offsetHeight;
+          header.style.removeProperty("font-family");
+          return height <= 64;
+        }),
+        "Header wraps with Inter at 320px",
+      );
+    }
+    assert.ok(
+      await page
+        .locator("header")
+        .evaluate((header) => header.offsetHeight <= 64),
+      `Collapsed header exceeds the menu height allowance at ${width}px`,
+    );
+    await page.locator(".menu-toggle").click();
+    await page.locator("header summary").click();
+    const nav = page.locator("header nav");
+    assert.ok(
+      await nav.evaluate((menu) => {
+        const items = Array.from(menu.children);
+        return (
+          menu.scrollWidth <= menu.clientWidth &&
+          menu.getBoundingClientRect().bottom <= innerHeight &&
+          items.every(
+            (item, i) => !i || item.offsetTop > items[i - 1].offsetTop,
+          )
+        );
+      }),
+      `Expected a single vertically scrollable menu at ${width}x${height}`,
+    );
+    await nav.locator(".pilot-nav").click();
+    await page.waitForURL("https://a2aexchange.net/#pilot", { timeout: 3000 });
+    assert.equal(await nav.isVisible(), false);
+    await page.goto("https://a2aexchange.net/");
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
   for (const guide of [
     "quickstart",
     "protocol",
@@ -163,6 +295,11 @@ try {
     "api-reference",
     "developer-portal",
   ]) {
+    const toggle = page.locator(".menu-toggle");
+    await toggle.click();
+    await page.keyboard.press("Escape");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await toggle.click();
     await page.locator("header summary").click();
     await page.keyboard.press("Escape");
     assert.equal(
@@ -199,7 +336,6 @@ try {
         "seller.py": "backend/starters/seller.py",
         "seller.ts": "backend/starters/seller.ts",
         "LICENSE.txt": "LICENSE",
-
       })) {
         const [download] = await Promise.all([
           page.waitForEvent("download", { timeout: 5000 }),
@@ -239,12 +375,12 @@ try {
         await run.click();
         assert.match(await page.locator("#result").innerText(), expected);
       };
-      await submit(/PAID/);
+      await submit(/PAID.*paid to Standard.*quoted 8 credits and accepted 7/s);
       assert.equal(await page.locator("#balance").innerText(), "93 available");
       const request = JSON.parse(await page.locator("#payload").innerText());
       assert.equal(request.message.parts[0].data.budget, 10);
       await page.locator("#scenario").selectOption("wrong_total");
-      await submit(/REFUNDED/);
+      await submit(/REFUNDED.*\$17.35 instead of \$17.34/s);
       await page.locator("#scenario").selectOption("expired");
       await submit(/REFUNDED/);
       assert.equal(await page.locator("#balance").innerText(), "93 available");

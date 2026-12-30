@@ -1,0 +1,10 @@
+rule private_packages {
+  Resources.Artifacts.Properties.PublicAccessBlockConfiguration {
+    BlockPublicAcls == true
+    BlockPublicPolicy == true
+    IgnorePublicAcls == true
+    RestrictPublicBuckets == true
+  }
+  Resources.Artifacts.Properties.VersioningConfiguration.Status == 'Enabled'
+  Resources.Artifacts.Properties.BucketEncryption.ServerSideEncryptionConfiguration[0].ServerSideEncryptionByDefault.SSEAlgorithm == 'AES256'
+}

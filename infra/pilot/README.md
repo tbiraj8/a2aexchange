@@ -15,6 +15,33 @@ Open the printed local site and private review links in a trusted browser. Use s
 
 Run `node infra/pilot/test.mjs` after the build to test the form with a disposable database. Run `python3 -m unittest discover -s infra/tests` with [infrastructure dependencies](../requirements.txt) installed.
 
+## Validate infrastructure and prepare private packages
+
+From the repository root, run the same checks before each release.
+
+```sh
+cfn-lint -r us-east-1 -t infra/site.yaml infra/pilot/artifacts.yaml infra/pilot/stack.yaml
+for name in site pilot/artifacts pilot/stack; do
+  cfn-guard validate -r "infra/$name.guard" -d "infra/$name.yaml" || exit 1
+done
+```
+
+Use a private release bucket in us-east-1. If one is unavailable, prepare the dedicated package stack once. Never upload packages to the public site origin or the mail bucket.
+
+```sh
+aws cloudformation deploy --region us-east-1 --stack-name a2aexchange-pilot-artifacts \
+  --template-file infra/pilot/artifacts.yaml --tags Project=a2aexchange --no-execute-changeset
+```
+
+Review the change set for only the private bucket and its TLS policy. Execute the reviewed change set and wait for stack creation before reading the output. The bucket is retained on stack deletion.
+
+```sh
+BUCKET=$(aws cloudformation describe-stacks --region us-east-1 --stack-name a2aexchange-pilot-artifacts \
+  --query "Stacks[0].Outputs[?OutputKey=='ArtifactBucket'].OutputValue" --output text)
+ZONE=$(aws cloudformation describe-stacks --region us-east-1 --stack-name a2aexchange-site \
+  --query "Stacks[0].Parameters[?ParameterKey=='HostedZoneId'].ParameterValue" --output text)
+```
+
 ## Before accepting real submissions
 
 1. Confirm the contact mailbox, privacy notice, US East storage, reviewer authorization and retention choice with the owner. The proposed policy allows 90 days of review. DynamoDB TTL deletion is asynchronous. The notice must reflect any changes. Keep the old site live until the endpoint is verified.

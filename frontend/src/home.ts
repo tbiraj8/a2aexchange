@@ -1,3 +1,4 @@
+import { showExample } from "./trade-example";
 function redirectLegacyWorkspace() {
   if (location.hash === "#workspaces") location.replace("/demo#workspaces");
 }
@@ -16,8 +17,16 @@ function enableApplication() {
   const url = local
     ? "/applications"
     : "https://pilot.a2aexchange.net/applications";
+  const note = form.querySelector<HTMLInputElement>("[name=note]")!;
+  const drafts = new Map<string, { profile: string; note: string }>();
+  let previousRole = "";
   function fields() {
-    const seller = new FormData(form).get("role") === "seller";
+    const role = String(new FormData(form).get("role"));
+    if (previousRole) {
+      drafts.set(previousRole, { profile: profile.value, note: note.value });
+    }
+    previousRole = role;
+    const seller = role === "seller";
     document.querySelector("#profile-label")!.textContent = seller
       ? "Supported document formats"
       : "Monthly invoice volume";
@@ -31,7 +40,9 @@ function enableApplication() {
       new Option("Select one", ""),
       ...choices.map((label) => new Option(label, label)),
     );
-    form.querySelector<HTMLInputElement>("[name=note]")!.value = "";
+    const draft = drafts.get(role);
+    profile.value = draft?.profile ?? "";
+    note.value = draft?.note ?? "";
   }
   fields();
   for (const radio of form.querySelectorAll("[name=role]"))
@@ -54,6 +65,7 @@ function enableApplication() {
         signal: AbortSignal.timeout(12000),
       });
       if (response.status === 202) {
+        drafts.clear();
         form.reset();
         form.hidden = true;
         status.textContent = local
@@ -75,3 +87,4 @@ function enableApplication() {
   });
 }
 enableApplication();
+showExample();

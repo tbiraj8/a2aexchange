@@ -154,7 +154,12 @@
   font-size: 14px;
 }
 @media (max-width: 600px) {
-  .fields,
+  .fields {
+    gap: 10px;
+  }
+  .fields label:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
   .filters {
     grid-template-columns: 1fr;
   }

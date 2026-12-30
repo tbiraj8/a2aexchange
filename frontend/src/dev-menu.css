@@ -60,3 +60,61 @@
     min-width: 0;
   }
 }
+@media (max-width: 850px) {
+  header .row {
+    min-height: 54px;
+  }
+  header .menu-toggle {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 550;
+    color: inherit;
+    cursor: pointer;
+    padding: 14px 0 14px 10px;
+  }
+  .menu-toggle::after {
+    content: "";
+    width: 16px;
+    height: 5px;
+    border-block: 1.5px solid;
+  }
+  .menu-toggle[aria-expanded="false"] + nav {
+    display: none;
+  }
+  header .menu-toggle + nav {
+    width: 100%;
+    flex-flow: column nowrap;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: 0;
+    max-height: calc(100dvh - 64px);
+    overflow: auto;
+    font-size: 17px;
+    padding-bottom: 16px;
+  }
+  header nav > * {
+    flex-shrink: 0;
+  }
+  header nav > a,
+  header .dev-menu summary {
+    display: block;
+    padding: 12px 0;
+  }
+  header nav .pilot-nav {
+    align-self: flex-start;
+    margin-top: 5px;
+  }
+  header .dev-menu div {
+    position: static;
+    border: none;
+    box-shadow: none;
+    padding: 0 6px;
+    font-size: 15px;
+    background: transparent;
+  }
+}

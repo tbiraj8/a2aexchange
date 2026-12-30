@@ -40,8 +40,10 @@ sh infra/release.sh check
 
 The checks build only public frontend assets, run cfn-lint, enforce a resource
 allowlist, scan for common credential patterns, and exercise payment, refund,
-expiry and reset under the template's browser security policy. Guard runs
-[site.guard](site.guard) when installed. Pattern scans cannot prove that every
+expiry and reset under the template's browser security policy. CI uses Guard
+3.4.0 to validate the [site](site.guard), [pilot intake](pilot/stack.guard)
+and [package bucket](pilot/artifacts.guard). Only a local `check` can skip
+these policies when Guard is unavailable. Pattern scans cannot prove that every
 secret is absent. Review changes to bundled fixtures and build inputs.
 Use only synthetic data in `tests/fixtures/invoices.json`.
 

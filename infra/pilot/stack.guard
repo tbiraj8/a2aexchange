@@ -1,0 +1,21 @@
+rule pilot_intake {
+  Resources.Applications {
+    DeletionPolicy == 'Retain'
+    Properties.SSESpecification.SSEEnabled == true
+    Properties.TimeToLiveSpecification.Enabled == true
+    Properties.TimeToLiveSpecification.AttributeName == 'expires'
+  }
+  Resources.Writer.Properties.Policies[*].PolicyDocument.Statement[*] {
+    Action == 'dynamodb:PutItem'
+    Resource.'Fn::GetAtt' == 'Applications.Arn'
+  }
+  Resources.Api.Properties {
+    DisableExecuteApiEndpoint == true
+    CorsConfiguration.AllowOrigins == ['https://a2aexchange.net']
+    CorsConfiguration.AllowMethods == ['POST']
+  }
+  Resources.*[ Type == 'AWS::ApiGatewayV2::Route' ].Properties.RouteKey == 'POST /applications'
+  Resources.Stage.Properties.DefaultRouteSettings.ThrottlingRateLimit == 1
+  Resources.Domain.Properties.DomainName == 'pilot.a2aexchange.net'
+  Resources.Record.Properties.Name == 'pilot.a2aexchange.net.'
+}

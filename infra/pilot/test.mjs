@@ -34,6 +34,9 @@ try {
     403,
   );
   await page.goto(url + "/#pilot");
+  const icon = await page.locator('link[rel="icon"]').getAttribute("href");
+  const favicon = await page.request.get(new URL(icon, url).href);
+  assert.equal(favicon.headers()["content-type"], "image/svg+xml");
   if (process.env.PILOT_PREVIEW) {
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 780 });
@@ -50,7 +53,10 @@ try {
     await page.getByLabel("Name", { exact: true }).fill("Example Person");
     await page.getByLabel("Organization", { exact: true }).fill("Example Co");
     await page.getByLabel("Work email").fill("example@example.org");
-    await page.getByRole("combobox").selectOption({ index: 1 });
+    await page
+      .locator("#application")
+      .getByRole("combobox")
+      .selectOption({ index: 1 });
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: /Request an interview/ }).click();
     await page.getByText("Saved locally for testing.").waitFor();
