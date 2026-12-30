@@ -769,3 +769,39 @@ def test_layout_history_changes_ranking_without_disclosing_group_to_sellers(api)
         key = seller if expected == "a:fourth" else rival
         prompts = api.get(f"/agents/{expected}/messages", headers=key).json()
         assert any(p["job_id"] == job and p["kind"] == "counter" for p in prompts)
+
+
+def test_trial_requires_recent_bound_mfa_for_privileged_roles(api, monkeypatch):
+    import time
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    owner, buyer, _, operator = setup(api)
+    monkeypatch.setenv("EXCHANGE_MODE", "trial")
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setenv("ADMIN_MFA_PUBLIC_KEY", key.public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode())
+    monkeypatch.setenv("ADMIN_MFA_ISSUER", "https://issuer.example")
+    monkeypatch.setenv("ADMIN_MFA_AUDIENCE", "exchange-admin")
+    monkeypatch.setenv("ADMIN_MFA_SUBJECTS", '{"platform:operator":"user1","a:owner":"user2"}')
+    now = int(time.time())
+    claims = dict(iss="https://issuer.example", aud="exchange-admin", sub="user1",
+                  auth_time=now, amr=["mfa"], iat=now, exp=now + 300)
+
+    def proof(**changes):
+        return {"X-Exchange-MFA": jwt.encode(claims | changes, key, algorithm="RS256")}
+
+    with TestClient(app, base_url="https://testserver") as secure:
+        endpoint = "/operator/reconciliation"
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        wrong_signature = {"X-Exchange-MFA": jwt.encode(claims, other_key, algorithm="RS256")}
+        for extra in ({}, wrong_signature, proof(amr=["pwd"]), proof(auth_time=now-301), proof(sub="user2"),
+                      proof(aud="other"), proof(iss="https://other.example"), proof(exp=now-1)):
+            assert secure.get(endpoint, headers=operator | extra).status_code == 403
+        assert secure.get(endpoint, headers=operator | proof()).is_success
+        assert secure.get("/operations", headers=owner).status_code == 403
+        assert secure.get("/operations", headers=owner | proof(sub="user2")).is_success
+        assert secure.get("/workspace", headers=buyer).is_success
+        monkeypatch.delenv("ADMIN_MFA_ISSUER")
+        assert secure.get(endpoint, headers=operator | proof()).status_code == 503

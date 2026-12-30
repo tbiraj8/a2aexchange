@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from starlette.concurrency import run_in_threadpool
 
 from backend import api_models as wire, contract, controls, developer, documents, invitations, operations
+from backend.admin_auth import require_mfa
 from backend.activity import STAGE_SQL, activity
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
@@ -73,17 +74,20 @@ def get_db():
 
 
 def identity(
+    request: Request,
     auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
     db=Depends(get_db),
 ):
     if auth:
         row = db.execute(
-            """SELECT account FROM principals WHERE token_hash=%s
+            """SELECT account, role FROM principals WHERE token_hash=%s
             AND NOT revoked AND expires_at>clock_timestamp()""",
             (digest(auth.credentials),),
         ).fetchone()
         if row:
             controls.enforce_rate_limit(db, row["account"])
+            if contract.trial() and row["role"] in ("owner", "operator"):
+                require_mfa(row["account"], request.headers.get("X-Exchange-MFA"))
             return row["account"]
     if contract.trial():
         raise HTTPException(401, "Workspace credential required")
@@ -294,12 +298,13 @@ def task(job):
 
 
 def upload_credentials(
+    request: Request,
     auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
     a2a_version: Annotated[str | None, Header()] = None,
 ):
     # End authentication before consuming the body, even for a slow client.
     with connect() as db:
-        account = identity(auth, db)
+        account = identity(request, auth, db)
         if account == "buyer":
             raise HTTPException(403, "Workspace buyer required")
         buyer(account, a2a_version, db)

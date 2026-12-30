@@ -1,7 +1,7 @@
 # Overlay compose.sandbox.yaml and compose.preview.yaml from the repository root.
 x-trial: &trial
   EXCHANGE_MODE: trial
-  DATABASE_URL: host=db dbname=exchange user=exchange password=${APP_PASSWORD:?required}
+  MIGRATE_ON_STARTUP: "0"
   GATEWAY_URL: https://app.a2aexchange.net/api
 services:
   db:
@@ -9,19 +9,33 @@ services:
     environment:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
       APP_PASSWORD: ${APP_PASSWORD:?required}
-    volumes:
-      - ./init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      GATEWAY_PASSWORD: ${GATEWAY_PASSWORD:?required}
+      WORKER_PASSWORD: ${WORKER_PASSWORD:?required}
+  migrate:
+    profiles: [maintenance]
+    image: ${COMPOSE_PROJECT_NAME:-a2a-sandbox}-exchange:local
+    pull_policy: never
+    command: python -m backend.migrate
+    environment:
+      DATABASE_URL: host=db dbname=exchange user=exchange password=${APP_PASSWORD:?required}
   gateway:
     restart: unless-stopped
     environment:
       <<: *trial
+      DATABASE_URL: host=db dbname=exchange user=exchange_gateway password=${GATEWAY_PASSWORD:?required}
+      ADMIN_MFA_ISSUER: ${ADMIN_MFA_ISSUER:-}
+      ADMIN_MFA_AUDIENCE: ${ADMIN_MFA_AUDIENCE:-}
+      ADMIN_MFA_PUBLIC_KEY: ${ADMIN_MFA_PUBLIC_KEY:-}
+      ADMIN_MFA_SUBJECTS: ${ADMIN_MFA_SUBJECTS:-}
       FORWARDED_ALLOW_IPS: 172.29.71.1
     extra_hosts: ["app.a2aexchange.net:172.29.71.1"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('https://app.a2aexchange.net/api/ready', timeout=2)"]
   worker:
     restart: unless-stopped
-    environment: *trial
+    environment:
+      <<: *trial
+      DATABASE_URL: host=db dbname=exchange user=exchange_worker password=${WORKER_PASSWORD:?required}
   python:
     restart: unless-stopped
     extra_hosts: ["app.a2aexchange.net:172.29.72.1"]

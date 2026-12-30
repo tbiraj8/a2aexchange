@@ -1,0 +1,10 @@
+services:
+  gateway:
+    ports: !reset []
+    healthcheck:
+      test: ["CMD", "python", "-c", "from backend.main import connect; from backend.gateway import ready; ready(connect())"]
+networks:
+  default:
+    ipam: !reset {}
+  sellers:
+    ipam: !reset {}

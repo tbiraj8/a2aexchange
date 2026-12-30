@@ -1,8 +1,8 @@
 #!/bin/bash
 # Run as root on the dedicated host. Emit no credentials or job data.
 set -euo pipefail
+trap '/usr/local/sbin/a2a-alert health' ERR
 cd /home/ubuntu/exchange
-trap 'logger -p daemon.err -t a2a-workspace "Workspace health check failed at line $LINENO"' ERR
 curl -fsS --max-time 8 --resolve app.a2aexchange.net:443:127.0.0.1 https://app.a2aexchange.net/api/ready >/dev/null
 test "$(docker compose ps --status running --services | wc -l)" -eq 5
 docker compose exec -T gateway python - <<'PY'
