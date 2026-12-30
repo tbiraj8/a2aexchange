@@ -103,6 +103,16 @@ header .appearance select {
   }
 }
 @media (max-width: 360px) {
+  header .row {
+    column-gap: 6px;
+  }
+  header .row .brand {
+    font-size: 17px;
+    gap: 6px;
+  }
+  header .row .appearance {
+    margin-right: 0;
+  }
   header .bar .live {
     font-size: 0;
     gap: 0;
@@ -194,6 +204,9 @@ header .appearance select {
     .guide details[open] > summary,
     .dev-menu summary:hover,
     .dev-menu[open] summary,
+    nav a[aria-current],
+    aside a:hover,
+    .bench a,
     .site-directory nav .label,
     .bench summary,
     .preview-bar strong,

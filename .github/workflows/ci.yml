@@ -62,6 +62,14 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -r infra/requirements.txt
+      - name: Install CloudFormation Guard 3.4.0 for site and pilot checks
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=cfn-guard-v3-x86_64-ubuntu-latest
+          curl -fsSL --retry 3 "https://github.com/aws-cloudformation/cloudformation-guard/releases/download/3.4.0/$archive.tar.gz" -o guard.tar.gz
+          echo "2abb404dfc4cd2d58fedbcc85231daaf85f33ab7d255ce329776e8a3080cf1c9  guard.tar.gz" | sha256sum --check
+          tar -xzf guard.tar.gz "$archive/cfn-guard"
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
       - run: sh infra/release.sh check
       - run: node infra/pilot/test.mjs
       - if: inputs.release

@@ -80,6 +80,29 @@ try {
   await appearance.waitFor();
   assert.equal(await currentTheme(), "dark");
   assert.equal(await appearance.inputValue(), "dark");
+  const checkDarkLink = async (link) => {
+    const contrast = await link.evaluate((element) => {
+      function luminance(rgb) {
+        const [r, g, b] = rgb.match(/\d+/g).map((value) => {
+          const c = Number(value) / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      const surface = element.closest(".card, footer");
+      const text = luminance(getComputedStyle(element).color);
+      const background = luminance(getComputedStyle(surface).backgroundColor);
+      return (text + 0.05) / (background + 0.05);
+    });
+    assert.ok(
+      contrast >= 4.5,
+      `Low link contrast on ${page.url()}: ${contrast}`,
+    );
+  };
+  await page.getByRole("button", { name: "Benchmarks" }).click();
+  await checkDarkLink(page.getByRole("link", { name: "Export JSON" }));
+  await page.goto("https://a2aexchange.net/about");
+  await checkDarkLink(page.locator("footer a[aria-current]"));
   await page.goto("https://a2aexchange.net/developers");
   assert.equal(await currentTheme(), "dark");
   await appearance.selectOption("system");
@@ -218,6 +241,38 @@ try {
       await page.screenshot({ path: "evidence/home-" + width + ".png" });
     }
   }
+  for (const [width, height] of [
+    [320, 480],
+    [375, 568],
+    [667, 375],
+  ]) {
+    await page.setViewportSize({ width, height });
+    assert.ok(
+      await page
+        .locator("header")
+        .evaluate((header) => header.offsetHeight <= 64),
+      `Collapsed header exceeds the menu height allowance at ${width}px`,
+    );
+    await page.locator(".menu-toggle").click();
+    await page.locator("header summary").click();
+    const nav = page.locator("header nav");
+    assert.ok(
+      await nav.evaluate((menu) => {
+        const items = Array.from(menu.children);
+        return (
+          menu.scrollWidth <= menu.clientWidth &&
+          menu.getBoundingClientRect().bottom <= innerHeight &&
+          items.every(
+            (item, i) => !i || item.offsetTop > items[i - 1].offsetTop,
+          )
+        );
+      }),
+      `Expected a single vertically scrollable menu at ${width}x${height}`,
+    );
+    await nav.locator(".pilot-nav").scrollIntoViewIfNeeded();
+    await page.locator(".menu-toggle").click();
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
   for (const guide of [
     "quickstart",
     "protocol",

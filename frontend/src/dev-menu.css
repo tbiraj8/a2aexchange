@@ -88,13 +88,17 @@
   }
   header .menu-toggle + nav {
     width: 100%;
-    flex-direction: column;
+    flex-flow: column nowrap;
+    justify-content: flex-start;
     align-items: stretch;
     gap: 0;
     max-height: calc(100dvh - 64px);
     overflow: auto;
     font-size: 17px;
     padding-bottom: 16px;
+  }
+  header nav > * {
+    flex-shrink: 0;
   }
   header nav > a,
   header .dev-menu summary {
