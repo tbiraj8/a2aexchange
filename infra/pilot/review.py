@@ -159,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
         file = (SITE / route.lstrip("/")).resolve()
         if file.parent == SITE / "assets" and file.is_file():
             return self.send(200, file.read_bytes(), {".css": "text/css", ".js": "text/javascript",
-                                                      ".woff2": "font/woff2"}[file.suffix])
+                                                      ".woff2": "font/woff2", ".svg": "image/svg+xml"}[file.suffix])
         self.send(404)
 
     def do_POST(self):

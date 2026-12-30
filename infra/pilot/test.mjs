@@ -34,6 +34,9 @@ try {
     403,
   );
   await page.goto(url + "/#pilot");
+  const icon = await page.locator('link[rel="icon"]').getAttribute("href");
+  const favicon = await page.request.get(new URL(icon, url).href);
+  assert.equal(favicon.headers()["content-type"], "image/svg+xml");
   if (process.env.PILOT_PREVIEW) {
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 780 });
