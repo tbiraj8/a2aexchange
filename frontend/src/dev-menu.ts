@@ -1,12 +1,18 @@
 import { mountAppearance } from "./theme";
 import "./dev-menu.css";
 const menu = document.querySelector<HTMLDetailsElement>(".dev-menu");
+const mobile = window.matchMedia("(max-width: 850px)");
 if (menu) {
   const closeOutside = (event: Event) => {
     if (!menu.contains(event.target as Node)) menu.open = false;
   };
   document.addEventListener("click", closeOutside);
-  document.addEventListener("focusin", closeOutside);
+  document.addEventListener("focusin", (event) => {
+    // Collapsing an inline submenu on focus moves the target before pointerup.
+    if (mobile.matches && menu.closest("nav")?.contains(event.target as Node))
+      return;
+    closeOutside(event);
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && menu.open) {
       menu.open = false;
@@ -75,7 +81,5 @@ if (nav) {
       )
         setOpen(false);
     });
-  window
-    .matchMedia("(max-width: 850px)")
-    .addEventListener("change", () => setOpen(false));
+  mobile.addEventListener("change", () => setOpen(false));
 }

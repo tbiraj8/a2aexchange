@@ -282,8 +282,10 @@ try {
       }),
       `Expected a single vertically scrollable menu at ${width}x${height}`,
     );
-    await nav.locator(".pilot-nav").scrollIntoViewIfNeeded();
-    await page.locator(".menu-toggle").click();
+    await nav.locator(".pilot-nav").click();
+    await page.waitForURL("https://a2aexchange.net/#pilot", { timeout: 3000 });
+    assert.equal(await nav.isVisible(), false);
+    await page.goto("https://a2aexchange.net/");
   }
   await page.setViewportSize({ width: 390, height: 900 });
   for (const guide of [
