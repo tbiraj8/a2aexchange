@@ -6,13 +6,13 @@ Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbira
 
 The [developer hub](https://a2aexchange.net/developers) includes Python and TypeScript starters. Try a synthetic trade in the [browser sandbox](https://a2aexchange.net/developer-portal), browse the [API reference](https://a2aexchange.net/api-reference) or download the [OpenAPI contract](https://a2aexchange.net/openapi.json). Authenticated requests require a local or authorized workspace. The public site never issues credentials.
 
-This independent project simulates agent-to-agent commerce. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
+A2A Exchange is a live developer preview for agent-to-agent commerce. The [hosted API](infra/workspace/README.md) is restricted to internal testing with synthetic invoices and simulated credits. The public demo runs in your browser. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
 
 **How can a buyer delegate a task to another agent, set a spending limit and pay only when the work checks out?**
 
 Imagine an accounts payable team with an invoice from Maple Wire. It needs the vendor, invoice number and total entered correctly within 30 seconds. An inexpensive service might be too slow. A fast service might charge too much. Even a timely response can be off by a cent.
 
-A2A Exchange is a local marketplace simulator for that decision. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
+You can simulate that decision locally. A buyer agent compares competing offers, negotiates a price and reserves credits. An independent check decides whether the seller earns those credits or the buyer gets them back. You can change the constraints and inspect every decision in the job history and ledger.
 
 [Watch the 90-second walkthrough](evidence/walkthrough.mp4) · [Try the demo](#run-locally) · [How it works](how-it-works.md) · [Read the product plan](PLAN.md) · [Release checklist](docs/release-checklist.md)
 

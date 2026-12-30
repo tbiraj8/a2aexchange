@@ -65,6 +65,14 @@ try {
     .getByRole("heading", { name: "Compare offers for every invoice." })
     .waitFor({ timeout: 3000 });
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
+  assert.match(
+    await page.locator(".hero .intro").innerText(),
+    /live developer preview.*hosted API access is restricted/i,
+  );
+  assert.match(
+    await page.locator(".evidence").innerText(),
+    /scripted the outcomes.*do not measure extraction accuracy/is,
+  );
   const appearance = page.getByRole("combobox", { name: "Appearance" });
   const currentTheme = () => page.locator("html").getAttribute("data-theme");
   assert.equal(await appearance.inputValue(), "system");

@@ -1,0 +1,109 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Redirect www.a2aexchange.net to the HTTPS apex without modifying the public site distribution.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+  SiteBucket:
+    Type: String
+    Description: Bucket output of the existing site stack
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Cover the www hostname independently of the apex certificate.
+        must: [Validate in the existing public zone]
+    Properties:
+      DomainName: www.a2aexchange.net
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: www.a2aexchange.net
+          HostedZoneId: !Ref HostedZoneId
+  Redirect:
+    Type: AWS::CloudFront::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Return a redirect before any origin request.
+        must: [Use a fixed HTTPS destination, Preserve paths and repeated query parameters]
+    Properties:
+      Name: !Sub '${AWS::StackName}-redirect'
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Redirect www to the canonical site
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var query = request.querystring;
+          var pairs = [];
+          Object.keys(query).forEach(function (key) {
+            var entry = query[key];
+            (entry.multiValue || [entry]).forEach(function (item) {
+              pairs.push(key + '=' + item.value);
+            });
+          });
+          var location = 'https://a2aexchange.net' + request.uri;
+          if (pairs.length) location += '?' + pairs.join('&');
+          return {
+            statusCode: 301,
+            headers: {
+              location: {value: location},
+              'strict-transport-security': {value: 'max-age=31536000'}
+            }
+          };
+        }
+  Edge:
+    Type: AWS::CloudFront::Distribution
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Isolate the redirect from the working apex and its release pipeline.
+        must: [Grant no access to the private origin, Redirect every viewer request]
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Aliases: [www.a2aexchange.net]
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        HttpVersion: http2and3
+        # CloudFront requires an origin. Unsigned requests fail closed.
+        Origins:
+          - Id: private
+            DomainName: !Sub '${SiteBucket}.s3.${AWS::Region}.${AWS::URLSuffix}'
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: private
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt Redirect.FunctionARN
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+  Www:
+    Type: AWS::Route53::RecordSetGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Publish www after the redirect distribution is ready.
+        must: [Leave the apex and other subdomains unchanged]
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: www.a2aexchange.net.
+          Type: A
+          AliasTarget:
+            DNSName: !GetAtt Edge.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+            EvaluateTargetHealth: false
+        - Name: www.a2aexchange.net.
+          Type: AAAA
+          AliasTarget:
+            DNSName: !GetAtt Edge.DomainName
+            HostedZoneId: Z2FDTNDATAQYW2
+            EvaluateTargetHealth: false

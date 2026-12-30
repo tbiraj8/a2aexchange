@@ -13,9 +13,19 @@ a2aexchange.net  →  CloudFront (HTTPS)  →  private S3 bucket
 
 The site stack manages a bucket, its policy, an origin
 access control, a distribution, a response headers policy, a certificate
-and a conditional Route 53 record group for A and AAAA. Only the apex is
-included. The template uses the [ACM region CloudFront requires](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)
+and a conditional Route 53 record group for A and AAAA. This stack manages only the apex. The template uses the [ACM region CloudFront requires](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html)
 and [signed S3 origin requests](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html).
+
+The separate [www redirect stack](www.yaml) in us-east-1 uses its own ACM
+certificate, CloudFront distribution and IPv4 and IPv6 records. Its viewer
+request function redirects to `https://a2aexchange.net` with the path and
+query parameters. It needs no read access to the private bucket. Site releases
+do not update this stack.
+
+To update the redirect, prepare a CloudFormation change set for
+`a2aexchange-www` using the existing `HostedZoneId` and the `Bucket` output
+of `a2aexchange-site` as `SiteBucket`. Review the changes before execution.
+After deployment, run `sh infra/check-www.sh` to verify HTTP and HTTPS.
 
 The homepage provides developer setup and measured settlement results. The separate /demo page runs the synthetic marketplace in tab memory. Reloading
 resets it. It never connects to the shared FastAPI demo, PostgreSQL or the
