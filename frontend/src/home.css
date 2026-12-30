@@ -112,6 +112,7 @@ p {
   margin-top: 30px;
 }
 .primary {
+  display: inline-block;
   padding: 13px 20px;
   background: #593ed2;
   color: white;
@@ -140,18 +141,18 @@ figcaption span {
   gap: 5px;
   margin: 30px 0 16px;
 }
-i,
-li:before {
+figure i,
+figure li::before {
   background: #a99aff;
   border-radius: 3px;
   aspect-ratio: 1;
 }
-i.refunded,
-li.refunded:before {
+figure i.refunded,
+figure li.refunded::before {
   background: #5ed7bb;
 }
-i.unmatched,
-li.unmatched:before {
+figure i.unmatched,
+figure li.unmatched::before {
   background: #716e89;
 }
 ul {
@@ -161,7 +162,7 @@ ul {
   gap: 5px;
   font-size: 13px;
 }
-li:before {
+figure li::before {
   content: "";
   display: inline-block;
   width: 9px;
@@ -228,7 +229,7 @@ pre {
     gap: 16px;
     font-size: 14px;
   }
-  li:before {
+  figure li::before {
     display: block;
     margin-bottom: 6px;
   }
@@ -354,6 +355,10 @@ pre {
   }
 }
 @media (max-width: 520px) {
+  #application input:not([type="radio"], [type="checkbox"]),
+  #application select {
+    font-size: 16px;
+  }
   #application .pair {
     grid-template-columns: 1fr;
   }
@@ -362,5 +367,66 @@ pre {
   }
   .actions {
     flex-wrap: wrap;
+  }
+}
+
+.site-directory {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, 1fr);
+  align-items: start;
+  padding: 44px 0;
+}
+.site-directory p {
+  max-width: 36ch;
+  color: #56566a;
+}
+.site-directory nav {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+@media (max-width: 850px) {
+  .site-directory {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 28px 12px;
+  }
+  .site-directory > div {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 550px) {
+  .site-directory {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+:focus-visible {
+  outline: 3px solid #6145dd;
+  outline-offset: 4px;
+}
+figure a:focus-visible {
+  outline-color: white;
+}
+.primary:hover:not(:disabled) {
+  background: #4830b6;
+  text-decoration: none;
+}
+h1,
+h2 {
+  text-wrap: balance;
+}
+@media (max-width: 700px) {
+  header nav {
+    justify-content: flex-start;
+    gap: 0 18px;
+  }
+  header nav > a,
+  .dev-menu summary,
+  .site-directory nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .site-directory nav {
+    gap: 2px;
   }
 }

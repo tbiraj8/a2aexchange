@@ -16,3 +16,16 @@ if (menu) {
     menu.open = false;
   });
 }
+
+const contents = document.querySelector(".guide aside");
+if (contents) {
+  const toggle = document.createElement("button");
+  toggle.className = "contents-toggle";
+  toggle.textContent = "On this page";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.addEventListener("click", () => {
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", String(!expanded));
+  });
+  contents.prepend(toggle);
+}

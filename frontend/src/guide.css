@@ -143,3 +143,57 @@ aside a:hover {
     padding: 8px 4px;
   }
 }
+.guide .refund-example {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  font-size: 14px;
+  font-weight: 500;
+}
+.refund-example strong {
+  display: block;
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.guide aside .contents-toggle {
+  display: none;
+}
+@media (max-width: 850px) {
+  .guide {
+    gap: 24px;
+    padding-top: 20px;
+  }
+  .guide aside .contents-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 12px 14px;
+    border: 0;
+    border-radius: 8px;
+    background: #eeedf6;
+    color: #4933ab;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .contents-toggle::after {
+    content: "+";
+  }
+  .contents-toggle[aria-expanded="true"]::after {
+    content: "−";
+  }
+  .contents-toggle[aria-expanded="false"] ~ *,
+  .contents-toggle ~ .label,
+  .guide aside hr {
+    display: none;
+  }
+  .guide aside {
+    width: 100%;
+    gap: 0;
+  }
+  .guide aside a {
+    width: 100%;
+    padding: 10px 14px;
+    border-bottom: 1px solid #dcdce4;
+  }
+}

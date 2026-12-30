@@ -1,6 +1,6 @@
 // Serve only the hosted build via Playwright routing. No live AWS calls.
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const policy = readFileSync(
   new URL("site.yaml", import.meta.url),
@@ -15,6 +15,11 @@ try {
     if (m.type() === "error") errors.push(m.text());
   });
   const applications = [];
+  const publicPages = readdirSync(
+    new URL("../frontend/dist-hosted/", import.meta.url),
+  )
+    .filter((file) => file.endsWith(".html"))
+    .map((file) => (file === "index.html" ? "/" : "/" + file.slice(0, -5)));
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.href === "https://pilot.a2aexchange.net/applications") {
@@ -29,24 +34,11 @@ try {
       applications.push(route.request().postDataJSON());
       return route.fulfill({ status: 202, headers, body: "{}" });
     }
-    const pages = [
-      "/demo",
-      "/quickstart",
-      "/protocol",
-      "/about",
-      "/security",
-      "/how-it-works",
-      "/benchmarks",
-      "/developers",
-      "/developer-portal",
-      "/api-reference",
-    ];
     if (
       url.origin !== "https://a2aexchange.net" ||
       !(
-        url.pathname === "/" ||
         url.pathname === "/openapi.json" ||
-        pages.includes(url.pathname) ||
+        publicPages.includes(url.pathname) ||
         url.pathname.startsWith("/assets/")
       )
     ) {
@@ -56,7 +48,7 @@ try {
     const file =
       url.pathname === "/"
         ? "index.html"
-        : pages.includes(url.pathname)
+        : publicPages.includes(url.pathname)
           ? url.pathname.slice(1) + ".html"
           : url.pathname.slice(1);
     return route.fulfill({
@@ -96,6 +88,17 @@ try {
   await page.getByRole("link", { name: "Join the pilot" }).click();
   assert.equal(new URL(page.url()).hash, "#pilot");
   const pilot = page.getByRole("region", { name: "Join the pilot" });
+  const note = pilot.locator('input[name="note"]');
+  await pilot.getByRole("combobox").selectOption("100–999");
+  await note.fill("Buyer draft");
+  await pilot.getByRole("radio", { name: "Seller" }).check();
+  assert.equal(await note.inputValue(), "");
+  assert.equal(await pilot.getByRole("combobox").inputValue(), "");
+  await note.fill("Seller draft");
+  await pilot.getByRole("radio", { name: "Buyer" }).check();
+  assert.equal(await note.inputValue(), "Buyer draft");
+  assert.equal(await pilot.getByRole("combobox").inputValue(), "100–999");
+  await note.clear();
   for (const role of ["buyer", "seller"]) {
     await pilot.getByRole("radio", { name: role }).check();
     await pilot.getByLabel("Name", { exact: true }).fill("Test User");
@@ -135,6 +138,17 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    if (route === "about") {
+      const contents = page.getByRole("button", { name: "On this page" });
+      const sdk = page.locator('aside a[href="#sdk"]');
+      assert.equal(await sdk.isVisible(), false);
+      await contents.press("Enter");
+      assert.ok(await sdk.isVisible());
+      await contents.press("Space");
+      assert.equal(await sdk.isVisible(), false);
+      await page.setViewportSize({ width: 1280, height: 850 });
+      assert.ok(await sdk.isVisible());
+    }
     await page.locator("header .brand").click();
   }
   await page.reload();
@@ -146,6 +160,16 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    const links = page.locator('footer a[href^="/"]:visible');
+    const paths = await links.evaluateAll((items) =>
+      items.map((a) => a.getAttribute("href")),
+    );
+    for (const route of publicPages) {
+      assert.ok(
+        paths.includes(route),
+        `Missing footer link to ${route} at ${width}px`,
+      );
+    }
     if (process.env.HOME_SCREENSHOT) {
       await pilot.screenshot({ path: "evidence/pilot-" + width + ".png" });
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -199,7 +223,6 @@ try {
         "seller.py": "backend/starters/seller.py",
         "seller.ts": "backend/starters/seller.ts",
         "LICENSE.txt": "LICENSE",
-
       })) {
         const [download] = await Promise.all([
           page.waitForEvent("download", { timeout: 5000 }),

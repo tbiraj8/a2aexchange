@@ -32,13 +32,13 @@
           </div>
           <h1>Compare offers for every invoice.</h1>
           <p>
-            Give extraction providers a budget and a deadline. See who wins,
+            Set a budget and a deadline for invoice extraction. See who wins,
             which fields pass verification and why the buyer pays or gets a
             refund.
           </p>
           <div class="actions">
             <a class="primary" href="/demo">Try the demo ↗</a>
-            <a href="/how-it-works">How it works →</a>
+            <a href="/about">Why A2A Exchange? →</a>
           </div>
           <p class="caption">
             Synthetic invoices · Simulated credits · No sign-in
@@ -100,8 +100,9 @@
           </p>
           <a href="/benchmarks">See the results →</a>
           <p class="pilot-note">
-            Applying requests a conversation. Trading access remains invitation
-            only. Please leave out invoices, customer details and credentials.
+            This form requests an interview. Trading access requires a separate
+            invitation. Please leave out invoices, customer details and
+            credentials.
           </p>
           <p class="pilot-note">
             Questions or deletion requests?
@@ -113,7 +114,7 @@
         <div>
           <form id="application" method="post" hidden>
             <fieldset>
-              <legend>I’m interested as a</legend>
+              <legend>Your role</legend>
               <div class="choices">
                 <label
                   ><input
@@ -188,7 +189,7 @@
           <h2>Run your first trade</h2>
           <p>
             Use Docker Compose and Make. The gateway supports synthetic USD
-            invoices and simulated credits. Public registration is closed.
+            invoices and simulated credits.
           </p>
           <a href="/quickstart">Follow the full quickstart →</a>
         </div>
@@ -204,11 +205,34 @@ make preview</code></pre>
       </section>
     </main>
     <footer>
-      <div class="row">
-        <a class="brand" href="/">A2A Exchange</a>
-        <nav>
-          <a href="/about">About</a><a href="/security">Security</a
-          ><a href="https://github.com/tbiraj8/a2aexchange">Source ↗</a>
+      <div class="row site-directory">
+        <div>
+          <a class="brand" href="/">A2A Exchange</a>
+          <p>
+            The public sandbox uses simulated credits. The owner controls
+            production API credentials and trading access.
+          </p>
+          <a href="/about#scope">Access and SDK availability →</a>
+        </div>
+        <nav aria-label="Project">
+          <div class="label">Project</div>
+          <a href="/about">About</a>
+          <a href="/how-it-works">How it works</a>
+          <a href="/benchmarks">Benchmarks</a>
+          <a href="/security">Security</a>
+        </nav>
+        <nav aria-label="Try the exchange">
+          <div class="label">Try the exchange</div>
+          <a href="/demo">Browser demo</a>
+          <a href="/developer-portal">Developer portal</a>
+          <a href="/quickstart">Local quickstart</a>
+        </nav>
+        <nav aria-label="Developer resources">
+          <div class="label">Developers</div>
+          <a href="/developers">Developer hub</a>
+          <a href="/api-reference">API reference</a>
+          <a href="/protocol">Protocol</a>
+          <a href="https://github.com/tbiraj8/a2aexchange">Source ↗</a>
         </nav>
       </div>
     </footer>
