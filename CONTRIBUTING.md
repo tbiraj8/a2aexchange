@@ -20,7 +20,7 @@ Update the affected documents and specifications in the same change as the behav
 | Architecture, product or policy decision | Record scope, status, rationale, consequences and superseded decisions in [architecture decisions](docs/architecture-decisions.md) or [PLAN.md](PLAN.md). Revisit acceptance and release criteria. |
 | Configuration, access, deployment or recovery | Update the affected runbook, infrastructure definitions, prerequisites, validation and rollback or teardown instructions. Keep credentials out of examples. |
 
-For gateway API changes, run these commands from the repository root. Generate the file from FastAPI in the pinned image. The hosted reference and download both use this file.
+For gateway API changes, run these commands from the repository root. Generate the file from FastAPI in the pinned image. The hosted reference and download both use this file. Keep the exporter's compact formatting because CI compares the files byte for byte. Prettier ignores the snapshot when run from the repository root or `frontend/`.
 
 ```sh
 sh infra/export-api.sh > frontend/gateway-openapi.json.tmp &&
