@@ -4,6 +4,11 @@
 
 Checked items have implementation, tests or saved evidence in the repository. Open items need completion or evidence for the release candidate. Record the commit, date, environment and result when checking them off. Keep participant identities and raw invoices private.
 
+## Documentation review for each change
+
+- [ ] Follow the [documentation and contract checklist](../CONTRIBUTING.md#documentation-and-contracts). Check user instructions, current decisions, runbooks, examples and screenshots against the candidate.
+- [ ] For gateway changes, verify the exported OpenAPI file matches the checked-in artifact and run the contract tests. Record any migration steps and distinguish local validation from deployed behavior.
+
 ## Implementation order
 
 **Next iteration — A02.** Take one ID at a time. Check existing code and tests first, implement the missing behavior, run the acceptance checks and update the [iteration log](#iteration-log). Check the box only on passing evidence. Move the pointer to the next available ID. Recheck affected items when the candidate changes.

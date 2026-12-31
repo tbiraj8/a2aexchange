@@ -1,0 +1,13 @@
+services:
+  gateway:
+    env_file: !reset []
+    environment:
+      FORWARDED_ALLOW_IPS: 127.0.0.1
+    ports: !reset []
+    healthcheck:
+      test: ["CMD", "python", "-c", "from backend.main import connect; from backend.gateway import ready; ready(connect())"]
+networks:
+  default:
+    ipam: !reset {}
+  sellers:
+    ipam: !reset {}

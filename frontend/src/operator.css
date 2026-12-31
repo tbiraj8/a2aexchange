@@ -1,0 +1,648 @@
+.op-console {
+  --muted: #5d657a;
+  --line: #e2e5ef;
+  --purple: #5a3ccd;
+  font:
+    14px/1.45 "Inter Variable",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  background: #f6f7fb;
+  color: #20243a;
+  display: grid;
+  grid-template-columns: 222px minmax(0, 1fr);
+  min-height: 100dvh;
+  & button,
+  & select,
+  & .op-tools label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    border-radius: 9px;
+    padding: 0 13px;
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+  }
+  & button:hover:not(:disabled),
+  & summary:hover {
+    background: #f5f3ff;
+    color: var(--purple);
+  }
+  & button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  & :focus-visible {
+    outline: 3px solid #765bec;
+    outline-offset: 2px;
+  }
+  & h1:focus {
+    outline: none;
+  }
+  .op-warning,
+  .op-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .op-warning {
+    justify-content: flex-start;
+    padding: 12px 16px;
+    background: #fff2d9;
+    color: #774305;
+    border-radius: 10px;
+  }
+  .op-counter {
+    text-align: right;
+    margin: 0 0 18px;
+  }
+  & h1 {
+    font-size: 28px;
+    letter-spacing: -1px;
+  }
+  & h2 {
+    font-size: 17px;
+    gap: 10px;
+    letter-spacing: -0.45px;
+  }
+  & small,
+  & time,
+  & p {
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 430;
+    letter-spacing: normal;
+  }
+  & small {
+    margin-top: 3px;
+  }
+  & p {
+    margin: 12px 0;
+    line-height: 1.6;
+  }
+  & strong {
+    font-weight: 620;
+  }
+  & aside {
+    background: white;
+    border-right: 1px solid var(--line);
+    padding: 30px 14px 16px;
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow: auto;
+  }
+  .op-logo,
+  .op-user,
+  .op-head,
+  .op-buttons,
+  .op-agent,
+  & summary,
+  .op-control,
+  .op-notice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .op-logo {
+    font-size: 19px;
+    font-weight: 740;
+    letter-spacing: -0.9px;
+    padding-left: 9px;
+  }
+  .op-logo i {
+    display: grid;
+    place-items: center;
+    background: var(--purple);
+    color: white;
+    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    transform: rotate(-7deg);
+  }
+  .op-caption {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.25px;
+    font-weight: 650;
+    color: var(--muted);
+    margin: 42px 13px 14px;
+  }
+  & [role="navigation"] button {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 13px;
+    margin-bottom: 5px;
+    color: #505871;
+    font-size: 14px;
+  }
+  & [role="navigation"] [aria-current] {
+    color: var(--purple);
+    background: #f0edff;
+  }
+  .op-user {
+    border-top: 1px solid var(--line);
+    padding: 18px 0 0 7px;
+    margin-top: auto;
+    font-weight: 600;
+    gap: 7px;
+  }
+  .op-user small {
+    font-size: 11px;
+  }
+  .op-user button {
+    color: var(--muted);
+  }
+  & main {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 30px clamp(18px, 3vw, 44px);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .op-head,
+  .op-control {
+    justify-content: space-between;
+  }
+  .op-buttons {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .op-buttons button,
+  .op-control button,
+  & select,
+  .op-tools label {
+    background: white;
+    border: 1px solid #d9dcea;
+    box-shadow: 0 1px 2px #23274a06;
+  }
+  .op-buttons [aria-pressed="true"] {
+    color: var(--purple);
+  }
+  .op-buttons [aria-label="Refresh"] {
+    padding: 0;
+    width: 44px;
+  }
+  .op-error,
+  .op-notice,
+  .op-control {
+    padding: 12px 18px;
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .op-control .op-status {
+    margin-right: 14px;
+  }
+  .op-error,
+  & [role="alert"] {
+    background: #fff1ee;
+    color: #9a271c;
+  }
+  .op-notice,
+  .op-ok {
+    color: #097757;
+  }
+  .op-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    background: #eef0f7;
+    padding: 5px 10px;
+    border-radius: 30px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .op-status:before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .good {
+    background: #e2f8f0;
+    color: #09684d;
+  }
+  .bad {
+    background: #ffedea;
+    color: #a33124;
+  }
+  .warn {
+    background: #fff2d9;
+    color: #8a4b05;
+  }
+  .op-metrics,
+  .op-pair {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .op-panel,
+  .op-metrics button {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    padding: 17px 21px;
+    box-shadow: 0 2px 4px #20243a04;
+  }
+  .op-metrics button {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .op-metrics button span,
+  .op-metrics small,
+  .op-metrics strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .op-metrics button span {
+    color: #51576e;
+  }
+  .op-metrics span svg {
+    color: var(--purple);
+  }
+  .op-metrics strong {
+    font-size: 27px;
+    letter-spacing: -1px;
+    height: 40px;
+    margin-top: 9px;
+  }
+  .op-metrics button:last-child strong {
+    font-size: clamp(16px, 1.65vw, 23px);
+    letter-spacing: -0.6px;
+  }
+  .op-metrics small svg,
+  .op-link svg {
+    width: 15px;
+  }
+  .op-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .op-link {
+    color: var(--purple);
+    padding: 0 4px;
+  }
+  .op-panel > .op-head {
+    min-height: 44px;
+    margin-bottom: 8px;
+  }
+  .op-breakdown {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: 5%;
+    padding: 0 1%;
+  }
+  .op-ring {
+    position: relative;
+    width: 46%;
+    max-width: 188px;
+    cursor: pointer;
+  }
+  .op-ring svg {
+    display: block;
+    width: 100%;
+  }
+  .op-ring div {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .op-ring strong {
+    font-size: 27px;
+    color: #20243a;
+    letter-spacing: -1px;
+  }
+  .op-legend {
+    width: 48%;
+  }
+  .op-legend button {
+    width: 100%;
+    min-height: 35px;
+    font-weight: 470;
+    padding: 0 7px;
+  }
+  .op-legend strong {
+    margin-left: auto;
+  }
+  .op-legend i {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+  }
+  .op-c0 {
+    stroke: #6749dc;
+    background: #6749dc;
+  }
+  .op-c1 {
+    stroke: #15ac96;
+    background: #15ac96;
+  }
+  .op-c2 {
+    stroke: #4892ee;
+    background: #4892ee;
+  }
+  .op-c3 {
+    stroke: #f5ad46;
+    background: #f5ad46;
+  }
+  .op-c4 {
+    stroke: #e96d70;
+    background: #e96d70;
+  }
+  .op-c5 {
+    stroke: #a6aec5;
+    background: #a6aec5;
+  }
+  .op-legend .highlight {
+    background: #f5f3ff;
+  }
+  .op-agent,
+  & summary {
+    padding: 14px 0;
+    min-height: 70px;
+  }
+  .op-agent + .op-agent,
+  & details + details {
+    border-top: 1px solid var(--line);
+  }
+  .op-avatar {
+    width: 37px;
+    height: 37px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    background: #edf2fc;
+    color: #3860a1;
+    font-size: 12px;
+    font-weight: 650;
+    border-radius: 11px;
+  }
+  .op-avatar.seller {
+    background: #f0edff;
+    color: #5637bf;
+  }
+  .op-avatar.buyer {
+    background: #e3f7f5;
+    color: #16766b;
+  }
+  .op-grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .op-agent-stats,
+  .op-balance {
+    text-align: right;
+    margin-right: 3%;
+  }
+  & summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  & summary::-webkit-details-marker {
+    display: none;
+  }
+  & details[open] summary > svg:last-child {
+    transform: rotate(90deg);
+  }
+  .op-inset,
+  & dl {
+    padding: 16px;
+    background: #f6f7fb;
+    border-radius: 10px;
+    margin: 8px 0;
+  }
+  & dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px;
+  }
+  & dd {
+    margin: 0;
+  }
+  & dt {
+    color: var(--muted);
+  }
+  .op-tools label {
+    flex: 1;
+    min-width: 180px;
+    justify-content: start;
+  }
+  & :is(input, select) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .op-tools input {
+    background: white;
+    font-size: 14px;
+    flex: 1;
+    border: none;
+    padding: 4px;
+  }
+  & dialog {
+    border: 0;
+    border-radius: 18px;
+    padding: 24px;
+    width: min(470px, 94vw);
+    color: inherit;
+  }
+  & dialog::backdrop {
+    background: #171a3566;
+  }
+  & dialog label {
+    display: block;
+    font-weight: 560;
+  }
+  & textarea {
+    display: block;
+    width: 100%;
+    margin: 8px 0 4px;
+    padding: 12px;
+    font: inherit;
+    font-weight: 400;
+    border: 1px solid #bfc3d3;
+    border-radius: 9px;
+    resize: vertical;
+  }
+  & dialog .op-buttons {
+    justify-content: end;
+  }
+  .op-danger {
+    color: #a63420;
+  }
+  .op-buttons .op-stop,
+  .op-buttons .op-start {
+    color: white;
+    background: #b33327;
+  }
+  .op-buttons .op-start {
+    background: var(--purple);
+  }
+  .op-buttons .op-stop:hover:not(:disabled) {
+    background: #90221b;
+    color: white;
+  }
+  .op-buttons .op-start:hover:not(:disabled) {
+    background: #452bb5;
+    color: white;
+  }
+  @media (pointer: coarse) {
+    .op-legend button {
+      min-height: 44px;
+    }
+  }
+  @media (max-width: 1100px) {
+    grid-template-columns: minmax(0, 1fr);
+    & aside {
+      position: static;
+      height: auto;
+      padding: 12px 20px 6px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .op-caption {
+      display: none;
+    }
+    .op-user {
+      grid-area: 1/2;
+      border: 0;
+      padding: 0;
+    }
+    & [role="navigation"] {
+      display: flex;
+      grid-column: 1/-1;
+      margin-top: 10px;
+    }
+    & [role="navigation"] button {
+      justify-content: center;
+    }
+  }
+  @media (max-width: 840px) {
+    .op-pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .op-metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .op-control .op-status {
+      display: flex;
+      width: fit-content;
+      margin-bottom: 6px;
+    }
+    .op-legend button {
+      min-height: 44px;
+    }
+  }
+  @media (max-width: 620px) {
+    & main {
+      padding: 18px 12px;
+      gap: 12px;
+    }
+    & aside {
+      padding: 9px 6px 0;
+    }
+    .op-user .op-grow,
+    .op-user > svg {
+      display: none;
+    }
+    & [role="navigation"] button {
+      font-size: clamp(10px, 2.8vw, 12px);
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 0;
+    }
+    .op-top,
+    .op-control {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    & h1 {
+      font-size: 24px;
+    }
+    .op-top .op-buttons button:first-child {
+      flex: 1;
+    }
+    .op-metrics,
+    .op-pair {
+      gap: 10px;
+    }
+    .op-metrics button,
+    .op-panel,
+    .op-control {
+      padding: 12px;
+    }
+    .op-metrics strong {
+      font-size: 23px;
+      margin-top: 5px;
+    }
+    .op-metrics small,
+    & small,
+    & time {
+      font-size: 12px;
+    }
+    .op-metrics button span {
+      font-size: 12px;
+    }
+    .op-metrics button:last-child strong {
+      font-size: 15px;
+      gap: 4px;
+    }
+    .op-agent,
+    & summary {
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .op-agent-stats,
+    .op-balance,
+    & time {
+      order: 2;
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .op-avatar {
+      width: 30px;
+      height: 30px;
+    }
+    .op-tools label {
+      flex-basis: 100%;
+    }
+    .op-tools input,
+    & select,
+    & textarea {
+      font-size: 16px;
+    }
+    .op-ring strong {
+      font-size: 20px;
+    }
+    .op-status {
+      padding: 4px 7px;
+      font-size: 11px;
+    }
+  }
+}

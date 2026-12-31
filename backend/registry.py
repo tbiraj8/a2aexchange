@@ -49,6 +49,18 @@ def principal(db, account, role=None):
     return row
 
 
+def seller_health(db, workspace):
+    """Separate active seller heartbeats from offer eligibility and capacity."""
+    return db.execute("""
+        SELECT count(*) AS eligible,
+               count(*) FILTER (WHERE heartbeat > clock_timestamp()-interval '60 seconds') AS live,
+               count(*) FILTER (WHERE capacity > (SELECT count(*) FROM jobs
+                   WHERE seller=p.account AND state='RESERVED')) AS free
+          FROM principals p WHERE workspace=%s AND role='seller'
+          AND NOT paused AND NOT revoked AND expires_at>clock_timestamp()
+    """, (workspace,)).fetchone()
+
+
 def discover(db, workspace, skill=SKILL):
     return db.execute(
         """SELECT account AS id,skill,quote,eta,capacity FROM principals p
@@ -121,7 +133,8 @@ if __name__ == "__main__":
     parser.add_argument("--name")
     parser.add_argument("--rotate", action="store_true")
     args = parser.parse_args()
-    initialize()
+    if os.getenv("MIGRATE_ON_STARTUP", "1") != "0":
+        initialize()
     principal_name = args.name or args.role
     with connect() as db:
         if args.rotate:

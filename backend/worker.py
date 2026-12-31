@@ -1,3 +1,4 @@
+import os
 import logging
 import signal
 import threading
@@ -40,7 +41,7 @@ def run_worker(
     previous_handlers = _install_stop_handlers(stop_event)
     try:
         backoff = poll_interval
-        while not stop_event.is_set():
+        while os.getenv("MIGRATE_ON_STARTUP", "1") != "0" and not stop_event.is_set():
             try:
                 initialize()
                 break

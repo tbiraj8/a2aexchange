@@ -222,3 +222,122 @@ class Task(BaseModel):
 
 class Submitted(BaseModel):
     task: Task
+
+
+class AwardStatus(BaseModel):
+    awards_paused: bool
+    paused_reason: str | None = Field(description="Reason for the latest pause or resume.")
+    updated_by: str | None
+    updated_at: datetime | None
+
+
+class SuspensionStatus(BaseModel):
+    workspace: str
+    suspended: bool
+    reason: str | None
+    updated_by: str | None
+    updated_at: datetime | None
+
+
+class OperatorWorkspace(BaseModel):
+    workspace: str
+    buyer_account: str
+    credits: int = Field(description="Available buyer credits, excluding holds.")
+    suspended: bool
+    suspended_reason: str | None
+    held: int
+    active_jobs: int = Field(description="Open plus reserved jobs.")
+    overdue_jobs: int = Field(description="Reservations past their review or delivery deadline.")
+    paid: int
+    refunded: int
+    unmatched: int
+    unfunded: int
+    canceled: int
+    reconciled: bool
+    discrepancy_count: int
+
+
+class OperatorAgent(BaseModel):
+    workspace: str
+    account: str
+    role: Literal["buyer", "seller"]
+    credits: int
+    capacity: int | None = Field(description="Seller slots. Null for buyers.")
+    in_use: int
+    heartbeat: datetime | None
+    status: Literal[
+        "Revoked", "Expired", "Suspended", "Paused", "Active", "Offline", "Busy", "Online"
+    ] = Field(description="Busy sellers have a fresh heartbeat but no free slots.")
+
+
+class OperatorJob(BaseModel):
+    id: UUID
+    workspace: str
+    state: Outcome
+    buyer_account: str
+    seller: str | None
+    created_at: datetime
+    price: int | None
+    reserved: int
+    settled_at: datetime | None
+    overdue: bool
+
+
+class OperatorOverview(BaseModel):
+    controls: AwardStatus
+    reconciled: bool
+    workspaces: list[OperatorWorkspace]
+    agents: list[OperatorAgent]
+    jobs: list[OperatorJob] = Field(max_length=100, description="Newest inbox jobs across workspaces.")
+
+
+class AuditEvent(BaseModel):
+    id: int
+    at: datetime
+    actor: str
+    workspace: str | None
+    action: str
+    target: str | None
+    before_state: dict[str, object] | None
+    after_state: dict[str, object] | None
+    reason: str | None
+    correlation_id: str | None
+
+
+class OperatorAudit(BaseModel):
+    events: list[AuditEvent]
+    next_before_id: int | None = Field(description="Pass as before_id for the next page. Null ends paging.")
+
+
+class MissingAccount(BaseModel):
+    kind: Literal["missing_account"]
+    account: str
+    expected: int
+
+
+class BalanceMismatch(BaseModel):
+    kind: Literal["balance_mismatch"]
+    account: str
+    expected: int
+    actual: int
+
+
+class JobMismatch(BaseModel):
+    kind: Literal["unexpected_transfer", "reserve_mismatch", "settlement_mismatch"]
+    job_id: UUID
+    state: Outcome
+
+
+class WorkspaceReconciliation(BaseModel):
+    workspace: str
+    ok: bool
+    accounts_checked: int
+    jobs_checked: int
+    discrepancies: list[Annotated[
+        MissingAccount | BalanceMismatch | JobMismatch, Field(discriminator="kind")
+    ]]
+
+
+class OperatorReconciliation(BaseModel):
+    ok: bool
+    workspaces: list[WorkspaceReconciliation]

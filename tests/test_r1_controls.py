@@ -769,3 +769,149 @@ def test_layout_history_changes_ranking_without_disclosing_group_to_sellers(api)
         key = seller if expected == "a:fourth" else rival
         prompts = api.get(f"/agents/{expected}/messages", headers=key).json()
         assert any(p["job_id"] == job and p["kind"] == "counter" for p in prompts)
+
+
+def test_trial_requires_recent_bound_mfa_for_privileged_roles(api, monkeypatch):
+    import time
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    owner, buyer, _, operator = setup(api)
+    monkeypatch.setenv("EXCHANGE_MODE", "trial")
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setenv("ADMIN_MFA_PUBLIC_KEY", key.public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode())
+    monkeypatch.setenv("ADMIN_MFA_ISSUER", "https://issuer.example")
+    monkeypatch.setenv("ADMIN_MFA_AUDIENCE", "exchange-admin")
+    monkeypatch.setenv("ADMIN_MFA_SUBJECTS", '{"platform:operator":"user1","a:owner":"user2"}')
+    now = int(time.time())
+    claims = dict(iss="https://issuer.example", aud="exchange-admin", sub="user1",
+                  auth_time=now, amr=["mfa"], iat=now, exp=now + 300)
+
+    def proof(**changes):
+        return {"X-Exchange-MFA": jwt.encode(claims | changes, key, algorithm="RS256")}
+
+    with TestClient(app, base_url="https://testserver") as secure:
+        endpoint = "/operator/reconciliation"
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        wrong_signature = {"X-Exchange-MFA": jwt.encode(claims, other_key, algorithm="RS256")}
+        for extra in ({}, wrong_signature, proof(amr=["pwd"]), proof(auth_time=now-301), proof(sub="user2"),
+                      proof(aud="other"), proof(iss="https://other.example"), proof(exp=now-1)):
+            assert secure.get(endpoint, headers=operator | extra).status_code == 403
+        assert secure.get(endpoint, headers=operator | proof()).is_success
+        assert secure.get("/operations", headers=owner).status_code == 403
+        assert secure.get("/operations", headers=owner | proof(sub="user2")).is_success
+        assert secure.get("/workspace", headers=buyer).is_success
+        assert secure.get("/ready").is_success
+        for field, value in [("SUBJECTS", "{}"), ("PUBLIC_KEY", "broken"),
+                             ("ISSUER", "http://issuer.example"), ("AUDIENCE", " ")]:
+            with monkeypatch.context() as bad:
+                bad.setenv("ADMIN_MFA_" + field, value)
+                assert secure.get("/ready").status_code == 503
+        monkeypatch.delenv("ADMIN_MFA_ISSUER")
+        assert secure.get(endpoint, headers=operator | proof()).status_code == 503
+
+
+def test_busy_seller_heartbeat_is_independent_of_offer_eligibility(api):
+    from backend.registry import discover, seller_health
+
+    _, buyer, seller, _ = setup(api, capacity=1)
+    job = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", job, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", job, "decision", accept=True).is_success
+    with connect() as db:
+        assert not discover(db, "a")
+        assert seller_health(db, "a") == {"eligible": 1, "live": 1, "free": 0}
+        db.execute("UPDATE principals SET heartbeat=NULL WHERE account='a:fourth'")
+        assert seller_health(db, "a")["live"] == 0
+        db.execute("UPDATE principals SET paused=true WHERE account='a:fourth'")
+        assert seller_health(db, "a")["eligible"] == 0
+
+
+def test_operator_monitors_assignments_capacity_and_settlement_without_private_data(api):
+    owner, buyer, seller, operator = setup(api, capacity=1)
+    for headers_ in (owner, buyer, seller):
+        assert api.get("/operator/overview", headers=headers_).status_code == 403
+    job = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", job, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", job, "decision", accept=True).is_success
+    overview = api.get("/operator/overview", headers=operator).json()
+    agent = next(a for a in overview["agents"] if a["role"] == "seller")
+    assert agent["status"] == "Busy" and agent["in_use"] == agent["capacity"] == 1
+    assert overview["jobs"][0]["id"] == job and overview["jobs"][0]["reserved"] == 7
+    aid = api.get(f"/jobs/{job}/receipt", headers=seller).json()["assignment_id"]
+    assert respond(api, seller, "a:fourth", job, "ack", assignment_id=aid).is_success
+    assert deliver_demo(api, seller, job, aid).is_success
+    overview = api.get("/operator/overview", headers=operator).json()
+    assert overview["workspaces"][0]["paid"] == 1
+    assert overview["jobs"][0]["state"] == "PAID" and overview["jobs"][0]["settled_at"]
+    assert sum(a["credits"] for a in overview["agents"]) == 100
+    assert next(a for a in overview["agents"] if a["role"] == "seller")["status"] == "Online"
+    for private in ("token_hash", "invoice_id", "document", "bids", "delivery", "Maple Wire"):
+        assert private not in json.dumps(overview)
+
+
+
+def test_new_gateway_json_success_responses_have_schemas():
+    # Existing gaps only. Remove entries as those routes acquire contracts.
+    legacy = {
+        "GET /.well-known/agent-card.json 200",
+        "GET /.well-known/marketplace.json 200",
+        "GET /developer/starters/{language} 200",
+        "POST /documents 201",
+        "DELETE /documents/{key} 200",
+        "PUT /grant 200",
+        "GET /jobs/{job_id}/input/{assignment} 200",
+        "POST /jobs/{job_id}/processing 200",
+        "PUT /jobs/{job_id}/review 200",
+        "GET /operations 200",
+        "GET /operations/audit 200",
+        "GET /operations/jobs 200",
+        "GET /operations/jobs/{job_id} 200",
+        "PUT /operations/limits 200",
+        "PUT /operations/objectives 200",
+        "GET /operations/reconciliation 200",
+        "GET /operations/statement 200",
+        "GET /ready 200",
+        "POST /registry/{account}/{action} 200",
+        "GET /seller/workspace 200",
+        "GET /workspace 200",
+        "GET /workspace/activity 200",
+        "GET /workspace/jobs 200",
+    }
+    missing = {
+        f"{method.upper()} {path} {status}"
+        for path, operations in app.openapi()["paths"].items()
+        for method, operation in operations.items()
+        for status, response in operation.get("responses", {}).items()
+        for media, body in response.get("content", {}).items()
+        if status.startswith("2") and media.endswith("json") and not body.get("schema")
+    }
+    assert missing == legacy
+
+
+def test_operator_contract_describes_dashboard_and_controls():
+    spec = app.openapi()
+    models = spec["components"]["schemas"]
+    for method, path, model in [
+        ("get", "overview", "OperatorOverview"),
+        ("get", "audit", "OperatorAudit"),
+        ("get", "reconciliation", "OperatorReconciliation"),
+        ("put", "awards", "AwardStatus"),
+        ("put", "workspaces/{workspace}/suspension", "SuspensionStatus"),
+    ]:
+        op = spec["paths"]["/operator/" + path][method]
+        assert op["security"] and "Operator only" in op["description"]
+        response = op["responses"]["200"]["content"]["application/json"]
+        assert response["schema"]["$ref"] == "#/components/schemas/" + model
+    assert models["OperatorOverview"]["properties"]["jobs"]["maxItems"] == 100
+    for model, fields in {
+        "OperatorOverview": "controls reconciled workspaces agents jobs",
+        "OperatorWorkspace": "held overdue_jobs canceled discrepancy_count",
+        "OperatorAgent": "heartbeat status capacity in_use credits",
+        "OperatorJob": "id state reserved price settled_at overdue",
+        "OperatorAudit": "events next_before_id",
+        "OperatorReconciliation": "ok workspaces",
+    }.items():
+        assert set(fields.split()) <= set(models[model]["required"])

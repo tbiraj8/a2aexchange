@@ -60,11 +60,44 @@ try {
       },
     });
   });
+  const checkWorkspaceLogin = async () => {
+    const link = page
+      .locator("header")
+      .getByRole("link", { name: "Sign in to the private workspace" });
+    assert.equal(
+      await link.getAttribute("href"),
+      "https://app.a2aexchange.net/",
+    );
+    assert(await link.isVisible());
+    assert(
+      await link.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.left >= 0 &&
+          r.right <= innerWidth &&
+          r.height >= 40 &&
+          el.contains(
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+          )
+        );
+      }),
+      "Workspace sign-in must be visible and clickable",
+    );
+  };
   await page.goto("https://a2aexchange.net/");
   await page
     .getByRole("heading", { name: "Compare offers for every invoice." })
     .waitFor({ timeout: 3000 });
+  await checkWorkspaceLogin();
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
+  assert.match(
+    await page.locator(".hero .intro").innerText(),
+    /live developer preview.*hosted API access is restricted/i,
+  );
+  assert.match(
+    await page.locator(".evidence").innerText(),
+    /scripted the outcomes.*do not measure extraction accuracy/is,
+  );
   const appearance = page.getByRole("combobox", { name: "Appearance" });
   const currentTheme = () => page.locator("html").getAttribute("data-theme");
   assert.equal(await appearance.inputValue(), "system");
@@ -247,6 +280,7 @@ try {
     [667, 375],
   ]) {
     await page.setViewportSize({ width, height });
+    await checkWorkspaceLogin();
     if (width === 320) {
       // macOS defaults to the system font. Also exercise the wider Linux CI font.
       assert.ok(
@@ -368,6 +402,15 @@ try {
       );
       await page.locator("#role").selectOption("Seller");
       assert.equal(await endpoint.count(), 0);
+      await page.locator("#role").selectOption("Operator");
+      await page.locator("#search").fill("get /operator/overview");
+      assert.equal(await endpoint.count(), 1);
+      await endpoint.locator("summary").first().click();
+      for (const name of ["OperatorOverview", "OperatorAgent", "OperatorJob"]) {
+        await endpoint
+          .getByText("Model · " + name, { exact: true })
+          .waitFor({ timeout: 3000 });
+      }
     }
     if (guide === "developer-portal") {
       const run = page.locator("#run");
@@ -416,6 +459,7 @@ try {
   await page.goto("https://a2aexchange.net/demo");
   await page.reload();
   await page.getByText("Browser demo").waitFor({ timeout: 5000 });
+  await checkWorkspaceLogin();
   const post = page.getByRole("button", { name: "Post job" });
   for (const [scenario, status, balance] of [
     ["Correct delivery", "PAID", 93],

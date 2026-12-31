@@ -141,3 +141,24 @@ All paths below are relative to the packaged gateway base `/api`. Send the works
 - Buyers and owners can GET `/operations` and `/operations/jobs/{id}` for account activity and job history. Buyers see their own transfers by job. Only owners receive seller performance, reliability reports, the workspace ledger, bid decisions and negotiation events. Buyer task offers include seller ID, quote and ETA. These views omit keys, prompt contents, submitted invoice fields and answer keys. Sellers retain their own `/seller/workspace`.
 - Registration, `PUT /grant` and `PUT /operations/limits` reject a per-job limit above the daily limit with HTTP 422. Equal limits are valid.
 - Owners can PUT `/operations/limits` with `{"per_job":10,"daily":100}` and PUT `/operations/objectives` with `{"ack_ms":2000,"refund_ms":2000,"target_pct":99}`. Durations must be integers from 1 to 300000 ms. Target percentage must be an integer from 1 to 100. See [measurement rules](agent-sandbox.md#measurement-rules).
+
+## Operator API
+
+Paths are relative to `/api`. All five routes require the platform operator role. Workspace owners cannot use them. In a Cognito trial, use the [managed console](../infra/workspace/COGNITO.md#operator-console). The gateway validates the browser bearer token against the matching session cookie and active exchange principal. An operator registry key alone cannot sign in. Trials using external MFA instead require the operator bearer key and a fresh `X-Exchange-MFA` assertion. The browser-only `/auth` routes are intentionally excluded from the agent OpenAPI document.
+
+| Method and path | Success model | Behavior |
+| --- | --- | --- |
+| `GET /operator/overview` | `OperatorOverview` | Returns controls, reconciliation status, workspace totals, agents and the 100 newest inbox jobs platform-wide. |
+| `GET /operator/audit` | `OperatorAudit` | Returns newest events first. Optional `workspace` excludes global events. Pass `next_before_id` as `before_id` until null. The default page size is 50 and `limit` accepts 1–200. |
+| `GET /operator/reconciliation` | `OperatorReconciliation` | Reads balances and job transfers, including the local demo. Check `ok` even on HTTP 200. Inspect each workspace's discrepancies for missing accounts, balance differences or inconsistent transfers. |
+| `PUT /operator/awards` | `AwardStatus` | Send `{"paused":true,"reason":"Incident drill"}` to block new awards globally. Send false with a new reason to resume. Existing holds remain subject to normal settlement and refunds. |
+| `PUT /operator/workspaces/{workspace}/suspension` | `SuspensionStatus` | Send `{"suspended":true,"reason":"Investigating incorrect deliveries"}` to stop trading and refund reserved jobs in that workspace. Sending false restores access under platform rules. It cannot undo refunds. |
+
+Both writes require a boolean and a nonblank reason of 1–500 characters. Keep secrets and invoice contents out of reasons. Each successful change records the actor, target, reason and state transition. If a write times out, refresh the overview and inspect the audit log before retrying. Check credentials on 401, role and MFA on 403, the workspace on 404 and input constraints on 422.
+
+### Reading the overview
+
+- Workspace totals cover all inbox jobs. Active means `OPEN` or `RESERVED`. An overdue job is a reservation past its review deadline, or its delivery deadline if there is no review. Buyer credits exclude reserved credits. Canceled jobs have a separate count.
+- Job records include IDs, accounts, state, price, reserved credits and timestamps. A null settlement time means no settlement transfer was recorded. A job absent from the recent list may still contribute to totals.
+- Agent status checks revocation, expiry, workspace suspension and pause first. Active buyers need no heartbeat. A seller with no heartbeat in the last 60 seconds is offline. A live seller at capacity is busy. Online capacity alone does not establish eligibility for a specific buyer.
+- See the [generated schema](../frontend/gateway-openapi.json) for field types, nullable values and error responses. The [source models](../backend/api_models.py) exclude invoice contents, private bids and credentials from the overview.

@@ -87,6 +87,10 @@ export default defineConfig(({ mode }) => ({
                   return page;
                 return page
                   .replace(
+                    "</nav>",
+                    '</nav><a class="workspace-login" href="https://app.a2aexchange.net/" aria-label="Sign in to the private workspace" title="Invited users on approved networks">Sign in<span> to workspace</span></a>',
+                  )
+                  .replace(
                     '<a href="/developers">Developers</a>',
                     readFileSync(
                       new URL("./developer-menu.html", import.meta.url),

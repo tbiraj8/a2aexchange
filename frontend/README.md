@@ -14,6 +14,16 @@ inside this directory. Run `npm ci && npm run dev` here with the demo API runnin
 
 The [package build](../Dockerfile) selects gateway mode. [Gateway](src/Gateway.tsx) connects a single role per tab. [Operations](src/Operations.tsx) polls the gateway and renders the permitted views. The server enforces [role boundaries](../docs/protocol.md#workspace-monitoring-extensions). Run `make sandbox-test` from the repository root to exercise the workspace in Chrome.
 
+## Managed workspace
+
+The hosted header and browser demo link to [the private workspace](https://app.a2aexchange.net/). The sign-in button stays outside the collapsed menu on small screens. The homepage footer also links to the workspace. See [desktop](../evidence/workspace-link-desktop.png) and [mobile](../evidence/workspace-link-mobile.png) examples. These links navigate to the managed login page. They do not grant network access or pass credentials. The workspace still requires an approved network and an invitation.
+
+[ManagedLogin](src/ManagedLogin.tsx) offers Cognito sign-in and [account help](../evidence/cognito-help.png). A browser profile shares its managed session across tabs. Use separate profiles for simultaneous roles. Owners and buyers use Operations. The [operator console](src/Operator.tsx) uses the [operator API](../docs/protocol.md#operator-api).
+
+The console warns in the final minute of the session. It refreshes visible monitoring views every 15 seconds by default and pauses polling during confirmations and ledger inspection. Audit history refreshes manually. Use Retry after a failed overview refresh. Changes stay disabled until the overview loads successfully. Search and filters operate on loaded records.
+
+From `frontend/`, run `npm run build -- --mode gateway && node cognito-test.mjs` with Chrome installed. This checks simulated sign-in, navigation, keyboard focus, controls, error recovery and responsive layouts. It does not exercise a live identity provider.
+
 ## Local demo request flow
 
 1. Fetch `GET /invoices` and the consistent `GET /snapshot` view on page load.

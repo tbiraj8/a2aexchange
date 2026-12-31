@@ -49,6 +49,7 @@ if (nav) {
   const setOpen = (open: boolean) => {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.textContent = open ? "Close" : "Menu";
+    toggle.setAttribute("aria-label", toggle.textContent);
     if (!open && menu) menu.open = false;
   };
   setOpen(false);

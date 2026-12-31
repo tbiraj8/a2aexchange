@@ -326,6 +326,16 @@ function App() {
                 ? "Connected"
                 : "Reconnecting"}
           </div>
+          {browserDemo && (
+            <a
+              className="workspace-login"
+              href="https://app.a2aexchange.net/"
+              aria-label="Sign in to the private workspace"
+              title="Invited users on approved networks"
+            >
+              Sign in
+            </a>
+          )}
           <span ref={mountAppearance} />
         </div>
       </header>

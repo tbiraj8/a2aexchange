@@ -48,6 +48,7 @@ class CIPathsTest(unittest.TestCase):
             "agents/Dockerfile": {"agents", "gateway"},
             "compose.preview.yaml": {"gateway"},
             "preview/workspace.py": {"gateway"},
+            "infra/workspace/roles.sql": {"gateway", "infrastructure"},
             "infra/sha256.sh": {"gateway", "infrastructure"},
         }.items():
             with self.subTest(path=path):
