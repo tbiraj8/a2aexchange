@@ -220,6 +220,19 @@ def test_auditor_is_redacted_readonly_and_cannot_self_promote(api):
         },
     ).is_success
 
+    for actor in (buyer, owner, auditor):
+        overview = api.get("/operations", headers=actor).json()
+        detail = api.get(f"/operations/jobs/{jid}", headers=actor).json()
+        for field in ("agents", "reliability", "transfers", "reconciliation"):
+            assert (field in overview) == (actor != buyer)
+        assert ("review" in detail) == (actor == owner)
+        assert ("bids" in detail) == (actor != buyer)
+        if actor == buyer:
+            assert len(detail["events"]) == 1
+            assert "RESERVE" in detail["events"][0]["message"]
+        else:
+            assert detail["bids"][0]["counter"] == 7
+            assert any("counter" in e["message"] for e in detail["events"])
     timeline = api.get(f"/operations/jobs/{jid}", headers=auditor)
     assert timeline.is_success
     assert "review" not in timeline.json()
@@ -350,6 +363,41 @@ def test_suspension_closes_input_and_refunds_delivery_and_review_once(api):
     wallet = api.get("/workspace", headers=buyer).json()
     assert (wallet["credits"], wallet["held"]) == (100, 0)
     assert api.get("/operations/reconciliation", headers=owner).json()["ok"]
+
+
+def test_routing_and_operations_count_only_evaluated_seller_outcomes(api):
+    from backend.routing import history
+
+    owner, buyer, seller, operator = setup(api)
+    for decision in ("accept", "reject", "expire"):
+        jid, aid = assigned_job(api, buyer, seller, verification="review")
+        assert deliver_demo(api, seller, jid, aid).is_success
+        if decision == "expire":
+            with connect() as db:
+                db.execute("UPDATE jobs SET review_until=now(),next_action=now() WHERE id=%s", (jid,))
+            worker.run_worker(max_iterations=1)
+        else:
+            assert api.put(f"/jobs/{jid}/review", headers=owner,
+                           json={"decision": decision, "reason": "Compared source"}).is_success
+
+    def check_samples():
+        with connect() as db:
+            job = db.execute("SELECT * FROM jobs WHERE id=%s", (jid,)).fetchone()
+            assert history(db, job) == {"a:fourth": (1, 2)}
+        overview = api.get("/operations", headers=owner).json()
+        stats = next(a for a in overview["agents"] if a["account"] == "a:fourth")
+        assert (stats["settled"], stats["paid"], stats["refunds"]) == (2, 1, 1)
+        assert overview["reconciliation"]["ok"]
+
+    check_samples()
+    held, _ = assigned_job(api, buyer, seller)
+    for suspended in (True, False):
+        assert api.put("/operator/workspaces/a/suspension", headers=operator,
+                       json={"suspended": suspended, "reason": "Incident"}).is_success
+        check_samples()
+    receipt = api.get(f"/jobs/{held}/receipt", headers=seller).json()
+    assert receipt["state"] == "REFUNDED" and len(receipt["transfers"]) == 2
+    assert api.get("/workspace", headers=buyer).json()["credits"] == 93
 
 
 def test_overdue_review_count_clears_after_refund(api):
@@ -590,6 +638,8 @@ def test_probe_targets_one_seller_replays_and_reconciles(api, correct):
         job = db.execute("SELECT * FROM jobs WHERE id=%s", (jid,)).fetchone()
         assert history(db, job) == {}
         assert db.execute("SELECT count(*) AS n FROM audit_events WHERE action='developer.probe'").fetchone()["n"] == 1
+    agents = api.get("/operations", headers=owner).json()["agents"]
+    assert next(a for a in agents if a["account"] == "a:fourth")["settled"] == 0
     ordinary = send(api, buyer).json()["task"]["id"]
     assert api.get(f"/developer/probes/{ordinary}", headers=owner).status_code == 404
 
@@ -838,6 +888,7 @@ def test_busy_seller_heartbeat_is_independent_of_offer_eligibility(api):
         assert seller_health(db, "a") == {"eligible": 1, "live": 1, "free": 0}
         db.execute("UPDATE principals SET heartbeat=NULL WHERE account='a:fourth'")
         assert seller_health(db, "a")["live"] == 0
+        assert seller_health(db, "a", excluded=["a:fourth"])["eligible"] == 0
         db.execute("UPDATE principals SET paused=true WHERE account='a:fourth'")
         assert seller_health(db, "a")["eligible"] == 0
 

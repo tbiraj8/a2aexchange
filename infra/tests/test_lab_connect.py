@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -17,7 +18,15 @@ class LabConnectTests(unittest.TestCase):
         root = Path(directory.name)
         self.log = root / "ssh.log"
         self.package = root / "release archive.tar.gz"
-        self.package.write_bytes(b"test bundle")
+        self.remote = root / "exchange"
+        self.remote.mkdir()
+        with tarfile.open(self.package, "w:gz") as archive:
+            archive.add("compose.release.yaml", arcname="compose.yaml")
+            image = root / "exchange.tar"
+            image.write_bytes(b"test image")
+            archive.add(image, arcname="exchange.tar")
+            for fixture in ("answers", "responses"):
+                archive.add(f"tests/fixtures/{fixture}.json")
         digest = hashlib.sha256(self.package.read_bytes()).hexdigest()
         Path(str(self.package) + ".sha256").write_text(f"{digest}  a2aexchange.tar.gz\n")
         self.env = {
@@ -25,6 +34,7 @@ class LabConnectTests(unittest.TestCase):
             "HOST": "192.0.2.1",
             "SSH_KEY": "unused",
             "LOG": str(self.log),
+            "REMOTE": str(self.remote),
             "EXCHANGE_PACKAGE": str(self.package),
         }
         for name, script in {
@@ -33,6 +43,11 @@ class LabConnectTests(unittest.TestCase):
 echo "$*" >> "$LOG"
 case "$*" in
   *test\ -f\ exchange/.owner-created*) exit 1 ;;
+  *"tar -xzf -"*)
+    cd "$REMOTE" || exit 1
+    command_line="$*"
+    args=${command_line#*tar -xzf - }
+    tar -xzf - ${args%% &&*} ;;
   *tar*) cat >/dev/null ;;
 esac
 """,
@@ -53,6 +68,17 @@ esac
             self.assertEqual(result.returncode, 0, result.stderr)
             provision = self.log.read_text().splitlines()[-1]
             self.assertIn(f"docker compose -f {compose} exec -T gateway", provision)
+
+    def test_package_installs_every_compose_fixture(self):
+        result = self.connect()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.remote / "exchange.tar").read_bytes(), b"test image")
+        compose = (self.remote / "compose.yaml").read_text()
+        mounts = [line.strip()[2:].split(":")[0] for line in compose.splitlines()
+                  if line.strip().startswith("- ./tests/fixtures/")]
+        self.assertEqual(len(mounts), 2)
+        for source in mounts:
+            self.assertEqual((self.remote / source).read_bytes(), Path(source).read_bytes())
 
     def test_corrupt_archive_never_reaches_remote_extraction(self):
         self.package.write_bytes(b"changed")

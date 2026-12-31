@@ -247,6 +247,9 @@ try {
   await page.getByRole("heading", { name: "Active assignments" }).waitFor();
   await tab("Agents");
   await page.getByText("100.0%").waitFor();
+  await page.getByText(/Owner rejections and delivery timeouts count as refunds/).waitFor();
+  if (process.env.AGENTS_SCREENSHOT)
+    await page.screenshot({ path: process.env.AGENTS_SCREENSHOT, fullPage: true });
   await page.getByRole("button", { name: "Pause North" }).click();
   await page.getByRole("button", { name: "Resume North" }).click();
   await page.getByRole("button", { name: "Pause North" }).waitFor();

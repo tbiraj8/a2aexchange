@@ -901,10 +901,11 @@ export default function Operations({
                       <Users /> Workspace agents
                     </h2>
                     <p>
-                      Last 24 hours · Success is the paid share of settled jobs,
-                      excluding owner rejections and review expiries. Latency
-                      runs from reservation to delivery or timeout. Delivery
-                      timeouts count as refunds.
+                      Last 24 hours · Success is the paid share of settled jobs.
+                      Owner rejections and delivery timeouts count as refunds.
+                      We exclude probes, expired reviews and operator
+                      suspensions. Latency runs from reservation to delivery or
+                      timeout.
                     </p>
                     <div className="scroll">
                       <table>

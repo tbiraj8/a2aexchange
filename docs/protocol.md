@@ -135,10 +135,21 @@ See [integration tests](../tests/test_protocol.py), [client code](../agents/clie
 
 All paths below are relative to the packaged gateway base `/api`. Send the workspace bearer key in the authorization header.
 
-**Optional progress reporting** — The experimental Operations dashboard treats `/processing` as best-effort, self-reported telemetry. It cannot verify that inference started. A report never changes the deadline or authorizes payment. Sellers can skip it and deliver normally. The Python and Node reference clients use a 500 ms timeout and continue to delivery after transport failures, HTTP 408, 429 or 5xx. They skip the affected assignment on 404 or 409 and surface authentication failures.
+**Optional progress reporting** — The experimental Operations dashboard treats `/processing` as best-effort, self-reported telemetry. It cannot verify that inference started. A report never changes the deadline or authorizes payment. Sellers can skip it and deliver normally. The Python and Node reference clients use a 500 ms timeout and continue to delivery after transport failures, HTTP 408, 429 or 5xx. They skip the affected assignment on 404 or 409 and surface authentication failures. The Node client stops waiting at the reporting deadline even if the underlying request takes longer to cancel.
 
 - After acknowledging an award, a seller receiving `report_processing: true` on its private input prompt may POST `/jobs/{id}/processing` with only `{"assignment_id":"<uuid>"}`. The first valid report records server time. Repeating the report returns that timestamp. New reports require the selected seller, correct assignment, an issued input and an unexpired reserve. Older clients may deliver without reporting progress. The ordinary delivery message remains the submission.
-- Buyers and owners can GET `/operations` and `/operations/jobs/{id}` for account activity and job history. Buyers see their own transfers by job. Only owners receive seller performance, reliability reports, the workspace ledger, bid decisions and negotiation events. Buyer task offers include seller ID, quote and ETA. These views omit keys, prompt contents, submitted invoice fields and answer keys. Sellers retain their own `/seller/workspace`.
+- Buyers, owners and auditors can read `GET /operations` and `GET /operations/jobs/{id}` in their own workspace. Sellers use `/seller/workspace`. The following table describes existing API visibility. The dashboard exposes a subset of these roles.
+
+| Operations data | Buyer | Owner | Auditor |
+| --- | --- | --- | --- |
+| Activity, job summaries, controls and buyer limits | Own | Workspace | Workspace |
+| Seller performance, reliability, workspace transfers and reconciliation | No | Yes | Yes |
+| Job timeline | Own transfers | Negotiation events and bids | Negotiation events and bids |
+| Pending review document and submitted fields | No | Yes | No |
+| Review decision or changes to limits and objectives | No | Yes | No |
+
+These views omit credentials, raw prompts and answer keys. Buyer task offers separately include seller ID, quote and ETA.
+
 - Registration, `PUT /grant` and `PUT /operations/limits` reject a per-job limit above the daily limit with HTTP 422. Equal limits are valid.
 - Owners can PUT `/operations/limits` with `{"per_job":10,"daily":100}` and PUT `/operations/objectives` with `{"ack_ms":2000,"refund_ms":2000,"target_pct":99}`. Durations must be integers from 1 to 300000 ms. Target percentage must be an integer from 1 to 100. See [measurement rules](agent-sandbox.md#measurement-rules).
 

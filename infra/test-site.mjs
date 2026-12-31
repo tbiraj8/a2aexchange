@@ -105,7 +105,7 @@ try {
   assert.match(await page.locator(".intro p").innerText(), /simulated credits/);
   assert.match(
     await page.locator(".hero .caption").innerText(),
-    /private answer key/,
+    /browser simulation\s+uses a synthetic invoice with known answers/,
   );
   assert.match(await page.locator(".roles").innerText(), /human approval/);
   const appearance = page.getByRole("combobox", { name: "Appearance" });

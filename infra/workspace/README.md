@@ -89,7 +89,9 @@ Daily backup verification uses a temporary PostgreSQL container with networking 
 
 ### Notification delivery
 
-The health check reports missing heartbeats among active sellers independently of buyer allowlists and busy slots. Full capacity alone is informational.
+Deploy `preview/workspace.py` and `check.sh` with the matching gateway build. The five-minute check uses the same read-only reference seller selection as startup. It requires `db`, `gateway`, `worker` and each reference seller with a current matching key by service name. An intentionally excluded seller can remain stopped while reconciliation and overdue settlement checks continue. Among eligible sellers, the check alerts when no heartbeat is fresh. It ignores excluded reference accounts, buyer allowlists and busy slots. Full capacity alone is informational.
+
+Run `sudo /usr/local/sbin/a2a-check` after rollout. If a required service is missing, inspect `sudo docker compose ps -a` and the preview status before restarting it. Restore the matching scripts and gateway image together on rollback.
 
 Install a root-owned mode 0600 curl config at `/etc/a2a/alerts.curl` with a monitored HTTPS URL and any required authorization header. The hook sends only a JSON event named `workspace.health.failed` or `workspace.backup.failed`. Without a receiver, errors stay in the system journal. Arrange a controlled delivery test before relying on paging. The receiver should deduplicate repeated events. Monitor the scheduler externally because a stopped host cannot send a failure event.
 

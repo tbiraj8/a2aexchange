@@ -669,7 +669,9 @@ def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeyp
             assert api.put(url, headers=owner, json=dict(body, reason="Changed")).status_code == 409
     agents = api.get("/operations", headers=owner).json()["agents"]
     stats = next(a for a in agents if a["account"] == "a:fourth")
-    if decision in ("reject", "expire", "expired_reject"):
+    if decision == "reject":
+        assert stats["settled"] == stats["refunds"] == 1 and stats["paid"] == 0
+    if decision in ("expire", "expired_reject"):
         assert stats["settled"] == stats["refunds"] == 0 and stats["p95"] is None
     if decision == "accept":
         assert stats["paid"] == 1

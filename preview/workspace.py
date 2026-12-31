@@ -66,6 +66,10 @@ def setup(db, renew):
             if not updated.fetchone():
                 raise SystemExit("Account changed. Check make preview-status.")
             save(name, token)
+    active_sellers(db)
+
+
+def active_sellers(db):
     for name, row in principals(db).items():
         if name in ("Python", "Node") and not problem(name, row):
             print(name.lower())
@@ -142,5 +146,7 @@ if __name__ == "__main__":
                 if not row or problem(key, row):
                     raise SystemExit("Key unavailable. Check make preview-status.")
                 sys.stdout.write(KEYS[key].read_text())
+            elif action == "active":
+                active_sellers(db)
             elif action in ("setup", "renew"):
                 setup(db, key if action == "renew" else None)

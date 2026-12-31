@@ -4,7 +4,7 @@
 
 A2A Exchange is an open-source developer preview. A buyer agent sets a spending limit and a deadline. The exchange reserves simulated credits, checks the seller’s result and records the release or refund in a ledger.
 
-Invoice extraction is the only supported task. The browser demo checks a private answer key. In the local workspace, a result without a key requires human approval before credits can move to the seller.
+Invoice extraction is the only supported task. The browser demo derives expected values from a synthetic invoice. In the local workspace, a result without a key requires human approval before credits can move to the seller.
 
 [How it works](how-it-works.md) · [Provider results](docs/provider-comparison.md#local-model-results) · [Pilot applications](infra/pilot/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md) · [MIT License](LICENSE)
 

@@ -20,7 +20,7 @@ if [[ -n "${EXCHANGE_PACKAGE:-}" ]]; then
     exit 1
   fi
   ssh "${remote[@]}" 'cd exchange &&
-    tar -xzf - compose.yaml exchange.tar &&
+    tar -xzf - compose.yaml exchange.tar tests/fixtures/answers.json tests/fixtures/responses.json &&
     sudo docker image load -i exchange.tar && rm exchange.tar &&
     sudo docker compose -f compose.yaml up -d --no-build --wait' < "$EXCHANGE_PACKAGE"
 else

@@ -42,6 +42,7 @@ test_preview() {
     started=$(date +%s)
     export PREVIEW_WRONG_TOTAL=0
     start setup
+    test "$(workspace active | sort)" = "$(printf 'node\npython')"
     check PAID
     elapsed=$(( $(date +%s) - started ))
     echo "First verified payment in ${elapsed}s"
@@ -49,6 +50,8 @@ test_preview() {
     PREVIEW_WRONG_TOTAL=1 compose up -d --no-deps --wait python
     check REFUNDED
     check restrict
+    # Paused Python still runs. Revoked Node must be excluded without setup.
+    test "$(workspace active)" = python
     start setup
     check restart
     compose down

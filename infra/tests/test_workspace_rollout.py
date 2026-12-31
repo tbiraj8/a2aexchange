@@ -99,3 +99,43 @@ class RolloutTests(unittest.TestCase):
         self.assertNotIn("certbot certonly", commands)
         self.assertIn("compose stop python", commands)
         self.assertIn("compose stop node", commands)
+
+
+class WorkspaceHealthTests(unittest.TestCase):
+    def check_services(self, active, running):
+        script = Path("infra/workspace/check.sh").read_text().replace(
+            "/usr/local/sbin/a2a-alert health", "echo health-alert"
+        ).replace("cd /home/ubuntu/exchange", "cd .")
+        shell = """
+        df() { printf 'header\nfs 0 0 3000000\n'; }
+        curl() { :; }
+        docker() {
+            case "$*" in
+                'compose ps --status running --services') echo "$RUNNING" ;;
+                'compose exec -T gateway python - active buyer') echo "$ACTIVE" ;;
+                'compose exec -T gateway python - '*)
+                    grep -q 'report = reconcile_workspace'
+                    echo ledger-checked ;;
+                *) return 1 ;;
+            esac
+        }
+        """
+        return subprocess.run(
+            ["bash", "-c", shell + script], capture_output=True, text=True,
+            env=dict(PATH="/usr/bin:/bin", ACTIVE="\n".join(active), RUNNING="\n".join(running)),
+        )
+
+    def test_only_expected_services_are_required(self):
+        for active in ([], ["node"], ["python"], ["python", "node"]):
+            services = ["db", "gateway", "worker", *active]
+            with self.subTest(active=active):
+                run = self.check_services(active, services)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn("ledger-checked", run.stdout)
+                self.assertNotIn("health-alert", run.stdout)
+            for missing in services:
+                with self.subTest(active=active, missing=missing):
+                    running = [s for s in services if s != missing] + ["unrelated"]
+                    run = self.check_services(active, running)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn("health-alert", run.stdout)

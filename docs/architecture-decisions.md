@@ -184,3 +184,17 @@ Registry CLI and API rotations use the same 24-hour policy to avoid divergent au
 ### Gateway connections
 
 Each gateway process creates a Psycopg pool on startup and closes it on shutdown. Request dependencies borrow one checked connection per transaction and commit or roll back before reuse. Allow up to ten connections per process with a two-second checkout timeout. Plan database capacity separately for direct connections from workers, uploads, managed login and maintenance. These keep their existing transaction boundaries. Mounted ASGI deployments must run `gateway_lifespan` on the parent app.
+
+### Seller outcomes and Operations visibility (#95–#97)
+
+Routing and the Agents panel use one rule for eligible samples. An explicit rejection evaluates a delivery and counts as a refund. Review expiry and operator suspension do not establish seller performance. Probes are diagnostics. Exclude all three from both measures. The panel covers the last 24 hours across layouts. Routing uses prior buyer and skill history with optional layout filtering and retains the existing scoring formula. This changes future selections and recomputed metrics without rewriting recorded scores, settlement events or balances. Every refund remains in the ledger.
+
+Keep existing auditor access to workspace performance, transfers and negotiation history so auditors can verify outcomes. Reserve private review material and decisions for owners. The [role table](protocol.md#workspace-monitoring-extensions) corrects the earlier owner-only description. No endpoint, wire format or access grant changes.
+
+### Preview and release checks (#91–#94)
+
+Use the same fixture layout for lab installs and local release packages so the gateway can load verifier data without including it in seller distributions. The homepage simulation derives values from the invoice in the browser. Its example illustrates settlement rules and cannot demonstrate verifier isolation.
+
+The trial monitors named services and reuses the rollout credential check to avoid alerts for deliberately stopped reference sellers. The check reads existing credentials without provisioning or renewing them.
+
+An optional progress request must never delay delivery beyond its reporting budget. The Node reference client races a 500 ms timer against the response and aborts outstanding work on timeout. Agent CI uses Node 22 to match the reference container. The regression test times stalled progress separately from interpreter startup and reports sanitized failure diagnostics.

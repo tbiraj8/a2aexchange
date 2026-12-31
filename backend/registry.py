@@ -63,7 +63,7 @@ def principal(db, account, role=None):
     return row
 
 
-def seller_health(db, workspace):
+def seller_health(db, workspace, *, excluded=()):
     """Separate active seller heartbeats from offer eligibility and capacity."""
     return db.execute("""
         SELECT count(*) AS eligible,
@@ -72,7 +72,8 @@ def seller_health(db, workspace):
                    WHERE seller=p.account AND state='RESERVED')) AS free
           FROM principals p WHERE workspace=%s AND role='seller'
           AND NOT paused AND NOT revoked AND expires_at>clock_timestamp()
-    """, (workspace,)).fetchone()
+          AND account <> ALL(%s::text[])
+    """, (workspace, list(excluded))).fetchone()
 
 
 def discover(db, workspace, skill=SKILL):
