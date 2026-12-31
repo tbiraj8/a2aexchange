@@ -62,6 +62,8 @@ def check():
     icons = list((DIST / "assets").glob("favicon-*.svg"))
     require(len(icons) == 1 and icons[0].read_bytes() == (ROOT.parent / "frontend/src/favicon.svg").read_bytes(),
             "Expected a single unmodified exchange icon")
+    require((DIST / "favicon.ico").read_bytes() == icons[0].read_bytes(),
+            "Fallback icon must match the hashed SVG")
     icon = icons[0].relative_to(DIST).as_posix()
     html = ""
     for page in pages:
@@ -71,7 +73,7 @@ def check():
     for path in DIST.rglob("*"):
         inspect(path)
         rel = path.relative_to(DIST).as_posix()
-        if rel in pages or rel in {"assets", icon, "openapi.json"}:
+        if rel in pages or rel in {"assets", icon, "openapi.json", "favicon.ico"}:
             continue
         require(re.fullmatch(r"assets/[\w-]+\.(js|css|woff2)", rel), f"Unexpected file: {rel}")
         if path.suffix in {".js", ".css"}:

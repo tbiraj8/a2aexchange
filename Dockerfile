@@ -15,7 +15,7 @@ COPY frontend/src ./src
 RUN npm run build -- --mode gateway
 
 FROM runtime AS package
-COPY --chown=app:app tests/fixtures/invoices.json tests/fixtures/answers.json tests/fixtures/responses.json tests/fixtures/
+COPY --chown=app:app tests/fixtures/invoices.json tests/fixtures/
 COPY --from=dashboard --chown=app:app /ui/dist ./dashboard
 RUN install -d -m 700 -o app -g app /home/app/operator /home/app/python /home/app/node
 USER app

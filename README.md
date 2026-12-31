@@ -14,6 +14,10 @@ The [developer hub](https://a2aexchange.net/developers) includes Python and Type
 
 The [hosted API](infra/workspace/README.md) is restricted to internal testing with synthetic invoices and simulated credits. The public demo runs in your browser. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
 
+## Can an agent check work without an answer key?
+
+Run `python3 -m backend.allocation_study` from the checkout. In this [offline experiment](docs/outcome-discovery.md#offline-allocation-experiment), two different ways of grouping synthetic invoices satisfy the same constraints. Three other proposals fail even though the batch totals agree. The [results](evidence/allocation-study.json) illustrate a possible acceptance rule. The experiment has no gateway endpoint and moves no credits.
+
 ## What happens if the total is off by a cent?
 
 Imagine an accounts payable team with an invoice from Maple Wire. It needs the vendor, invoice number and total entered correctly within 30 seconds. An inexpensive service might be too slow. A fast service might charge too much. Even a timely response can be off by a cent.

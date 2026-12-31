@@ -174,3 +174,13 @@ Cognito handles interactive sign-in and authenticator enrollment. The gateway bi
 The [operator overview](protocol.md#operator-api) reads a consistent database snapshot so balances, holds and counts agree during settlement. It returns all-time totals and at most 100 recent jobs to bound the job payload. This limits historical searches. Invoice data, bids and credentials stay outside the overview. Busy sellers remain distinguishable from offline sellers so a full queue does not imply an outage.
 
 Global award pause preserves existing reservations. Workspace suspension refunds reserved work immediately to avoid stranded holds. Restoration cannot reverse refunds. The console explains these distinct effects before confirmation and the gateway records a reason for each change. If confirmation fails, inspect current state and the audit log before repeating a write.
+
+### Workspace settlement concurrency and credential lifecycle
+
+Counter acceptance enters the shared workspace gate before locking the job, matching the order used by suspension. The award check retains its gate for other callers. Job locks still precede account locks. This prevents a lock-order inversion without relying on which job states suspension selects.
+
+Registry CLI and API rotations use the same 24-hour policy to avoid divergent authority after replacement. Explicit rotation reauthorizes the principal while preserving pauses. Local preview renewal remains a separate seven-day operation that refuses revoked credentials.
+
+### Gateway connections
+
+Each gateway process creates a Psycopg pool on startup and closes it on shutdown. Request dependencies borrow one checked connection per transaction and commit or roll back before reuse. Allow up to ten connections per process with a two-second checkout timeout. Plan database capacity separately for direct connections from workers, uploads, managed login and maintenance. These keep their existing transaction boundaries. Mounted ASGI deployments must run `gateway_lifespan` on the parent app.

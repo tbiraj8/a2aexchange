@@ -1,11 +1,12 @@
 """Local A2A HTTP+JSON subset and private exchange messages."""
 
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
 import re
 from datetime import datetime, timezone
-from secrets import compare_digest, token_urlsafe
+from secrets import compare_digest
 from typing import Annotated, Any, Literal, get_args
 from uuid import UUID, uuid4
 
@@ -13,7 +14,9 @@ from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response, Req
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from starlette.concurrency import run_in_threadpool
@@ -21,20 +24,36 @@ from starlette.concurrency import run_in_threadpool
 from backend import api_models as wire, contract, controls, developer, documents, invitations, operations
 from backend import admin_auth, cognito
 from backend.activity import STAGE_SQL, activity
-from backend.registry import NAME, SKILL, digest, discover, principal, provision
+from backend.registry import (
+    NAME, ROTATION_HOURS, SKILL, digest, discover, principal, provision, rotate_credential,
+)
 from backend.exchange import NAMES, handle
 from backend.market import close, event, settle
 from backend.tasks import TASKS
 from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS, LAYOUT_PATTERN
-from backend.main import ROOT, JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
+from backend.main import (
+    MIGRATIONS, ROOT, JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan,
+)
 
 OPERATOR_ACCESS = (
     "Operator only. Managed trials require the browser bearer token and its matching session cookie. "
     "Other trials require an operator bearer key and X-Exchange-MFA. "
 )
 
+
+@asynccontextmanager
+async def gateway_lifespan(app):
+    async with lifespan(app):
+        with ConnectionPool(
+            os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row},
+            min_size=0, max_size=10, timeout=2, open=False,
+            check=ConnectionPool.check_connection,
+        ) as pool:
+            yield {"gateway_pool": pool}
+
+
 app = FastAPI(
-    title="A2A Exchange gateway", version="1.0.0-beta.1", lifespan=lifespan,
+    title="A2A Exchange gateway", version="1.0.0-beta.1", lifespan=gateway_lifespan,
     description="Exchange-Version: 1 is optional and defaults to 1. Buyer calls also require A2A-Version: 1.0.",
     responses={status: {"model": contract.ErrorBody, "description": code}
                for status, code in contract.STATUS_CODES.items()},
@@ -74,8 +93,8 @@ def validate_result_bounds(value: Any, depth: int = 1, key_count: list[int] | No
                 validate_result_bounds(item, depth + 1, key_count)
 
 
-def get_db():
-    with connect() as db:
+def get_db(request: Request):
+    with request.state.gateway_pool.connection() as db:
         yield db
 
 
@@ -408,7 +427,7 @@ def send(body: Annotated[Send, Body(media_type=MEDIA)], agent=Depends(buyer), db
 
 
 @app.post("/tasks/{job_id}/cancel", response_model=wire.Task, response_model_exclude_unset=True)
-def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
+def cancel(job_id: UUID, request: Request, agent=Depends(buyer), db=Depends(get_db)):
     job = db.execute(
         """SELECT * FROM jobs WHERE id=%s AND transport='inbox'
         AND buyer_account=%s FOR UPDATE""",
@@ -419,6 +438,12 @@ def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     if job["state"] == "OPEN":
         reason = "Canceled before reservation"
         close(db, job_id, "CANCELED", reason, job["bids"])
+        controls.record_audit(
+            db, actor=agent, workspace=agent.split(":", 1)[0] if ":" in agent else None,
+            action="task.cancel", target=str(job_id), reason=reason,
+            before={"state": "OPEN"}, after={"state": "CANCELED"},
+            correlation_id=correlation_id(request),
+        )
         job.update(state="CANCELED", reason=reason)
     elif job["state"] != "CANCELED":
         raise HTTPException(409, "Job is no longer open")
@@ -517,6 +542,10 @@ def respond(
     agent=Depends(identity),
     db=Depends(get_db),
 ):
+    # Suspension takes the exclusive workspace gate before locking held jobs.
+    # A counter acceptance must enter that same gate before its job lock.
+    if isinstance(body, Decision) and body.accept and ":" in agent:
+        controls.lock_workspace_shared(db, agent.split(":", 1)[0])
     job = db.execute(
         "SELECT * FROM jobs WHERE id=%s AND transport='inbox' FOR UPDATE", (job_id,)
     ).fetchone()
@@ -806,11 +835,15 @@ def ready(db=Depends(get_db)):
         else:
             admin_auth.configuration()
     if not db.execute(
-        """SELECT to_regclass('seller_invites') IS NOT NULL AND EXISTS (
+        """SELECT to_regclass('migrations') IS NOT NULL
+        AND to_regclass('seller_invites') IS NOT NULL AND EXISTS (
             SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('jobs')
             AND attname='layout_id' AND NOT attisdropped
         ) AS ready"""
     ).fetchone()["ready"]:
+        raise HTTPException(503, "Database migration required")
+    applied = {row["name"] for row in db.execute("SELECT name FROM migrations")}
+    if not MIGRATIONS or any(path.name not in applied for path in MIGRATIONS):
         raise HTTPException(503, "Database migration required")
     return {"ready": True}
 
@@ -876,12 +909,7 @@ def manage(
     reason = body.reason.strip() if body and body.reason else None
     before = {"role": target["role"], "revoked": target["revoked"], "paused": target["paused"]}
     if action == "rotate":
-        token = token_urlsafe(32)
-        db.execute(
-            """UPDATE principals SET token_hash=%s, revoked=false, heartbeat=NULL,
-            expires_at=clock_timestamp()+interval '24 hours' WHERE account=%s""",
-            (digest(token), account),
-        )
+        token = rotate_credential(db, owner["workspace"], account, target["role"])
         controls.record_audit(
             db,
             actor=agent,
@@ -889,7 +917,7 @@ def manage(
             action="principal.rotate",
             target=account,
             before=before,
-            after={**before, "revoked": False},
+            after={**before, "revoked": False, "hours": ROTATION_HOURS},
             reason=reason,
             correlation_id=correlation_id(request),
         )

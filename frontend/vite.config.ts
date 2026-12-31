@@ -104,6 +104,14 @@ export default defineConfig(({ mode }) => ({
               },
             },
             generateBundle() {
+              // Raw JSON views have no HTML icon link. Serve the same SVG at the fallback URL.
+              this.emitFile({
+                type: "asset",
+                fileName: "favicon.ico",
+                source: readFileSync(
+                  new URL("./src/favicon.svg", import.meta.url),
+                ),
+              });
               this.emitFile({
                 type: "asset",
                 fileName: "openapi.json",

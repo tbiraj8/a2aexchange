@@ -61,6 +61,9 @@ with connect() as db:
     assert db.execute("SELECT current_user").fetchone()["current_user"] == "exchange_" + sys.argv[1]
     assert db.execute("SELECT credits FROM accounts WHERE id='preview:buyer'").fetchone()["credits"] == 93
     assert db.execute("SELECT count(*) AS n FROM jobs WHERE state='PAID'").fetchone()["n"] == 1
+    history = db.execute("""SELECT has_table_privilege(current_user, 'migrations', 'SELECT')
+                            AS readable""").fetchone()
+    assert history["readable"] == (sys.argv[1] == "gateway")
     if sys.argv[1] == "worker":
         assert not db.execute("""SELECT has_column_privilege(current_user, 'principals',
             'token_hash','UPDATE') AS stale""").fetchone()["stale"]

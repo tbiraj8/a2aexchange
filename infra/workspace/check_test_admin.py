@@ -38,6 +38,7 @@ with patch("socket.getaddrinfo", loopback), httpx.Client(
     ready = api.get("/ready")
     assert ready.is_success and "content-security-policy" in ready.headers
     assert "strict-transport-security" in ready.headers
+    assert ready.headers["referrer-policy"] == "no-referrer"
     assert api.get("/operator/reconciliation", headers=auth(old, "user1")).status_code == 401
     assert api.get("/operator/reconciliation", headers=auth(new, "user1")).json()["ok"]
     overview = api.get("/operator/overview", headers=auth(new, "user1")).json()

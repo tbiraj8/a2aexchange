@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Restricted synthetic workspace with a dedicated host, stable address and isolated app record. Delete only after exporting data.
+Description: Restricted synthetic workspace with a dedicated host, stable address and isolated app record. Optional monthly Lightsail spending notification. Delete only after exporting data.
 Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
@@ -9,7 +9,44 @@ Parameters:
   Operator:
     Type: String
     AllowedPattern: '([0-9]{1,3}\.){3}[0-9]{1,3}/32'
+  BillingEmail:
+    Type: String
+    NoEcho: true
+    Default: ''
+    AllowedPattern: '^$|^[^@ ]+@[^@ ]+$'
+    Description: Optional contact for account-wide Lightsail charges.
+  LightsailBudgetUSD:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Monthly Lightsail spending threshold in USD.
+Conditions:
+  NotifyBilling: !Not [!Equals [!Ref BillingEmail, '']]
 Resources:
+  LightsailBudget:
+    Type: AWS::Budgets::Budget
+    Condition: NotifyBilling
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Warn the workspace operator of unexpected Lightsail spend.
+        must: [Email only, Include other Lightsail usage in this account, Never stop the host]
+    Properties:
+      Budget:
+        BudgetName: !Sub '${AWS::StackName}-lightsail'
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref LightsailBudgetUSD, Unit: USD}
+        CostFilters:
+          Service: [Amazon Lightsail]
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BillingEmail
   Host:
     Type: AWS::Lightsail::Instance
     DeletionPolicy: Delete

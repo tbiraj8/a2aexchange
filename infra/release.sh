@@ -54,6 +54,7 @@ verify() {
         curl -fsS --max-time 30 "https://$origin/$page" | cmp - "$dist/$page.html"
     done
     curl -fsS --max-time 30 "https://$origin/openapi.json" | cmp - "$dist/openapi.json"
+    curl -fsS --max-time 30 "https://$origin/favicon.ico" | cmp - "$dist/favicon.ico"
     echo "Distribution pages match local build"
 }
 
@@ -83,6 +84,8 @@ case "$action" in
         # Upload build artifacts only. Keep old asset URLs valid for cached HTML.
         aws s3 cp "$dist/assets/" "s3://$bucket/assets/" --recursive --no-follow-symlinks \
             --cache-control 'public,max-age=31536000,immutable' --only-show-errors
+        aws s3 cp "$dist/favicon.ico" "s3://$bucket/favicon.ico" --content-type image/svg+xml \
+            --cache-control 'public,max-age=60' --only-show-errors
         aws s3 cp "$dist/openapi.json" "s3://$bucket/openapi.json" --content-type application/json \
             --cache-control 'public,max-age=60' --only-show-errors
         for page in demo quickstart protocol about security how-it-works benchmarks developers developer-portal api-reference; do

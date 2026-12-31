@@ -38,6 +38,7 @@ try {
       url.origin !== "https://a2aexchange.net" ||
       !(
         url.pathname === "/openapi.json" ||
+        url.pathname === "/favicon.ico" ||
         publicPages.includes(url.pathname) ||
         url.pathname.startsWith("/assets/")
       )
@@ -55,6 +56,9 @@ try {
       path: new URL("../frontend/dist-hosted/" + file, import.meta.url)
         .pathname,
       headers: {
+        ...(url.pathname === "/favicon.ico"
+          ? { "Content-Type": "image/svg+xml" }
+          : {}),
         "Content-Security-Policy": policy,
         "X-Content-Type-Options": "nosniff",
       },

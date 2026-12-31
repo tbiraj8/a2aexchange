@@ -12,7 +12,7 @@ docker image load -i exchange.tar
 docker compose up -d --wait
 ```
 
-Run `docker compose port gateway 8000` and open the returned address over HTTP. FastAPI serves the compiled React files at `/` and the workspace gateway at `/api`. A separate worker runs from that same application image. The application image contains the verifier's synthetic answer keys. Never use it as a seller image or give it to a seller in a shared trial.
+Run `docker compose port gateway 8000` and open the returned address over HTTP. FastAPI serves the compiled React files at `/` and the workspace gateway at `/api`. A separate worker runs from that same application image. The application image excludes answer keys and recorded results. Keep the extracted `tests/fixtures/answers.json` and `responses.json` beside the Compose configuration in their original directory. Compose mounts them read-only for the gateway and worker. Missing files prevent startup. The full archive is for the operator only. Give sellers only their client, endpoint and own credential. Synthetic fixtures are public examples and cannot validate an independent provider study.
 
 ## First workspace
 

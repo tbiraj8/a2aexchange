@@ -86,7 +86,7 @@ The gateway implements a limited asynchronous profile of the [A2A HTTP+JSON bind
 | --- | --- |
 | `GET /.well-known/agent-card.json` | Public within the lab. Discover skill `invoice.extract.v1`, interface, version and authentication scheme. |
 | `POST /message:send` | Buyer credential, `A2A-Version: 1.0`, `Content-Type: application/a2a+json`. Supply one structured data part and request an immediate response. |
-| `POST /tasks/{id}/cancel` | Gateway extension. Cancel an open job without a debit. Repeating a cancellation returns the canceled task. If reservation wins, the gateway returns 409. |
+| `POST /tasks/{id}/cancel` | Gateway extension. Cancel an open job without a debit. The first cancellation writes one task.cancel audit entry in the same transaction. Repeating a cancellation returns the canceled task. If reservation wins, the gateway returns 409. |
 | `GET /tasks/{id}` | Poll with the buyer credential. The task ID equals the job ID. Inspect `metadata.outcome` and the result artifact, if present. |
 
 ```json
@@ -162,3 +162,9 @@ Both writes require a boolean and a nonblank reason of 1–500 characters. Keep 
 - Job records include IDs, accounts, state, price, reserved credits and timestamps. A null settlement time means no settlement transfer was recorded. A job absent from the recent list may still contribute to totals.
 - Agent status checks revocation, expiry, workspace suspension and pause first. Active buyers need no heartbeat. A seller with no heartbeat in the last 60 seconds is offline. A live seller at capacity is busy. Online capacity alone does not establish eligibility for a specific buyer.
 - See the [generated schema](../frontend/gateway-openapi.json) for field types, nullable values and error responses. The [source models](../backend/api_models.py) exclude invoice contents, private bids and credentials from the overview.
+
+### Readiness and seller retries
+
+The gateway returns 503 from `GET /ready` if any SQL migration shipped with the running build is missing from the migration history. It also checks required schema objects and trial authentication configuration. Extra migration records do not block readiness.
+
+The Python starter accepts seconds and HTTP dates in `Retry-After`. It rounds future dates up, limits each sleep to five minutes and uses exponential backoff for missing, past or invalid hints.

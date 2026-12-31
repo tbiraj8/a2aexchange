@@ -14,6 +14,8 @@ for attempt in {1..60}; do
 done
 docker exec -i "$instance" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d postgres
 docker run --rm -i --network "container:$instance" \
+    -v "$PWD/tests/fixtures/answers.json:/app/tests/fixtures/answers.json:ro" \
+    -v "$PWD/tests/fixtures/responses.json:/app/tests/fixtures/responses.json:ro" \
     -e DATABASE_URL=postgresql://postgres@127.0.0.1/postgres "$app_image" python - <<'PY'
 from backend.main import connect
 from backend.controls import reconcile_workspace

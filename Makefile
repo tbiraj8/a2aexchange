@@ -44,11 +44,14 @@ package:
 	docker build --target package --iidfile "$$stage/image.id" .; \
 	id=$$(cat "$$stage/image.id"); image=a2aexchange:$${id#sha256:}; \
 	docker tag "$$id" "$$image"; \
+	docker run --rm --network none "$$image" sh -ec 'test ! -e tests/fixtures/answers.json; test ! -e tests/fixtures/responses.json'; \
 	docker image save -o $$stage/exchange.tar "$$image"; \
 	sed "s|a2aexchange:local|$$image|" compose.release.yaml > $$stage/compose.yaml; \
 	cp docs/package.md $$stage/README.md; \
 	cp agents/seller.mjs LICENSE "$$stage/"; \
-	tar -czf dist/a2aexchange.tar.gz -C "$$stage" compose.yaml exchange.tar README.md seller.mjs LICENSE; \
+	mkdir -p "$$stage/tests/fixtures"; \
+	cp tests/fixtures/answers.json tests/fixtures/responses.json "$$stage/tests/fixtures/"; \
+	tar -czf dist/a2aexchange.tar.gz -C "$$stage" compose.yaml exchange.tar README.md seller.mjs LICENSE tests/fixtures; \
 	(cd dist && sh ../infra/sha256.sh a2aexchange.tar.gz > a2aexchange.tar.gz.sha256); \
 	echo "Built dist/a2aexchange.tar.gz ($$image)"
 

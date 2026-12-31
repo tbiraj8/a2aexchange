@@ -43,7 +43,7 @@ The gateway exposes public, credential-free source downloads at `/api/developer/
 
 ## Run one trade
 
-Use Docker Compose, Node 22 and a shell with curl. From the repository root, start the stack and provision a workspace once. Owner credentials expire after seven days. For an existing workspace use `python -m backend.registry demo --rotate` in the same container to replace its owner key.
+Use Docker Compose, Node 22 and a shell with curl. From the repository root, start the stack and provision a workspace once. Initial CLI credentials expire after seven days. Registry CLI rotation and API rotation both explicitly reauthorize the account for 24 hours, clear its heartbeat and preserve pauses. Local `make preview-renew` remains separate and cannot restore a revoked key. For an existing workspace use `python -m backend.registry demo --rotate` in the same container to replace its owner key.
 
 ```sh
 docker compose -f compose.sandbox.yaml up -d --build --wait

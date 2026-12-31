@@ -443,6 +443,17 @@ def test_cli_audits_operator_creation_and_rotation_without_credentials(api):
         assert row["actor"].startswith("cli:uid:") and row["correlation_id"]
         assert row["action"] == action and row["target"] == "platform:operator"
         assert row["after_state"]["role"] == "operator"
+        assert row["after_state"]["hours"] == (24 if flags else 168)
+        with connect() as db:
+            if not flags:
+                db.execute("""UPDATE principals SET revoked=true, heartbeat=now(), paused=true
+                           WHERE account='platform:operator'""")
+            else:
+                result = db.execute("""SELECT NOT revoked AND heartbeat IS NULL AND paused
+                    AND expires_at BETWEEN now()+interval '23 hours 59 minutes'
+                    AND now()+interval '24 hours' AS valid
+                    FROM principals WHERE account='platform:operator'""").fetchone()
+                assert result["valid"]
         assert token not in str(row) and digest(token) not in str(row)
 
 
@@ -587,7 +598,8 @@ def test_packaged_api_discovery_and_replay_use_mounted_paths(api):
     from fastapi import FastAPI
 
     owner, _, _, _ = setup(api)
-    packaged = FastAPI()
+    from backend.gateway import gateway_lifespan
+    packaged = FastAPI(lifespan=gateway_lifespan)
     packaged.mount("/api", app)
     with TestClient(packaged) as client:
         info = client.get("/api/.well-known/marketplace.json").json()
@@ -702,16 +714,17 @@ def test_trial_disables_legacy_tokens_plain_http_and_manual_review(api, monkeypa
 
 
 def test_gateway_failures_are_versioned_and_redacted(api, monkeypatch):
-    from backend import gateway
+    from psycopg_pool import PoolTimeout
 
     for exception, status, code in [
+        (PoolTimeout, 503, "database_unavailable"),
         (psycopg.OperationalError, 503, "database_unavailable"),
         (RuntimeError, 500, "internal_error"),
     ]:
         def fail():
             raise exception("private connection string")
 
-        monkeypatch.setattr(gateway, "connect", fail)
+        monkeypatch.setattr(api.app_state["gateway_pool"], "connection", fail)
         response = api.get("/ready")
         assert response.status_code == status and response.json()["code"] == code
         assert response.headers["Exchange-Version"] == "1"
@@ -915,3 +928,48 @@ def test_operator_contract_describes_dashboard_and_controls():
         "OperatorReconciliation": "ok workspaces",
     }.items():
         assert set(fields.split()) <= set(models[model]["required"])
+
+
+def test_ready_requires_even_older_migration_records(api):
+    with connect() as db:
+        name = db.execute("SELECT min(name) AS name FROM migrations").fetchone()["name"]
+        db.execute("DELETE FROM migrations WHERE name=%s", (name,))
+    try:
+        assert api.get("/ready").status_code == 503
+    finally:
+        with connect() as db:
+            db.execute("INSERT INTO migrations VALUES (%s)", (name,))
+    assert api.get("/ready").is_success
+
+
+def test_counter_waits_for_suspension_before_locking_job(api, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    _, buyer, seller, _ = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    entered = Event()
+    original = controls.lock_workspace_shared
+
+    def observe(db, workspace):
+        entered.set()
+        original(db, workspace)
+
+    monkeypatch.setattr(controls, "lock_workspace_shared", observe)
+    with ThreadPoolExecutor() as pool:
+        with connect() as operator:
+            operator.execute("SELECT pg_advisory_xact_lock(1, hashtext('a'))")
+            reply = pool.submit(respond, api, seller, "a:fourth", jid, "decision", accept=True)
+            assert entered.wait(2)
+            operator.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE NOWAIT", (jid,))
+        assert reply.result().is_success
+
+
+def test_gateway_pool_reuses_connections_after_denied_request(api):
+    pool = api.app_state["gateway_pool"]
+    assert api.get("/ready").is_success
+    assert api.get("/workspace").status_code == 401
+    assert api.get("/ready").is_success
+    assert pool.get_stats()["connections_num"] == 1
+    assert pool.get_stats()["pool_available"] == 1

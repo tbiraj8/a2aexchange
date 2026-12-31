@@ -215,18 +215,17 @@ def test_intake_blocks_paused_over_cap_and_exhausted_daily_buyers(api):
 
 
 def test_workspace_reuses_single_db_connection_per_request(api, monkeypatch):
-    from backend import gateway
-
+    pool = api.app_state["gateway_pool"]
     _, buyer, seller = setup(api)
     calls = 0
-    real_connect = gateway.connect
+    real_connect = pool.connection
 
     def counting_connect():
         nonlocal calls
         calls += 1
         return real_connect()
 
-    monkeypatch.setattr(gateway, "connect", counting_connect)
+    monkeypatch.setattr(pool, "connection", counting_connect)
 
     calls = 0
     assert api.get("/workspace", headers=buyer).is_success
@@ -340,6 +339,12 @@ def test_cancel_is_idempotent_and_removes_invitations(api):
     assert not ledger(jid)
     assert send(api, buyer) != jid
     with connect() as db:
+        rows = db.execute(
+            "SELECT * FROM audit_events WHERE action='task.cancel' AND target=%s", (jid,)
+        ).fetchall()
+        assert len(rows) == 1
+        assert rows[0]["actor"] == "a:buyer" and rows[0]["workspace"] == "a"
+        assert rows[0]["correlation_id"] and rows[0]["after_state"] == {"state": "CANCELED"}
         assert (
             db.execute(
                 "SELECT count(*) AS n FROM events WHERE job_id=%s AND message LIKE 'Canceled%%'",

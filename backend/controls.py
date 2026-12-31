@@ -98,9 +98,13 @@ def workspace_status(db, workspace):
     return row
 
 
+def lock_workspace_shared(db, workspace):
+    db.execute("SELECT pg_advisory_xact_lock_shared(1, hashtext(%s))", (workspace,))
+
+
 def awards_block_reason(db, workspace):
     # Hold both gates through commit. A workspace may have no controls row yet.
-    db.execute("SELECT pg_advisory_xact_lock_shared(1, hashtext(%s))", (workspace,))
+    lock_workspace_shared(db, workspace)
     global_state = db.execute(
         "SELECT awards_paused FROM system_controls WHERE id=1 FOR SHARE"
     ).fetchone()

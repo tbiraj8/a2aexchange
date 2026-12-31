@@ -1,0 +1,11 @@
+{
+  "source": "synthetic",
+  "verifier": "allocation.v1",
+  "outcomes": {
+    "first": "accepted",
+    "alternative": "accepted",
+    "double_count": "reused_invoice",
+    "wrong_account": "account_mismatch",
+    "wrong_subtotal": "amount_mismatch"
+  }
+}

@@ -40,11 +40,14 @@ def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row)
 
 
+MIGRATIONS = tuple(sorted((ROOT / "backend/migrations").glob("*.sql")))
+
+
 def initialize():
     with connect() as db:
         db.execute("SELECT pg_advisory_xact_lock(77101)")
         db.execute("CREATE TABLE IF NOT EXISTS migrations (name text PRIMARY KEY)")
-        for path in sorted((ROOT / "backend/migrations").glob("*.sql")):
+        for path in MIGRATIONS:
             if db.execute("INSERT INTO migrations VALUES (%s) ON CONFLICT DO NOTHING",
                           (path.name,)).rowcount:
                 db.execute(path.read_text())

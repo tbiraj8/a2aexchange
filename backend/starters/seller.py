@@ -5,7 +5,9 @@ and TOKEN to your seller key via the environment. Run python3 seller.py to start
 Optional QUOTE and FLOOR are simulated credits. ETA is in seconds. Stop with Ctrl+C.
 """
 
+from email.utils import parsedate_to_datetime
 import http.client
+import math
 import json
 import os
 import re
@@ -49,6 +51,20 @@ def setting(name, default, minimum=1):
     return int(raw)
 
 
+def retry_seconds(value):
+    """Ignore malformed hints and cap a single sleep at five minutes."""
+    value = (value or "").strip()
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return min(300, int(value))
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is None:
+            return 0
+        return max(0, min(300, math.ceil(when.timestamp() - time.time())))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0
+
+
 class Retry(Exception):
     """Transient gateway status with optional Retry-After seconds."""
 
@@ -83,7 +99,7 @@ def main():
             if response.status == 409 and path.endswith("/messages"):
                 return None  # Closed prompt
             if response.status in (408, 429) or response.status >= 500:
-                raise Retry(int(response.getheader("Retry-After", "0")))
+                raise Retry(retry_seconds(response.getheader("Retry-After")))
             if not 200 <= response.status < 300:
                 raise SystemExit(f"Gateway HTTP {response.status}. Check URL, account and seller key.")
             return json.load(response)

@@ -12,6 +12,9 @@ services:
       GATEWAY_PASSWORD: ${GATEWAY_PASSWORD:?required}
       WORKER_PASSWORD: ${WORKER_PASSWORD:?required}
   migrate:
+    volumes:
+      - ./tests/fixtures/answers.json:/app/tests/fixtures/answers.json:ro
+      - ./tests/fixtures/responses.json:/app/tests/fixtures/responses.json:ro
     profiles: [maintenance]
     image: ${COMPOSE_PROJECT_NAME:-a2a-sandbox}-exchange:local
     pull_policy: never

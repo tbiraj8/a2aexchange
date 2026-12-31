@@ -155,6 +155,8 @@ A successful HTTP response means the exchange received a submission. **Delivery 
 
 ### Product validation
 
+**Outcome discovery (2026-12-31).** Hold new hosted task types and commercial packaging pending buyer evidence. Use the [interview plan and offline allocation experiment](docs/outcome-discovery.md) to distinguish verifiable feasibility from an invoice provider’s factual accuracy. The experiment tests whether several valid answers can satisfy one rule. It does not establish demand or replace A02–A05.
+
 **Weeks 1–2, discovery and baseline.** Interview five accounts payable teams and three providers about error tolerance, sharing, review time and cost. Obtain evaluation commitments from two buyers and two sellers. Use recorded fixtures to test the comparison harness. Keep [settlement evidence](evidence/benchmark.json) separate from provider results.
 
 **Weeks 3–4, offline comparison.** Use at least 100 consented, independently labeled invoices across five layouts, held out from tuning. Run two or three real extractors individually and through routing on the same inputs, caps and deadlines. Hide keys and future outcomes from routing and sellers. Count missing, late and abstained results. Save a redacted report in `evidence/` and link it from the README.

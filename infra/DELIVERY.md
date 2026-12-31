@@ -45,7 +45,7 @@ review. DNS, certificate and bucket policy edits require the owner process in
 
 ## Publishing the public pages
 
-The release uploads the demo, quickstart, protocol, about, security, how-it-works, benchmarks, developers, developer-portal and api-reference pages as extensionless HTML objects before index.html. Publish /openapi.json as application/json. Verify the [pilot endpoint and privacy notice](pilot/README.md) and repeat owner bootstrap for the new exact S3 object permissions before automated publication. Verify every page after deployment.
+The release uploads the demo, quickstart, protocol, about, security, how-it-works, benchmarks, developers, developer-portal and api-reference pages as extensionless HTML objects before index.html. Publish /openapi.json as application/json. Serve the same SVG as the hashed page icon at /favicon.ico with image/svg+xml and a 60-second cache for raw JSON views. Before automated publication, the owner must update the delivery stack to grant writes to that exact object. Include it in invalidations and verify both routes. On rollback restore the prior version or remove the newly added object if still current. Verify the [pilot endpoint and privacy notice](pilot/README.md) and repeat owner bootstrap for the new exact S3 object permissions before automated publication. Verify every page after deployment.
 
 ## Production environment
 

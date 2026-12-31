@@ -19,6 +19,20 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+ROTATION_HOURS = 24
+
+
+def rotate_credential(db, workspace, account, role):
+    token = secrets.token_urlsafe(32)
+    updated = db.execute(
+        """UPDATE principals SET token_hash=%s, revoked=false, heartbeat=NULL,
+        expires_at=clock_timestamp()+%s*interval '1 hour'
+        WHERE workspace=%s AND account=%s AND role=%s""",
+        (digest(token), ROTATION_HOURS, workspace, account, role),
+    )
+    return token if updated.rowcount else None
+
+
 def provision(db, workspace, name, role, per_job=10, daily=100, capacity=1, skill=SKILL, hours=24):
     if not re.fullmatch(NAME, workspace) or not re.fullmatch(NAME, name):
         raise ValueError("Invalid workspace or agent name")
@@ -131,19 +145,19 @@ if __name__ == "__main__":
     parser.add_argument("workspace")
     parser.add_argument("--role", choices=("owner", "operator", "auditor"), default="owner")
     parser.add_argument("--name")
-    parser.add_argument("--rotate", action="store_true")
+    parser.add_argument(
+        "--rotate", action="store_true",
+        help="Replace the key for 24 hours, clear revocation and heartbeat, and preserve pauses.",
+    )
     args = parser.parse_args()
     if os.getenv("MIGRATE_ON_STARTUP", "1") != "0":
         initialize()
     principal_name = args.name or args.role
     with connect() as db:
         if args.rotate:
-            owner = {"token": secrets.token_urlsafe(32)}
-            if not db.execute(
-                """UPDATE principals SET token_hash=%s,expires_at=clock_timestamp()+interval '7 days'
-                WHERE workspace=%s AND role=%s AND account=%s""",
-                (digest(owner["token"]), args.workspace, args.role, f"{args.workspace}:{principal_name}"),
-            ).rowcount:
+            token = rotate_credential(db, args.workspace, f"{args.workspace}:{principal_name}", args.role)
+            owner = {"token": token}
+            if token is None:
                 parser.error("Unknown principal")
         else:
             owner = provision(db, args.workspace, principal_name, args.role, hours=168)
@@ -153,7 +167,7 @@ if __name__ == "__main__":
             workspace=args.workspace,
             action="principal.rotate" if args.rotate else "principal.register",
             target=f"{args.workspace}:{principal_name}",
-            after={"role": args.role, "hours": 168},
+            after={"role": args.role, "hours": ROTATION_HOURS if args.rotate else 168},
             correlation_id=str(uuid4()),
         )
     print(owner["token"])
