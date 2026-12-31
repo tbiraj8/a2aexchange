@@ -2,6 +2,12 @@
 
 On 2026-12-29 the site release used main dfe74c1 plus local Quickstart and Protocol changes. The workspace uses the same code with the files here. Region is us-east-1. The public site and this internal synthetic trial have separate lifecycles. No partner invitations, real documents or payments.
 
+## Workspace and site update on 2026-12-30
+
+The restricted gateway and worker now run the application changes through `bbbc760`. The source archive for the previous files is on the host at `~/releases/bbbc760/previous.tar` and the rollback image is tagged `a2a-sandbox-exchange:pre-bbbc760`. No schema or infrastructure changes were required. The pre-release backup passed restore verification. Before rollback, confirm the running revision and check for active work and any subsequent database changes.
+
+The [site](https://a2aexchange.net/) now links to [workspace sign-in](https://app.a2aexchange.net/) from the public header and homepage footer. The approved-network restriction still applies. Public API reference versions and the subsequent site release inventory are in the ignored local directory `private-study/launch-bbbc760/`. Compare current versions against `signin/after.json` before any rollback. The intermediate `signin/before.json` inventory already includes the operator API reference update. Keep earlier launch evidence for historical checks.
+
 ## Managed login
 
 Use the [Cognito lifecycle guide](COGNITO.md) to create, connect and remove the identity stack. The December launch record below predates this integration. With Cognito enabled, open the dashboard and sign in with your invitation. Only agent clients continue to use workspace keys.

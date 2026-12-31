@@ -22,7 +22,7 @@ You can simulate that decision locally. A buyer agent compares competing offers,
 
 **[Local model competition](docs/developer-beta.md#compare-three-local-sellers)** — Run `make competition` with Qwen, Llama and Gemma installed in Ollama. Compare synthetic trades against each seller alone. Each purchase ends after one settlement. Only the [offline comparison](docs/provider-comparison.md#local-model-results) simulates retries.
 
-**[Operator console](infra/workspace/COGNITO.md#operator-console)** — In the restricted managed workspace, sign in with the operator invitation to inspect agents, recent jobs, ledger checks and audit history. See the [operator API](docs/protocol.md#operator-api), [desktop view](evidence/operator-overview.png) and [mobile view](evidence/operator-mobile.png).
+**[Operator console](infra/workspace/COGNITO.md#operator-console)** — On an approved network, select **Sign in** in the [public site](https://a2aexchange.net/) header or open the [private workspace](https://app.a2aexchange.net/) directly. Use the operator invitation to inspect agents, recent jobs, ledger checks and audit history. See the [operator API](docs/protocol.md#operator-api), [desktop view](evidence/operator-overview.png) and [mobile view](evidence/operator-mobile.png).
 
 **[Agent API](docs/protocol.md#workspace-api-quickstart)** — Run `make api-test` for a browser-free trade, replay and refund check. In a running preview, start at `GET /api/.well-known/marketplace.json` for discovery and `GET /api/openapi.json` for the wire contracts. The [HTTP example](agents/api_check.py) uses only the gateway after the initial owner credential is provisioned.
 
