@@ -1,4 +1,4 @@
-"""Workspace-only read models. Never serialize raw prompts, checks or principals."""
+"""Dashboard read models. Never serialize raw prompts, checks or principals."""
 
 from fastapi import HTTPException
 
@@ -8,11 +8,15 @@ from backend.registry import principal
 from backend.routing import SELLER_SAMPLE_SQL
 
 
-def reader(db, account):
+def snapshot_principal(db, account, role=None):
     # All dashboard panels must describe a single committed snapshot.
     db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    actor = principal(db, account)
+    return principal(db, account, role)
+
+
+def reader(db, account):
+    actor = snapshot_principal(db, account)
     if actor["role"] not in ("buyer", "owner", "auditor"):
         raise HTTPException(403, "Buyer, owner or auditor required")
     buyer = db.execute(
@@ -226,20 +230,29 @@ def list_jobs(db, account, *, limit=50, before_id=None, state=None, seller=None,
     }
 
 
-def list_audit(db, account, *, limit=50, before_id=None):
+def audited_workspace(db, account):
     actor, _ = reader(db, account)
     if actor["role"] not in ("owner", "auditor"):
         raise HTTPException(403, "Owner or auditor required")
-    clauses = ["workspace=%s"]
-    params = [actor["workspace"]]
+    return actor["workspace"]
+
+
+def audit_page(db, *, workspace, limit, before_id):
+    """Read the authorized scope. Only platform operators may request all workspaces."""
+    clauses = []
+    params = []
+    if workspace is not None:
+        clauses.append("workspace=%s")
+        params.append(workspace)
     if before_id is not None:
         clauses.append("id < %s")
         params.append(before_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     params.append(limit)
     rows = db.execute(
         f"""SELECT id, at, actor, workspace, action, target, before_state, after_state,
                    reason, correlation_id
-            FROM audit_events WHERE {' AND '.join(clauses)}
+            FROM audit_events {where}
             ORDER BY id DESC LIMIT %s""",
         params,
     ).fetchall()

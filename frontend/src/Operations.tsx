@@ -474,13 +474,29 @@ export default function Operations({
     setJobsCursor(null);
     setHasLoadedMore(false);
   }
-  async function loadMoreJobs() {
+  async function runAction(action: () => Promise<void>): Promise<boolean> {
+    setBusy(true);
+    setFailed(false);
+    setNotice("");
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      if (e instanceof AuthError) logout();
+      else {
+        setFailed(true);
+        setNotice((e as Error).message);
+      }
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  function loadMoreJobs() {
     if (hasLoadedMore && !jobsCursor) return;
     // The overview mixes soonest active and latest closed jobs. Only the
     // chronological history endpoint can supply a gap-free cursor.
-    setBusy(true);
-    setNotice("");
-    try {
+    return runAction(async () => {
       const visible = new Set(mergedJobs.map((job) => job.id));
       const history: Job[] = [];
       let cursor = jobsCursor;
@@ -496,18 +512,10 @@ export default function Operations({
       setHasLoadedMore(true);
       setExtraJobs((prev) => [...prev, ...history]);
       setJobsCursor(cursor);
-    } catch (e) {
-      setFailed(true);
-      setNotice((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
-  async function downloadStatementCsv() {
-    setBusy(true);
-    setNotice("");
-    setFailed(false);
-    try {
+  function downloadStatementCsv() {
+    return runAction(async () => {
       const params = new URLSearchParams({ format: "csv" });
       if (statementJobId.trim()) params.set("job_id", statementJobId.trim());
       const response = await fetch(
@@ -519,8 +527,7 @@ export default function Operations({
       );
       if (!response.ok) {
         if ([401, 403].includes(response.status)) {
-          logout();
-          return;
+          throw new AuthError();
         }
         const err = (await response.json().catch(() => null))?.detail;
         throw Error(
@@ -539,23 +546,15 @@ export default function Operations({
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setNotice("Statement CSV downloaded.");
-    } catch (e) {
-      setFailed(true);
-      setNotice((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   function open(id: string) {
     if (page !== "Jobs") navigate("Jobs");
     if (id !== selected) setDetail(undefined);
     select(id);
   }
-  async function change(path: string, body?: object): Promise<boolean> {
-    setBusy(true);
-    setFailed(false);
-    setNotice("");
-    try {
+  function change(path: string, body?: object): Promise<boolean> {
+    return runAction(async () => {
       const updated = await request(token, path, body ? "PUT" : "POST", body);
       setNotice(path.endsWith("/review") ? updated.reason : "Changes saved.");
       if (
@@ -565,18 +564,7 @@ export default function Operations({
         setData((d) => (d ? { ...d, grant: { ...d.grant, ...updated } } : d));
       }
       refresh((v) => v + 1);
-      return true;
-    } catch (e) {
-      if (e instanceof AuthError) {
-        logout();
-        return false;
-      }
-      setFailed(true);
-      setNotice((e as Error).message);
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   const a = data?.activity;
   const mergedJobs = extraJobs.length

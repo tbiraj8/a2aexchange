@@ -41,7 +41,7 @@ A2A Exchange uses the [MIT License](LICENSE). Only submit code you have the righ
 
 ## Locked Python environments
 
-Use a fresh virtual environment per row. Run these commands from the repository root with the indicated base path. Docker installs the backend and agent locks during builds.
+Use a fresh virtual environment per row. The [Python setup action](.github/actions/setup-python/action.yml) runs the same install and checks for workflow jobs. Run these commands from the repository root with the indicated base path. Docker installs the backend and agent locks during builds.
 
 | Environment | Base path | Python for lock generation |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 """Platform operator API. Workspace operations live on the main gateway."""
 
 import re
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
@@ -45,9 +45,7 @@ class SuspensionControl(RequiredReason):
     description=OPERATOR_ACCESS + "Read a consistent platform snapshot with all-time workspace totals, buyer and seller status and up to 100 recent jobs. Excludes invoice contents and bids.",
 )
 def operator_overview(request: Request, agent=Depends(identity), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    principal(db, agent, "operator")
+    operations.snapshot_principal(db, agent, "operator")
     global_state = controls.system_status(db)
     reconciliation = controls.reconcile_all(db)
     reconcile_by_ws = {r["workspace"]: r for r in reconciliation["workspaces"]}
@@ -98,27 +96,7 @@ def operator_audit(
     db=Depends(get_db),
 ):
     principal(db, agent, "operator")
-    clauses = []
-    params: list[Any] = []
-    if workspace is not None:
-        clauses.append("workspace=%s")
-        params.append(workspace)
-    if before_id is not None:
-        clauses.append("id < %s")
-        params.append(before_id)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    params.append(limit)
-    rows = db.execute(
-        f"""SELECT id, at, actor, workspace, action, target, before_state, after_state,
-                   reason, correlation_id
-            FROM audit_events {where}
-            ORDER BY id DESC LIMIT %s""",
-        params,
-    ).fetchall()
-    return {
-        "events": rows,
-        "next_before_id": rows[-1]["id"] if len(rows) == limit else None,
-    }
+    return operations.audit_page(db, workspace=workspace, limit=limit, before_id=before_id)
 
 
 @router.get(
@@ -126,9 +104,7 @@ def operator_audit(
     description=OPERATOR_ACCESS + "Check account balances and job transfers, including local-demo. Inspect ok and discrepancies even on HTTP 200. This check does not repair data.",
 )
 def operator_reconciliation(agent=Depends(identity), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    principal(db, agent, "operator")
+    operations.snapshot_principal(db, agent, "operator")
     return controls.reconcile_all(db)
 
 

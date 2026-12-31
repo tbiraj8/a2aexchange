@@ -208,3 +208,11 @@ An operator can end an assignment before the seller has had the allotted time to
 Operator routes share the gateway authentication dependencies in a separate module to keep authorization consistent. The public API is unchanged. The worker tracks job retries separately from upload cleanup so a failing item can back off independently. Idle waits end at the earliest pending job retry, cleanup or polling deadline.
 
 The [locked environments](../CONTRIBUTING.md#locked-python-environments) keep release jobs independent of development tools and make transitive updates reviewable. Static checks run on every revision. The complexity baseline at `096f151` allows incremental refactoring of existing protocol, lifecycle and study functions while blocking new violations. The worker loop was split up and needs no exception.
+
+## 8. Shared rules for verification, accounting and dashboards
+
+Intake and reservation share the UTC spending calculation and the reconciliation audit record. Intake checks whether capacity remains and commits a blocked attempt before returning an error. Reservation checks the actual price against remaining capacity and keeps the audit record in the worker transaction. Those decisions stay with each caller to preserve lock order and rollback behavior.
+
+Canonical verification builds one result per field. Vendor suffix conflicts, invoice ID normalization and integer checks keep their own rules. Both audit views use the same event projection and cursor logic. Workspace routes derive scope from the authorized principal. The platform route checks operator access before accepting an optional workspace filter. Dashboard reads that require a consistent snapshot start it before looking up the principal.
+
+Dashboard actions share busy, error and sign-out handling to keep access failures consistent. CI, deployment and budget workflows share the locked Python setup action so a change to hash verification applies to all six calls. Docker builds remain self-contained.

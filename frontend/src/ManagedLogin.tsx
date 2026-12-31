@@ -1,5 +1,6 @@
+import Brand from "./Brand";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import Operator from "./Operator";
 import Operations from "./Operations";
 
@@ -68,12 +69,7 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
   return (
     <main className="wrap gateway">
       <div className="bar">
-        <div className="brand">
-          <i>
-            <ArrowLeftRight />
-          </i>
-          A2A Exchange
-        </div>
+        <Brand />
         {session ? (
           <button onClick={logout}>Sign out</button>
         ) : (

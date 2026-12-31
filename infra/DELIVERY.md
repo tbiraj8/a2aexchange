@@ -9,7 +9,7 @@ Keep PR protection on `main`. A direct push could also deploy if protection were
 ## Pull request checks
 
 [Marketplace checks](../.github/workflows/ci.yml) runs once per pull request
-revision targeting `main`. A new revision cancels the previous run. Every run requires [static analysis](../CONTRIBUTING.md#static-analysis) to succeed, including documentation changes. Component jobs follow changed paths. The frontend job also checks formatting and TypeScript. Deployment and budget jobs use the separate `infra/aws.lock` to install the AWS SDK with verified hashes.
+revision targeting `main`. A new revision cancels the previous run. Every run requires [static analysis](../CONTRIBUTING.md#static-analysis) to succeed, including documentation changes. Component jobs follow changed paths. The frontend job also checks formatting and TypeScript. The [shared Python setup action](../.github/actions/setup-python/action.yml) installs the selected lock, checks the direct pins offline and runs `pip check` for each Python environment in CI, deployment and budget workflows. Deployment and budget jobs use the separate `infra/aws.lock` to install the AWS SDK with verified hashes.
 
 The [path selector](../.github/ci_paths.py) determines which checks run. To inspect the selection locally, pipe the changed paths into it from the repository root.
 

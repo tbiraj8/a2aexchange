@@ -1,3 +1,4 @@
+import Brand from "./Brand";
 import {
   useCallback,
   useEffect,
@@ -8,7 +9,6 @@ import {
 } from "react";
 import {
   Activity,
-  ArrowLeftRight,
   ArrowRight,
   Boxes,
   CheckCircle2,
@@ -773,12 +773,7 @@ export default function Operator({
   return (
     <div className="op-console">
       <aside>
-        <div className="op-logo">
-          <i>
-            <ArrowLeftRight />
-          </i>
-          A2A Exchange
-        </div>
+        <Brand className="op-logo" />
         <span className="op-caption">Operator console</span>
         <div role="navigation" aria-label="Operator">
           {(Object.keys(tabs) as Tab[]).map((name) => {

@@ -9,7 +9,7 @@ import secrets
 
 from fastapi import HTTPException
 
-from backend.controls import awards_block_reason, reconcile_workspace, record_audit
+from backend.controls import awards_block_reason, check_buyer_reconciliation, daily_spend, record_audit
 
 SKILL = "invoice.extract.v1"
 NAME = r"^[A-Za-z][A-Za-z0-9_-]{0,39}$"
@@ -114,26 +114,13 @@ def award_permission(db, job, seller, price):
     ).fetchone()
     if not grant or price > grant["per_job"]:
         return "Spending grant unavailable"
-    reconciliation = reconcile_workspace(db, grant["workspace"])
-    if not reconciliation["ok"]:
-        record_audit(
-            db,
-            actor="system",
-            workspace=grant["workspace"],
-            action="reconciliation.blocked",
-            target=buyer,
-            after={"discrepancy_count": len(reconciliation["discrepancies"])},
-            reason="Accounting discrepancy detected before reservation",
-        )
+    if not check_buyer_reconciliation(
+        db, grant["workspace"], buyer, reason="Accounting discrepancy detected before reservation"
+    ):
         return "Accounting discrepancy detected"
     if seller not in {row["id"] for row in discover(db, grant["workspace"], job["skill"])}:
         return "Seller unavailable"
-    spent = db.execute(
-        """SELECT COALESCE(sum(price),0) AS spent FROM jobs
-        WHERE buyer_account=%s AND state IN ('RESERVED','PAID')
-        AND reserved_at>=date_trunc('day',clock_timestamp(),'UTC')""",
-        (buyer,),
-    ).fetchone()["spent"]
+    spent = daily_spend(db, buyer)
     if spent + price > grant["daily"]:
         return "Daily spending cap reached"
     return None

@@ -8,7 +8,7 @@ from uuid import UUID
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from backend.controls import awards_block_reason, reconcile_workspace, record_audit
+from backend.controls import awards_block_reason, check_buyer_reconciliation, daily_spend
 from backend.market import event, SELLERS
 from backend.tasks import TASKS
 from psycopg.types.json import Jsonb
@@ -102,29 +102,16 @@ def _check_workspace_intake(db, buyer_account, budget):
     if blocked:
         status = 503 if "paused by operator" in blocked else 403
         raise HTTPException(status, blocked)
-    reconciliation = reconcile_workspace(db, grant["workspace"])
-    if not reconciliation["ok"]:
-        record_audit(
-            db,
-            actor="system",
-            workspace=grant["workspace"],
-            action="reconciliation.blocked",
-            target=buyer_account,
-            after={"discrepancy_count": len(reconciliation["discrepancies"])},
-            reason="Accounting discrepancy detected during intake",
-        )
+    if not check_buyer_reconciliation(
+        db, grant["workspace"], buyer_account, reason="Accounting discrepancy detected during intake"
+    ):
         db.commit()
         raise HTTPException(503, "Accounting discrepancy detected")
     if grant["paused"]:
         raise HTTPException(403, "Buyer account is paused")
     if budget > grant["per_job"]:
         raise HTTPException(403, "Budget exceeds per-job spending cap")
-    spent = db.execute(
-        """SELECT COALESCE(sum(price),0) AS spent FROM jobs
-           WHERE buyer_account=%s AND state IN ('RESERVED','PAID')
-           AND reserved_at>=date_trunc('day',clock_timestamp(),'UTC')""",
-        (buyer_account,),
-    ).fetchone()["spent"]
+    spent = daily_spend(db, buyer_account)
     if spent >= grant["daily"]:
         raise HTTPException(403, "Daily spending cap reached")
 

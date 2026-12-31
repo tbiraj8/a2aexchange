@@ -143,6 +143,27 @@ def test_audit_is_append_only_redacted_and_records_owner_actions(api):
     assert len(api.get("/operator/audit", headers=operator).json()["events"]) >= len(actions)
 
 
+def test_audit_cursor_respects_workspace_scope_across_pages(api):
+    owner, _, _, operator = setup(api)
+    with connect() as db:
+        other = headers(provision(db, "b", "owner", "owner")["token"])
+    register(api, other, "buyer", "buyer", daily=100, per_job=10)
+    register(api, owner, "another")
+    events = api.get("/operator/audit", headers=operator).json()["events"]
+    assert {event["workspace"] for event in events} == {"a", "b"}
+    expected = [event["id"] for event in events if event["workspace"] == "a"]
+    for path, auth, workspace in [
+        ("/operations/audit", owner, "b"),  # A workspace reader cannot override their scope.
+        ("/operator/audit", operator, "a"),
+    ]:
+        params = {"limit": 2, "workspace": workspace}
+        first = api.get(path, headers=auth, params=params).json()
+        assert first["next_before_id"] == expected[1]
+        second = api.get(path, headers=auth, params={**params, "before_id": expected[1]}).json()
+        assert [row["id"] for row in first["events"] + second["events"]] == expected
+        assert second["next_before_id"] is None
+
+
 def test_global_pause_and_workspace_suspension_stop_awards_but_allow_refunds(api):
     owner, buyer, seller, operator = setup(api)
     jid = send(api, buyer).json()["task"]["id"]

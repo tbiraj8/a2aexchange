@@ -304,6 +304,32 @@ def reconcile_workspace(db, workspace):
     return _check_accounts_and_jobs(db, workspace, expected_accounts, buyers)
 
 
+def check_buyer_reconciliation(db, workspace, buyer, *, reason):
+    """Record a blocked attempt in the caller's transaction."""
+    report = reconcile_workspace(db, workspace)
+    if report["ok"]:
+        return True
+    record_audit(
+        db,
+        actor="system",
+        workspace=workspace,
+        action="reconciliation.blocked",
+        target=buyer,
+        after={"discrepancy_count": len(report["discrepancies"])},
+        reason=reason,
+    )
+    return False
+
+
+def daily_spend(db, buyer):
+    return db.execute(
+        """SELECT COALESCE(sum(price),0) AS spent FROM jobs
+           WHERE buyer_account=%s AND state IN ('RESERVED','PAID')
+           AND reserved_at>=date_trunc('day',clock_timestamp(),'UTC')""",
+        (buyer,),
+    ).fetchone()["spent"]
+
+
 def reconcile_all(db):
     workspaces = [
         row["workspace"]

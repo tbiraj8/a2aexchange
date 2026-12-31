@@ -944,9 +944,7 @@ def workspace_activity(agent=Depends(buyer), db=Depends(get_db)):
 
 @app.get("/workspace")
 def workspace(agent=Depends(buyer), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    grant = principal(db, agent, "buyer")
+    grant = operations.snapshot_principal(db, agent, "buyer")
     balance = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()
     totals = db.execute(
         """SELECT coalesce(sum(reserved),0) AS held,
@@ -985,9 +983,7 @@ def workspace(agent=Depends(buyer), db=Depends(get_db)):
 
 @app.get("/seller/workspace")
 def seller_workspace(agent=Depends(identity), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    actor = principal(db, agent, "seller")
+    actor = operations.snapshot_principal(db, agent, "seller")
     credits = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()[
         "credits"
     ]
@@ -1086,15 +1082,13 @@ def operations_audit(
     agent=Depends(identity),
     db=Depends(get_db),
 ):
-    return operations.list_audit(db, agent, limit=limit, before_id=before_id)
+    workspace = operations.audited_workspace(db, agent)
+    return operations.audit_page(db, workspace=workspace, limit=limit, before_id=before_id)
 
 
 @app.get("/operations/reconciliation")
 def operations_reconciliation(agent=Depends(identity), db=Depends(get_db)):
-    actor, _ = operations.reader(db, agent)
-    if actor["role"] not in ("owner", "auditor"):
-        raise HTTPException(403, "Owner or auditor required")
-    return controls.reconcile_workspace(db, actor["workspace"])
+    return controls.reconcile_workspace(db, operations.audited_workspace(db, agent))
 
 
 def _normalize_utc(value: datetime | None) -> datetime | None:
