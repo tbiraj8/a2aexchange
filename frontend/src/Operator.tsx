@@ -823,7 +823,10 @@ export default function Operator({
             </button>
           </div>
         </div>
-        <SessionWarning expires={session.expires} />
+        <SessionWarning
+          expires={session.expires}
+          reauthRequired={session.reauth_required}
+        />
         {(error || authError) && (
           <div className="op-error" role="alert">
             <span>
@@ -1089,7 +1092,10 @@ export default function Operator({
           close={() => setChange(undefined)}
           locked={saving}
         >
-          <SessionWarning expires={session.expires} />
+          <SessionWarning
+            expires={session.expires}
+            reauthRequired={session.reauth_required}
+          />
           {change.workspace ? (
             <p>
               <strong>{change.workspace.workspace}</strong> ·{" "}

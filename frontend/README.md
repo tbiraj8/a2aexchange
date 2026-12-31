@@ -12,7 +12,7 @@ inside this directory. Run `npm ci && npm run dev` here with the demo API runnin
 | Workspace | `make preview` from the repository root | Authenticated gateway and PostgreSQL. Follow the [Buyer quickstart](../docs/agent-sandbox.md#one-command-preview). |
 | Hosted demo | `npm run build:hosted` | Recorded fixtures and tab-local state |
 
-The [package build](../Dockerfile) selects gateway mode. [Gateway](src/Gateway.tsx) connects a single role per tab. [Operations](src/Operations.tsx) polls the gateway and renders the permitted views. The server enforces [role boundaries](../docs/protocol.md#workspace-monitoring-extensions). Auditor credentials are API-only. The owner audit view pauses polling in hidden tabs and keeps failed page requests visible until retry. After a burst of more than three pages, use **Load older events** to continue from the last displayed row. Run `make sandbox-test` from the repository root to exercise the workspace in Chrome.
+The [package build](../Dockerfile) selects gateway mode. [Gateway](src/Gateway.tsx) connects a single role per tab. [Operations](src/Operations.tsx) polls the gateway and renders the permitted views. The server enforces [role boundaries](../docs/protocol.md#workspace-monitoring-extensions). Auditor credentials are API-only. The owner audit view pauses polling in hidden tabs and keeps failed page requests visible until retry succeeds or no older page remains. After a burst of more than three pages, use **Load older events** to continue from the last displayed row. Run `make sandbox-test` from the repository root to exercise the workspace in Chrome.
 
 ## Managed workspace
 
@@ -20,7 +20,7 @@ The hosted header and browser demo link to [the private workspace](https://app.a
 
 [ManagedLogin](src/ManagedLogin.tsx) offers Cognito sign-in and [account help](../evidence/cognito-help.png). A browser profile shares its managed session across tabs. Use separate profiles for simultaneous roles. Owners and buyers use Operations. The [operator console](src/Operator.tsx) uses the [operator API](../docs/protocol.md#operator-api).
 
-Managed owners and operators can stay signed in for up to eight hours with a 30-minute inactivity timeout. The browser warns two minutes before expiry. Only visible user interactions renew the idle deadline. After five minutes a change requires a new MFA sign-in and manual resubmission. Buyers keep their five-minute limit. See [browser session policy](../infra/workspace/COGNITO.md#browser-session-policy).
+Managed owners and operators can stay signed in for up to eight hours with a 30-minute inactivity timeout. The browser warns two minutes before expiry. Only visible user interactions renew the idle deadline. After five minutes a banner offers a fresh MFA sign-in before changes. Save edits elsewhere first. The server still challenges stale writes and requires manual resubmission. Buyers keep their five-minute limit. See [browser session policy](../infra/workspace/COGNITO.md#browser-session-policy).
 
 The operator console refreshes visible monitoring views every 15 seconds by default and pauses polling during confirmations and ledger inspection. Audit history refreshes manually. Use Retry after a failed overview refresh. Changes stay disabled until the overview loads successfully. Search and filters operate on loaded records.
 

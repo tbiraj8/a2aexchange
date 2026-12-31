@@ -80,10 +80,11 @@ case "$action" in
     upload)
         check
         distribution=$(output DistributionId)
-        if ! printf '%s\n' "$distribution" | grep -Eq '^E[A-Z0-9]+$'; then
-            echo "Missing distribution ID. Apply the site stack update before upload." >&2
-            exit 1
-        fi
+        case "$distribution" in
+            [!E]*|E|""|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*)
+                echo "Missing distribution ID. Apply the site stack update before upload." >&2
+                exit 1 ;;
+        esac
         bucket=$(output Bucket)
         case "$bucket" in a2aexchange-site-site-*) ;; *) echo "Unexpected bucket" >&2; exit 1 ;; esac
         # Upload build artifacts only. Keep old asset URLs valid for cached HTML.

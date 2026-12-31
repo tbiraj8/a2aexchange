@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "prettier --check src demo.mjs vite.config.ts '*.html' '*-test.mjs' && tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "check": "prettier --check src demo.mjs vite.config.ts '*.html' '*-test.mjs' 'tests/*.test.mjs' && tsc --noEmit --noUnusedLocals --noUnusedParameters",
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
-    "format": "prettier --write src demo.mjs vite.config.ts '*.html' '*-test.mjs'",
+    "format": "prettier --write src demo.mjs vite.config.ts '*.html' '*-test.mjs' 'tests/*.test.mjs'",
     "build:hosted": "tsc --noEmit && vite build --mode hosted --outDir dist-hosted"
   },
   "dependencies": {

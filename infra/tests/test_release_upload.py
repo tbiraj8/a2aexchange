@@ -19,7 +19,7 @@ class ReleaseTests(unittest.TestCase):
                 tool = root / name
                 tool.write_text("""#!/bin/sh
 case "$*" in
-  *describe-stacks*DistributionId*) echo ETEST ;;
+  *describe-stacks*DistributionId*) echo "$DIST_ID" ;;
   *describe-stacks*Bucket*) echo a2aexchange-site-site-test ;;
   *create-invalidation*) echo ITEST ;;
 esac
@@ -28,9 +28,14 @@ echo "$*" >> "$LOG"
                 tool.chmod(0o700)
             log = root / "log"
             # Exclude real deployment tools even if a stub becomes non-executable.
-            for command in ("grep", "dirname", "sh"):
+            for command in ("dirname", "sh"):
                 (root / command).symlink_to(shutil.which(command))
-            env = dict(os.environ, LOG=str(log), PATH=folder)
+            env = dict(os.environ, LOG=str(log), PATH=folder, DIST_ID="ETEST")
+            for bad in ("", "E", "ETEST\nINVALID", "E/123", "None"):
+                rejected = subprocess.run(["sh", "infra/release.sh", "upload"],
+                                          env={**env, "DIST_ID": bad}, capture_output=True)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertNotIn("s3 cp", log.read_text())
             subprocess.run(["sh", "infra/release.sh", "upload"], env=env, check=True)
             calls = log.read_text().splitlines()
             uploads = [line.split()[3].split("/", 3)[3] for line in calls if line.startswith("s3 cp ")]
@@ -48,7 +53,7 @@ echo "$*" >> "$LOG"
         self.assertNotIn("Default", email)
         pattern = re.compile(email["AllowedPattern"])
         self.assertTrue(pattern.fullmatch("ops@example.org"))
-        for bad in ("", "a@b@c", "a@b@c.org", "two users@example.org"):
+        for bad in ("", "a@b@c", "a@b@c.org", "a@b..org", "a@-b.org", "two users@example.org"):
             self.assertFalse(pattern.fullmatch(bad))
         budget = template["Resources"]["LightsailBudget"]
         self.assertNotIn("Condition", budget)

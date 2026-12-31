@@ -505,6 +505,10 @@ try {
       path: process.env.AUDIT_SCREENSHOT,
       fullPage: true,
     });
+  newest = 50;
+  await more.waitFor({ state: "hidden" });
+  assert.equal(await page.getByText("Older events unavailable").count(), 0);
+  newest = 100;
   await more.click();
   await page.getByText("audit-event-1", { exact: true }).waitFor();
   newest = 151;

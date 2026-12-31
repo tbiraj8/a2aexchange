@@ -16,7 +16,7 @@ if (!url || url.username || url.password || url.search || url.hash ||
 const base = url.href.replace(/\/+$/, "");
 function retrySeconds(header) {
   const value = header?.trim() ?? "";
-  if (/^\d{1,10}$/.test(value)) return Math.min(300, Number(value));
+  if (/^\d+$/.test(value)) return Math.min(300, Number(value));
   if (!/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value))
     return 0;
   const when = Date.parse(value);
@@ -24,9 +24,14 @@ function retrySeconds(header) {
   return Math.max(0, Math.min(300, Math.ceil((when - Date.now()) / 1000)));
 }
 
+class Stop extends Error {}
+
 function failure(response) {
   response.body?.cancel().catch(() => {});
-  const error = Error("HTTP " + response.status);
+  const { status } = response;
+  if (status !== 408 && status !== 429 && status < 500)
+    return new Stop("HTTP " + status + ". Check the gateway, account and key.");
+  const error = Error("HTTP " + status);
   error.retryMs = retrySeconds(response.headers.get("Retry-After")) * 1000;
   return error;
 }
@@ -43,7 +48,7 @@ function request(path, body, signal = AbortSignal.timeout(5000)) {
     },
     body: body ? JSON.stringify(body) : undefined,
     signal,
-    redirect: "error",
+    redirect: "manual",
   });
 }
 async function call(path, body) {
@@ -81,7 +86,7 @@ async function reportProcessing(path, assignment_id) {
   r.body?.cancel().catch(() => {});
   if (r.status === 404 || r.status === 409) return false;
   if (r.ok || r.status === 408 || r.status === 429 || r.status >= 500) return true;
-  throw Error("HTTP " + r.status);
+  throw new Stop("HTTP " + r.status);
 }
 function respond({ kind, payload }) {
   const assignment_id = payload.assignment_id;
@@ -90,7 +95,7 @@ function respond({ kind, payload }) {
     return { type: "decision", accept: payload.credits >= floor };
   if (kind === "award") return { type: "ack", assignment_id };
   if (kind !== "input") throw Error("Unsupported message");
-  const match = /^(.{1,200})\nInvoice (.{1,120})\nTotal due USD (\d{1,12})\.(\d{2})$/.exec(
+  const match = /^(.{1,200})\r?\nInvoice (.{1,120})\r?\nTotal due USD (\d{1,12})\.(\d{2})$/.exec(
     (payload.document ?? "").trim(),
   );
   return {
@@ -160,6 +165,10 @@ while (true) {
     delay = 250;
   } catch (e) {
     console.error(e.message);
+    if (e instanceof Stop) {
+      process.exitCode = 1;
+      break;
+    }
     delay = Math.max(e.retryMs ?? 0, Math.min(delay * 2, 5000));
   }
   await wait(delay);

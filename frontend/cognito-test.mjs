@@ -10,6 +10,9 @@ try {
     viewport: { width: 1200, height: 860 },
   });
   let session = null;
+  let staleStatus = 0;
+  let sendStale;
+  let staleStarted;
   let renewals = 0;
   let challenge = false;
   let writeRequests = 0;
@@ -48,6 +51,15 @@ try {
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
     if (path === "/api/auth/session") {
+      if (staleStatus) {
+        const status = staleStatus;
+        staleStatus = 0;
+        await new Promise((resolve) => {
+          sendStale = resolve;
+          staleStarted();
+        });
+        return route.fulfill({ status });
+      }
       if (req.method() === "POST") {
         assert.equal(req.headers().origin, origin);
         assert.equal(req.headers().authorization, "Bearer browser.fixture");
@@ -189,6 +201,32 @@ try {
     );
   await page.evaluate(() => document.fonts.ready);
   await fits();
+  const poll = () =>
+    page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  const stepUp = page.getByRole("link", { name: "Sign in again with MFA" });
+  for (const status of [401, 403]) {
+    const started = new Promise((resolve) => {
+      staleStarted = resolve;
+    });
+    staleStatus = status;
+    await poll();
+    await started;
+    session.reauth_required = true;
+    await poll();
+    await stepUp.waitFor();
+    assert.equal(await stepUp.getAttribute("href"), "/api/auth/login");
+    if (process.env.MFA_SCREENSHOT)
+      await page.screenshot({ path: process.env.MFA_SCREENSHOT });
+    const stale = page.waitForResponse(
+      (r) => r.status() === status && r.url().endsWith("/api/auth/session"),
+    );
+    sendStale();
+    await stale;
+    session.reauth_required = false;
+    await poll();
+    await stepUp.waitFor({ state: "hidden" });
+    await page.getByText("Awards active").waitFor();
+  }
   if (process.env.OPERATOR_SCREENSHOT)
     await page.screenshot({
       path: process.env.OPERATOR_SCREENSHOT,

@@ -67,6 +67,6 @@ uv pip compile "$base.txt" --python-version "$version" --universal --generate-ha
 
 ## Static analysis
 
-With the analysis environment active, run `python .github/analyze.py` and `python -m unittest discover -s .github`. Ruff checks Python errors, common bugs, async misuse and stale suppressions. ShellCheck rejects warnings and errors in shell scripts. Run `npm ci && npm run check` in `frontend/` for Prettier coverage of source files, top-level HTML and browser test scripts, plus TypeScript checks including unused locals and parameters.
+With the analysis environment active, run `python .github/analyze.py` and `python -m unittest discover -s .github`. Ruff checks Python errors, common bugs, async misuse and stale suppressions. ShellCheck rejects warnings and errors in shell scripts. Run `npm ci && npm run check` in `frontend/` for Prettier coverage of source files, top-level HTML, browser test scripts and `frontend/tests/*.test.mjs`, plus TypeScript checks including unused locals and parameters.
 
 Production Python functions have a cyclomatic complexity limit of 15. The [reviewed baseline](.github/analyze.py) caps seven existing functions by file and name. New exceptions and increases fail CI. Lower or remove the corresponding bound when simplifying a function. Explain any proposed exception in review.

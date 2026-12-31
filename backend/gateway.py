@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from starlette.concurrency import run_in_threadpool
 
 from backend import api_models as wire, contract, controls, developer, documents, invitations, operations
-from backend import admin_auth, cognito, operator_routes
+from backend import admin_auth, cognito, operator_routes, policies
 from backend.gateway_auth import correlation_id, get_db, identity
 from backend.activity import STAGE_SQL, activity
 from backend.registry import (
@@ -34,8 +34,22 @@ from backend.main import (
     MIGRATIONS, ROOT, JobRequest, PositiveInt32, contains_nul, create_job, lifespan,
 )
 
+
+def check_answer_key():
+    try:
+        key = json.loads((policies.FIXTURES / "answers.json").read_text())
+        invoices = json.loads((policies.FIXTURES / "invoices.json").read_text())
+        if (not isinstance(invoices, dict) or not isinstance(key, dict) or not key or key.keys() != invoices.keys()
+                or not all(check["ok"] for fields in key.values() for check in policies.verify_invariant(fields))
+                or key != policies.answers()):
+            raise ValueError
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Synthetic verification key unavailable") from exc
+
+
 @asynccontextmanager
 async def gateway_lifespan(app):
+    check_answer_key()
     async with lifespan(app):
         with ConnectionPool(
             os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row},
@@ -756,9 +770,10 @@ def claim_invite(request: Request,
     return invitations.claim(db, auth.credentials, correlation_id(request))
 
 
-@app.get("/ready")
+@app.get("/ready", response_model=wire.Readiness)
 def ready(db=Depends(get_db)):
-    """Verify database connectivity and required schema before accepting traffic."""
+    """Check the synthetic verification key, database schema and trial configuration."""
+    check_answer_key()
     if contract.trial():
         if cognito.enabled():
             cognito.configuration()

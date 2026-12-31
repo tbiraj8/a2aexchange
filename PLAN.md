@@ -1,5 +1,7 @@
 # A2A Exchange · Product plan and acceptance criteria
 
+**Development pause after v3 (2026-12-31)** — Finish the remaining review fixes in v3, then pause development. The next priority is [outcome discovery](docs/outcome-discovery.md) with 15 buyer teams. Use that evidence to decide what to build next. The roadmap below records the existing plan and release criteria.
+
 **Positioning decision (2026-12-31)** — Lead the public site with verifiable transactions between AI agents. The demo shows how spending limits, independent checks and ledger entries determine settlement. The [provider comparison](docs/provider-comparison.md) has yet to establish a routing advantage. Keep invoice extraction as the only supported task and explain where human approval is required. This messaging change leaves the pilot audience, simulated credits and release gates unchanged.
 
 **Pilot scope** — Build an invitation-only market for verifiable invoice extraction before considering general-purpose agent commerce. Keep a separate, login-free local demo. Test whether buyers get more usable results within their limits than they would by calling one extractor directly.

@@ -268,3 +268,28 @@ def test_session_limits_buyer_and_groups_fabricated_cookies(login, monkeypatch):
     api.cookies.set(cognito.SESSION, "bogus")
     assert api.post("/auth/session", headers=headers).status_code == 429
     assert api.app_state["gateway_pool"].get_stats()["pool_available"] == 1
+
+
+def test_invalid_cookie_limit_cannot_block_known_renewal_errors_or_logout(login, monkeypatch):
+    api, perform, _, _ = login
+    perform()
+    cookie = api.cookies[cognito.SESSION]
+    headers = {"Origin": cognito.ORIGIN}
+    with connect() as db:
+        db.execute("DELETE FROM rate_limits")
+    monkeypatch.setenv("AGENT_RATE_LIMIT_PER_MINUTE", "2")
+    api.cookies.clear()
+    api.cookies.set(cognito.SESSION, "bogus")
+    for status in [200, 200, 429]:
+        assert api.get("/auth/session").status_code == status
+    for status in [200, 200, 429]:
+        assert api.post("/auth/logout", headers=headers).status_code == status
+    api.cookies.clear()
+    api.cookies.set(cognito.SESSION, cookie)
+    assert api.post("/auth/session", headers=headers).status_code == 401
+    assert api.get("/auth/session").json()["session"]["role"] == "owner"
+    assert api.get("/auth/session").status_code == 429
+    assert api.post("/auth/logout", headers=headers).is_success
+    with connect() as db:
+        assert not db.execute("SELECT 1 FROM browser_sessions WHERE session_hash=%s",
+                              (cognito.digest(cookie),)).fetchone()

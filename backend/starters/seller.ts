@@ -21,7 +21,7 @@ type Receipt = { state: string; price: number; transfers: number[] };
 // Replace this parser to support other synthetic layouts. Never fetch uploads.
 function extract(document: string) {
   const match =
-    /^(.{1,200})\nInvoice (.{1,120})\nTotal due USD (\d{1,12})\.(\d{2})$/.exec(
+    /^(.{1,200})\r?\nInvoice (.{1,120})\r?\nTotal due USD (\d{1,12})\.(\d{2})$/.exec(
       document.trim(),
     );
   if (!match) return {}; // An unverifiable delivery refunds the reserve.
@@ -62,7 +62,7 @@ function reply(
 
 function retrySeconds(header: string | null) {
   const value = header?.trim() ?? "";
-  if (/^\d{1,10}$/.test(value)) return Math.min(300, Number(value));
+  if (/^\d+$/.test(value)) return Math.min(300, Number(value));
   if (!/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value))
     return 0;
   const when = Date.parse(value);

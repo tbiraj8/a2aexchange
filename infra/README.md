@@ -74,7 +74,7 @@ Check the target stack and region in [the release script](release.sh) before pre
    The apex stays untouched at this stage.
 2. Run `sh infra/release.sh upload`. This publishes only checked build files
    to the stack bucket, with hashed assets first and HTML last. Files are
-   release content. Apply the site stack update adding `DistributionId` before the first upload. The uploader requests CloudFront invalidation of all mutable routes and waits for completion. It needs CreateInvalidation and GetInvalidation on that distribution. Only CloudFormation provisions infrastructure.
+   release content. Apply the site stack update adding `DistributionId` before the first upload. The uploader rejects a missing, multiline or malformed distribution ID before copying any files. It requests CloudFront invalidation of all mutable routes and waits for completion. It needs CreateInvalidation and GetInvalidation on that distribution. Only CloudFormation provisions infrastructure.
 3. Run `sh infra/release.sh publish`. The script compares the CloudFront
    index and all ten extensionless pages and the API contract against the local build before preparing a second change set.
    Review and execute it to enable apex routing. Verify HTTPS, HTTP redirect,

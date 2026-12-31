@@ -8,6 +8,8 @@ import tarfile
 import tempfile
 import unittest
 
+import yaml
+
 SCRIPT = Path(__file__).resolve().parents[1] / "lab/connect.sh"
 
 
@@ -77,11 +79,13 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.remote / "exchange.tar").read_bytes(), b"test image")
         compose = (self.remote / "compose.yaml").read_text()
-        mounts = [line.strip()[2:].split(":")[0] for line in compose.splitlines()
-                  if line.strip().startswith("- ./tests/fixtures/")]
-        self.assertEqual(len(mounts), 1)
-        for source in mounts:
-            self.assertEqual((self.remote / source).read_bytes(), Path(source).read_bytes())
+        services = yaml.safe_load(compose)["services"]
+        mount, = services["gateway"]["volumes"]
+        self.assertTrue(mount["read_only"])
+        self.assertFalse(mount["bind"]["create_host_path"])
+        self.assertNotIn("volumes", services["worker"])
+        source = mount["source"]
+        self.assertEqual((self.remote / source).read_bytes(), Path(source).read_bytes())
 
     def test_corrupt_key_never_reaches_remote_extraction(self):
         (self.package.parent / "tests/fixtures/answers.json").write_bytes(b"changed")

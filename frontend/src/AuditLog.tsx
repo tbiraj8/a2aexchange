@@ -46,10 +46,8 @@ export default function AuditLog({
           next = await refreshAudit(current, fetchPage);
         else next = await fetchPage();
         if (!active) return;
-        if (older !== null) {
-          expanded.current = true;
-          setOlderError("");
-        }
+        if (older !== null) expanded.current = true;
+        if (older !== null || next.next_before_id === null) setOlderError("");
         latest.current = next;
         setAudit(next);
         setError("");

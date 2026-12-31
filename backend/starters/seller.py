@@ -19,7 +19,7 @@ def extract(document):
     """Replace this parser to support other synthetic layouts. Never fetch uploads."""
     match = re.fullmatch(
         r"([^\n]{1,200})\nInvoice ([^\n]{1,120})\nTotal due USD ([0-9]{1,12})\.([0-9]{2})",
-        document.strip(),
+        document.strip().replace("\r\n", "\n"),
     )
     if not match:
         return {}  # An unverifiable delivery refunds the reserve.
@@ -54,8 +54,9 @@ def setting(name, default, minimum=1):
 def retry_seconds(value):
     """Ignore malformed hints and cap a single sleep at five minutes."""
     value = (value or "").strip()
-    if re.fullmatch(r"[0-9]{1,10}", value):
-        return min(300, int(value))
+    if re.fullmatch(r"[0-9]+", value):
+        digits = value.lstrip("0") or "0"
+        return 300 if len(digits) > 3 else min(300, int(digits))
     try:
         when = parsedate_to_datetime(value)
         if when.tzinfo is None:

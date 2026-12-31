@@ -966,7 +966,6 @@ def test_new_gateway_json_success_responses_have_schemas():
         "PUT /operations/objectives 200",
         "GET /operations/reconciliation 200",
         "GET /operations/statement 200",
-        "GET /ready 200",
         "POST /registry/{account}/{action} 200",
         "GET /seller/workspace 200",
         "GET /workspace 200",
@@ -1172,3 +1171,25 @@ def test_discrepancy_after_offer_blocks_award_without_moving_credits(api):
     assert not report["reconciliation"]["ok"]
     audit = api.get("/operations/audit", headers=owner).json()["events"][0]
     assert audit["action"] == "reconciliation.blocked" and audit["target"] == "a:buyer"
+
+
+def test_gateway_rejects_missing_directory_or_broken_answer_mount(api, tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from backend import policies
+
+    key = tmp_path / "answers.json"
+    (tmp_path / "invoices.json").write_bytes((policies.FIXTURES / "invoices.json").read_bytes())
+    original = (policies.FIXTURES / "answers.json").read_bytes()
+    monkeypatch.setattr(policies, "FIXTURES", tmp_path)
+    with pytest.raises(HTTPException, match="Synthetic verification key unavailable"):
+        with TestClient(app):
+            pytest.fail("Gateway started without a key")
+    assert api.get("/ready").status_code == 503
+    key.mkdir()
+    assert api.get("/ready").status_code == 503
+    key.rmdir()
+    for content in ("{", "{}", "null", '{"demo-01": {}}'):
+        key.write_text(content)
+        assert api.get("/ready").status_code == 503
+    key.write_bytes(original)
+    assert api.get("/ready").json() == {"ready": True}

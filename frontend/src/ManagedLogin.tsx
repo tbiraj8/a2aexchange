@@ -51,7 +51,7 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
           method: renew ? "POST" : "GET",
           headers: renew ? { Authorization: "Bearer " + token } : {},
         });
-        if (!active) return;
+        if (!active || sequence < applied) return;
         if (response.status === 401 || response.status === 403) return expire();
         if (!response.ok) return;
         const next: Session | null = (await response.json()).session;
@@ -122,7 +122,10 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
       {session ? (
         <>
           {error && <p role="alert">{error}</p>}
-          <SessionWarning expires={session.expires} />
+          <SessionWarning
+            expires={session.expires}
+            reauthRequired={session.reauth_required}
+          />
           <Operations
             owner={session.role === "owner"}
             token={session.token}

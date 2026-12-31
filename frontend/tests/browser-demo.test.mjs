@@ -67,11 +67,7 @@ test("simulate matches shared contract vectors", () => {
       const snapshot = simulate("snapshot");
       const settled = snapshot.jobs.find((j) => j.id === submitted.id);
       assert.equal(settled.state, vector.expected_state, vector.name);
-      assert.equal(
-        settled.seller || null,
-        vector.expected_seller,
-        vector.name,
-      );
+      assert.equal(settled.seller || null, vector.expected_seller, vector.name);
       assert.equal(settled.price, vector.expected_credits, vector.name);
     }
   } finally {

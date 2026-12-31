@@ -108,31 +108,43 @@ def binding(settings, row):
                               row["role"], row["token_hash"]]))
 
 
-def session(db, request, settings, *, renew=False):
-    cookie = request.cookies.get(SESSION)
-    if not cookie:
+def limit_unknown(db, request, bucket):
+    # Bound storage and avoid using caller-supplied headers or cookies as identities.
+    host = request.client.host if request.client else "unknown"
+    controls.enforce_rate_limit(db, "anonymous:" + digest(host)[:3], bucket=bucket)
+
+
+def session_row(db, cookie):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", cookie):
         return None
+    return db.execute(
+        """SELECT s.account,s.binding,least(s.expires_at,p.expires_at) AS expires_at,
+                  s.authenticated_at,p.token_hash,p.role,
+                  s.authenticated_at + %s * interval '1 second'>clock_timestamp() AS fresh,
+                  s.expires_at>clock_timestamp() AND p.expires_at>clock_timestamp()
+                  AND NOT p.revoked AND (s.authenticated_at IS NULL OR
+                      s.authenticated_at + %s * interval '1 second'>clock_timestamp()) AS valid
+           FROM browser_sessions s JOIN principals p ON p.account=s.account
+           WHERE s.session_hash=%s""", (FRESH_SECONDS, MAX_SECONDS, digest(cookie))
+    ).fetchone()
+
+
+def session(db, request, settings, *, renew=False):
+    cookie = request.cookies.get(SESSION, "")
+    row = session_row(db, cookie)
+    if not row:
+        limit_unknown(db, request, "invalid-session")
+        return None
+    if (not row["valid"] or row["account"] not in settings.subjects
+            or ROLES[row["account"]] != row["role"] or row["binding"] != binding(settings, row)):
+        controls.enforce_rate_limit(db, row["account"], bucket="inactive-session")
+        return None
+    controls.enforce_rate_limit(db, row["account"])
     token = "browser." + digest("csrf:" + cookie)
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", cookie) or (renew and not secrets.compare_digest(
+    if renew and (not row["authenticated_at"] or not secrets.compare_digest(
         request.headers.get("authorization", "").encode(), ("Bearer " + token).encode()
     )):
         return None
-    row = db.execute(
-        """SELECT s.account,s.binding,least(s.expires_at,p.expires_at) AS expires_at,
-                  s.authenticated_at,p.token_hash,p.role,
-                  s.authenticated_at + %s * interval '1 second'>clock_timestamp() AS fresh
-           FROM browser_sessions s JOIN principals p ON p.account=s.account
-           WHERE s.session_hash=%s AND s.expires_at>clock_timestamp()
-           AND (s.authenticated_at IS NULL OR
-                s.authenticated_at + %s * interval '1 second'>clock_timestamp())
-           AND p.expires_at>clock_timestamp() AND NOT p.revoked""", (FRESH_SECONDS, digest(cookie), MAX_SECONDS)
-    ).fetchone()
-    if (not row or row["account"] not in settings.subjects or ROLES[row["account"]] != row["role"]
-            or row["binding"] != binding(settings, row)):
-        return None
-    if renew and not row["authenticated_at"]:
-        return None
-    controls.enforce_rate_limit(db, row["account"])
     admin = row["role"] in ADMIN_ROLES
     if admin:
         if renew:
@@ -184,9 +196,6 @@ def current(request: Request, response: Response) -> SessionStatus:
     if managed and request.cookies.get(SESSION):
         with request.state.gateway_pool.connection() as db:
             active = session(db, request, configuration(), renew=renew)
-            if not active:
-                # One bounded bucket, independent of attacker-chosen cookie values.
-                controls.enforce_rate_limit(db, "anonymous", bucket="invalid-session")
     if renew and not active:
         raise HTTPException(401, "Sign in again")
     response.headers["Cache-Control"] = "no-store"
@@ -262,8 +271,13 @@ def logout(request: Request):
         raise HTTPException(403)
     settings = configuration()
     with request.state.gateway_pool.connection() as db:
-        db.execute("DELETE FROM browser_sessions WHERE session_hash=%s",
-                   (digest(request.cookies.get(SESSION, "")),))
+        cookie = request.cookies.get(SESSION, "")
+        row = session_row(db, cookie)
+        if row:
+            controls.enforce_rate_limit(db, row["account"], bucket="logout")
+            db.execute("DELETE FROM browser_sessions WHERE session_hash=%s", (digest(cookie),))
+        else:
+            limit_unknown(db, request, "invalid-logout")
     target = settings.domain + "/logout?" + urlencode({"client_id": settings.client, "logout_uri": ORIGIN + "/"})
     response = JSONResponse({"location": target}, headers={"Cache-Control": "no-store"})
     for name in (SESSION, FLOW):
