@@ -33,12 +33,24 @@ class MailTests(unittest.TestCase):
     def test_only_named_envelope_recipients_and_no_initial_mx(self):
         rule = self.resources["Receive"]["Properties"]["Rule"]
         self.assertEqual(set(rule["Recipients"]), {
-            "biraj@a2aexchange.net", "partners@a2aexchange.net", "support@a2aexchange.net"
+            "biraj@a2aexchange.net", "partners@a2aexchange.net", "support@a2aexchange.net",
+            "admin@a2aexchange.net", "buyer@a2aexchange.net"
         })
         self.assertEqual(self.resources["MailRouting"]["Condition"], "Live")
         self.receipt["recipients"] = ["other@a2aexchange.net"]
         self.deliver(b"To: partners@a2aexchange.net\r\n\r\nhello")
         self.ses.send_email.assert_not_called()
+
+    def test_cognito_invitation_previews_are_text_only(self):
+        for name in ("admin", "buyer", "biraj"):
+            self.receipt["recipients"] = [name + "@a2aexchange.net"]
+            self.deliver(b"From: no-reply@verificationemail.com\r\nContent-Type: text/html\r\n\r\n"
+                         b"<p>Welcome<br>Example &amp; test</p><img src='https://example.org'>")
+            body = self.ses.send_email.call_args.kwargs["Message"]["Body"]["Text"]["Data"]
+            self.assertIn("Welcome\nExample & test", body)
+            self.assertNotIn("https://", body)
+            self.assertIn(name + "@a2aexchange.net", body)
+        self.assertEqual(self.ses.send_email.call_count, 3)
 
     def test_fixed_destination_ignores_bcc_and_attachments(self):
         self.deliver(b"Subject: Hi\r\nBcc: other@example.org\r\n"

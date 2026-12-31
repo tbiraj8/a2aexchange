@@ -157,17 +157,40 @@ Resources:
           import os
           from email import policy
           from email.parser import BytesParser
+          from html.parser import HTMLParser
 
           import boto3
 
-          ALIASES = {name + "@a2aexchange.net" for name in ("biraj", "partners", "support")}
+          ALIASES = {name + "@a2aexchange.net" for name in ("biraj", "partners", "support", "admin", "buyer")}
           SOURCE = "forward@a2aexchange.net"
+
+          class InviteText(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.parts = []
+
+              def handle_data(self, data):
+                  self.parts.append(data)
+
+              def handle_starttag(self, tag, attrs):
+                  if tag in ("br", "p", "div"):
+                      self.parts.append("\n")
 
           def preview(raw):
               msg = BytesParser(policy=policy.default).parsebytes(raw)
               subject = " ".join(str(msg.get("Subject", "")).split())[:120]
               part = msg.get_body(preferencelist=("plain",))
               text = part.get_content() if part else ""
+              if not text and msg.get("From") and any(
+                  a.addr_spec.lower() == "no-reply@verificationemail.com"
+                  for a in msg["From"].addresses
+              ):
+                  part = msg.get_body(preferencelist=("html",))
+                  if part:
+                      parser = InviteText()
+                      parser.feed(part.get_content())
+                      parser.close()
+                      text = "".join(parser.parts)
               return subject, text[:30000]
 
           def handler(event, context):
@@ -222,7 +245,7 @@ Resources:
         Name: participants
         Enabled: true
         ScanEnabled: true
-        Recipients: [biraj@a2aexchange.net, partners@a2aexchange.net, support@a2aexchange.net]
+        Recipients: [biraj@a2aexchange.net, partners@a2aexchange.net, support@a2aexchange.net, admin@a2aexchange.net, buyer@a2aexchange.net]
         Actions:
           - S3Action:
               BucketName: !Ref Messages

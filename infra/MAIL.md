@@ -35,7 +35,7 @@ aws ses set-active-receipt-rule-set --rule-set-name a2aexchange-mail-inbound
 aws ses describe-active-receipt-rule-set --query '[Metadata.Name,Rules[].Recipients]'
 ```
 
-Confirm the active set is a2aexchange-mail-inbound and the recipients are biraj, partners and support at a2aexchange.net. Then publish the MX.
+Confirm the active set is a2aexchange-mail-inbound and the recipients are biraj, partners, support, admin and buyer at a2aexchange.net. Then publish the MX.
 
 ```sh
 aws cloudformation deploy --region us-east-1 --stack-name a2aexchange-mail \
