@@ -1,0 +1,256 @@
+"""Cognito managed login for the restricted workspace. Tokens stay at the gateway."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import time
+from dataclasses import dataclass
+from functools import lru_cache
+from urllib.parse import urlencode
+from uuid import UUID
+
+import httpx
+import jwt
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from backend import contract, controls
+from backend.main import connect
+from backend.registry import digest, principal, provision
+
+router = APIRouter(prefix="/auth", include_in_schema=False)
+ORIGIN = "https://app.a2aexchange.net"
+CALLBACK = ORIGIN + "/api/auth/callback"
+FLOW = "__Host-exchange-flow"
+SESSION = "__Host-exchange-session"
+ROLES = {"preview:owner": "owner", "platform:operator": "operator", "preview:buyer": "buyer"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    issuer: str
+    domain: str
+    client: str
+    subjects: dict
+
+
+def enabled():
+    return contract.trial() and bool(os.getenv("COGNITO_POOL_ID"))
+
+
+def configuration():
+    try:
+        pool = os.environ["COGNITO_POOL_ID"]
+        client = os.environ["COGNITO_CLIENT_ID"]
+        domain = os.environ["COGNITO_DOMAIN"]
+        subjects = json.loads(os.environ["COGNITO_SUBJECTS"])
+        if (not re.fullmatch(r"us-east-1_[A-Za-z0-9]+", pool)
+                or not re.fullmatch(r"[a-z0-9]{1,128}", client)
+                or not re.fullmatch(r"https://[a-z0-9-]{1,63}\.auth\.us-east-1\.amazoncognito\.com", domain)
+                or not isinstance(subjects, dict)
+                or not {"preview:owner", "platform:operator"} <= subjects.keys() <= ROLES.keys()
+                or not all(isinstance(sub, str) and str(UUID(sub)) == sub for sub in subjects.values())
+                or len(set(subjects.values())) != len(subjects)):
+            raise ValueError()
+        return Settings("https://cognito-idp.us-east-1.amazonaws.com/" + pool, domain, client, subjects)
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(503, "Invalid Cognito workspace configuration") from None
+
+
+@lru_cache(maxsize=2)
+def keys(issuer):
+    return jwt.PyJWKClient(issuer + "/.well-known/jwks.json", timeout=5, lifespan=300)
+
+
+def verify(settings, token, nonce):
+    key = keys(settings.issuer).get_signing_key_from_jwt(token)
+    claims = jwt.decode(
+        token, key.key, algorithms=["RS256"], issuer=settings.issuer, audience=settings.client,
+        options={"strict_aud": True, "require": [
+            "aud", "iss", "exp", "iat", "sub", "token_use", "auth_time", "nonce",
+        ]},
+    )
+    # The dedicated pool requires TOTP for every local user. Cognito ID tokens
+    # do not provide the generic MFA provider's amr contract.
+    if (claims["token_use"] != "id" or claims["nonce"] != nonce
+            or any(type(claims[k]) is not int for k in ("iat", "exp", "auth_time"))
+            or not time.time() - 300 < claims["auth_time"] <= claims["iat"] <= time.time()):
+        raise ValueError()
+    account = next((a for a, sub in settings.subjects.items() if claims["sub"] == sub), None)
+    if not account:
+        raise ValueError()
+    return account, min(claims["exp"], claims["auth_time"] + 300)
+
+
+def binding(settings, row):
+    return digest(json.dumps([settings.issuer, settings.client, settings.subjects.get(row["account"]),
+                              row["role"], row["token_hash"]]))
+
+
+def session(db, request, settings):
+    cookie = request.cookies.get(SESSION)
+    if not cookie:
+        return None
+    row = db.execute(
+        """SELECT s.account,s.binding,s.expires_at,p.token_hash,p.role
+           FROM browser_sessions s JOIN principals p ON p.account=s.account
+           WHERE s.session_hash=%s AND s.expires_at>clock_timestamp()
+           AND p.expires_at>clock_timestamp() AND NOT p.revoked""", (digest(cookie),)
+    ).fetchone()
+    if (not row or row["account"] not in settings.subjects or ROLES[row["account"]] != row["role"]
+            or row["binding"] != binding(settings, row)):
+        return None
+    return {"account": row["account"], "role": row["role"], "expires": int(row["expires_at"].timestamp()),
+            "token": "browser." + digest("csrf:" + cookie)}
+
+
+def authenticate(db, request, credential):
+    active = session(db, request, configuration())
+    if not active or not secrets.compare_digest(active["token"].encode(), credential.encode()):
+        raise HTTPException(401, "Sign in again")
+    request.state.browser_session = digest(request.cookies[SESSION])
+    controls.enforce_rate_limit(db, active["account"])
+    return active["account"]
+
+
+def redirect(target):
+    return RedirectResponse(target, status_code=303, headers={
+        "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+    })
+
+
+@router.get("/session")
+def current(request: Request):
+    active = None
+    if enabled() and request.cookies.get(SESSION):
+        with connect() as db:
+            active = session(db, request, configuration())
+    return JSONResponse({"managed": enabled(), "session": active}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/login")
+def login():
+    if not enabled():
+        raise HTTPException(404)
+    settings = configuration()
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    response = redirect(settings.domain + "/oauth2/authorize?" + urlencode({
+        "response_type": "code", "scope": "openid", "client_id": settings.client,
+        "redirect_uri": CALLBACK, "code_challenge_method": "S256", "code_challenge": challenge,
+        "state": digest("state:" + verifier), "nonce": digest("nonce:" + verifier), "prompt": "login",
+    }))
+    response.set_cookie(FLOW, verifier, max_age=600, secure=True, httponly=True, samesite="lax")
+    return response
+
+
+@router.get("/callback")
+def callback(request: Request):
+    if not enabled():
+        raise HTTPException(404)
+    settings = configuration()
+    response = redirect("/?signin=failed")
+    verifier = request.cookies.get(FLOW)
+    query = request.query_params
+    if (not verifier or not re.fullmatch(r"[A-Za-z0-9_-]{64}", verifier)
+            or query.getlist("state") != [digest("state:" + verifier)]
+            or len(query.getlist("code")) != 1 or not query["code"]):
+        return response
+    try:
+        result = httpx.post(settings.domain + "/oauth2/token", timeout=8, data={
+            "grant_type": "authorization_code", "client_id": settings.client, "code": query["code"],
+            "redirect_uri": CALLBACK, "code_verifier": verifier,
+        })
+        result.raise_for_status()
+        account, expiry = verify(settings, result.json()["id_token"], digest("nonce:" + verifier))
+        ttl = int(expiry - time.time())
+        if ttl <= 0:
+            raise ValueError()
+        cookie = secrets.token_urlsafe(32)
+        with connect() as db:
+            row = principal(db, account, ROLES[account])
+            db.execute("DELETE FROM browser_sessions WHERE expires_at<=clock_timestamp() OR session_hash=%s",
+                       (digest(request.cookies.get(SESSION, "")),))
+            db.execute("""INSERT INTO browser_sessions(session_hash,account,binding,expires_at)
+                          VALUES (%s,%s,%s,to_timestamp(%s))""",
+                       (digest(cookie), account, binding(settings, row), expiry))
+            controls.record_audit(db, actor=account, action="cognito.login", workspace=row["workspace"],
+                                  target=account, correlation_id=request.state.correlation_id)
+        response = redirect("/")
+        response.set_cookie(SESSION, cookie, max_age=ttl, secure=True, httponly=True, samesite="lax")
+    except (jwt.PyJWTError, httpx.HTTPError, ValueError, KeyError, TypeError, HTTPException, OverflowError):
+        pass
+    response.delete_cookie(FLOW, secure=True, httponly=True)
+    return response
+
+
+@router.post("/logout")
+def logout(request: Request):
+    if not enabled() or request.headers.get("origin") != ORIGIN:
+        raise HTTPException(403)
+    settings = configuration()
+    with connect() as db:
+        db.execute("DELETE FROM browser_sessions WHERE session_hash=%s",
+                   (digest(request.cookies.get(SESSION, "")),))
+    target = settings.domain + "/logout?" + urlencode({"client_id": settings.client, "logout_uri": ORIGIN + "/"})
+    response = JSONResponse({"location": target}, headers={"Cache-Control": "no-store"})
+    for name in (SESSION, FLOW):
+        response.delete_cookie(name, secure=True, httponly=True)
+    return response
+
+
+def setup():
+    """Provision the initial operator once, without publishing a machine key."""
+    configuration()
+    with connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(hashtext('platform'))")
+        if not db.execute("SELECT 1 FROM principals WHERE account='platform:operator'").fetchone():
+            provision(db, "platform", "operator", "operator", hours=168)
+            controls.record_audit(db, actor="system", action="principal.register",
+                                  workspace="platform", target="platform:operator")
+        for account in configuration().subjects:
+            principal(db, account, ROLES[account])
+
+
+def confirm_access(db, request):
+    session_hash = getattr(request.state, "browser_session", None)
+    if session_hash:
+        db.commit()  # End the read-only overview snapshot.
+        db.execute("""UPDATE browser_sessions SET confirmed_at=clock_timestamp()
+                      WHERE session_hash=%s AND confirmed_at IS NULL""", (session_hash,))
+
+
+def verify_rollout():
+    with connect() as db:
+        start = db.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+    for attempt in range(150):
+        with connect() as db:
+            confirmed = db.execute("""SELECT count(DISTINCT account) AS n FROM browser_sessions
+                WHERE account IN ('preview:owner','platform:operator')
+                AND confirmed_at >= %s AND expires_at > clock_timestamp()""", (start,)).fetchone()
+            if confirmed["n"] == 2:
+                return
+        time.sleep(2)
+    raise SystemExit("Both privileged dashboards must pass a fresh login and access check")
+
+
+if __name__ == "__main__":
+    import sys
+
+    if not enabled():
+        raise SystemExit("Cognito trial configuration missing")
+    try:
+        settings = configuration()
+        if sys.argv[1] == "check":
+            keys(settings.issuer).get_signing_keys()
+        elif sys.argv[1] == "setup":
+            setup()
+        elif sys.argv[1] == "verify":
+            verify_rollout()
+        else:
+            raise SystemExit("Expected check, setup or verify")
+    except (HTTPException, jwt.PyJWTError):
+        raise SystemExit("Check Cognito configuration, connectivity and principal validity") from None

@@ -13,6 +13,11 @@ BEGIN
 END $$;
 ALTER ROLE exchange_gateway PASSWORD :'gateway_password';
 ALTER ROLE exchange_worker PASSWORD :'worker_password';
+-- Reset direct grants in this dedicated application schema before reapplying policy.
+REVOKE ALL ON SCHEMA public FROM exchange_gateway, exchange_worker;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM exchange_gateway, exchange_worker;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM exchange_gateway, exchange_worker;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM exchange_gateway, exchange_worker;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO exchange_gateway, exchange_worker;
 GRANT SELECT ON accounts, invoices, jobs, transfers, events, prompts, principals,
@@ -28,4 +33,5 @@ GRANT INSERT ON accounts, invoices, jobs, principals, seller_invites, rate_limit
     workspace_controls TO exchange_gateway;
 GRANT UPDATE ON principals, seller_invites, rate_limits, system_controls,
     workspace_controls TO exchange_gateway;
+GRANT SELECT, INSERT, DELETE, UPDATE (confirmed_at) ON browser_sessions TO exchange_gateway;
 COMMIT;

@@ -1,0 +1,139 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Disposable identity boundary for the restricted A2A workspace. Deletion removes all enrolled users.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  OwnerEmail:
+    Type: String
+    NoEcho: true
+    Default: ''
+    AllowedPattern: '(|[^@\s]+@[^@\s]+\.[^@\s]+)'
+  OperatorEmail:
+    Type: String
+    NoEcho: true
+    Default: ''
+    AllowedPattern: '(|[^@\s]+@[^@\s]+\.[^@\s]+)'
+  BuyerEmail:
+    Type: String
+    NoEcho: true
+    Default: ''
+    AllowedPattern: '(|[^@\s]+@[^@\s]+\.[^@\s]+)'
+Conditions:
+  EnrollAdmins: !And
+    - !Not [!Equals [!Ref OwnerEmail, '']]
+    - !Not [!Equals [!Ref OperatorEmail, '']]
+  IncludeBuyer: !Not [!Equals [!Ref BuyerEmail, '']]
+Resources:
+  Pool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: One disposable pool per workspace trial, isolated from agent credentials and the ledger.
+        must: [Admin enrollment only, Require authenticator MFA, No remembered devices, Delete with stack]
+    Properties:
+      UserPoolName: !Ref AWS::StackName
+      UserPoolTier: ESSENTIALS
+      DeletionProtection: INACTIVE
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameConfiguration:
+        CaseSensitive: false
+      MfaConfiguration: 'ON'
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 14
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 3
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientName: !Sub '${AWS::StackName}-gateway'
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      SupportedIdentityProviders: [COGNITO]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      CallbackURLs: ['https://app.a2aexchange.net/api/auth/callback']
+      LogoutURLs: ['https://app.a2aexchange.net/']
+      AccessTokenValidity: 5
+      IdTokenValidity: 5
+      RefreshTokenValidity: 60
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: minutes
+      WriteAttributes: [name]
+      ReadAttributes: [email]
+  Branding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientId: !Ref Client
+      UseCognitoProvidedValues: true
+  Domain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub 'a2a-${AWS::AccountId}-${AWS::Region}-${AWS::StackName}'
+      UserPoolId: !Ref Pool
+      ManagedLoginVersion: 2
+  Owner:
+    Condition: EnrollAdmins
+    Type: AWS::Cognito::UserPoolUser
+    DependsOn: [Branding, Domain]
+    Properties:
+      UserPoolId: !Ref Pool
+      Username: owner
+      DesiredDeliveryMediums: [EMAIL]
+      UserAttributes:
+        - {Name: email, Value: !Ref OwnerEmail}
+        - {Name: email_verified, Value: 'true'}
+  Operator:
+    Condition: EnrollAdmins
+    Type: AWS::Cognito::UserPoolUser
+    DependsOn: [Branding, Domain]
+    Properties:
+      UserPoolId: !Ref Pool
+      Username: operator
+      DesiredDeliveryMediums: [EMAIL]
+      UserAttributes:
+        - {Name: email, Value: !Ref OperatorEmail}
+        - {Name: email_verified, Value: 'true'}
+  Buyer:
+    Type: AWS::Cognito::UserPoolUser
+    Condition: IncludeBuyer
+    DependsOn: [Branding, Domain]
+    Properties:
+      UserPoolId: !Ref Pool
+      Username: buyer
+      DesiredDeliveryMediums: [EMAIL]
+      UserAttributes:
+        - {Name: email, Value: !Ref BuyerEmail}
+        - {Name: email_verified, Value: 'true'}
+Outputs:
+  AdminsEnrolled:
+    Value: !If [EnrollAdmins, "yes", "no"]
+  PoolId:
+    Value: !Ref Pool
+  ClientId:
+    Value: !Ref Client
+  LoginDomain:
+    Value: !Sub 'https://${Domain}.auth.${AWS::Region}.amazoncognito.com'
+  BuyerName:
+    Condition: IncludeBuyer
+    Value: buyer

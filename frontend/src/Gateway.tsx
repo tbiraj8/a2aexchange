@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowLeftRight } from "lucide-react";
 import "@fontsource-variable/inter";
@@ -6,7 +6,42 @@ import "./style.css";
 import "./gateway.css";
 import Seller from "./Seller";
 import Operations from "./Operations";
+import ManagedLogin, { type Session } from "./ManagedLogin";
+
 function Gateway() {
+  const [auth, setAuth] = useState<{
+    managed: boolean;
+    session: Session | null;
+  } | null>();
+  useEffect(() => {
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        setAuth(await response.json());
+      })
+      .catch(() => setAuth(null));
+  }, []);
+  if (auth === undefined)
+    return (
+      <main className="wrap">
+        <p>Checking session…</p>
+      </main>
+    );
+  if (!auth)
+    return (
+      <main className="wrap">
+        <p role="alert">Unable to connect to the gateway.</p>
+        <button onClick={() => location.reload()}>Retry</button>
+      </main>
+    );
+  return auth.managed ? (
+    <ManagedLogin initial={auth.session} />
+  ) : (
+    <LocalGateway />
+  );
+}
+
+function LocalGateway() {
   const [role, setRole] = useState("Buyer");
   const [token, connect] = useState("");
   return (

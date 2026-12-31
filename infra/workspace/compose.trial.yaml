@@ -19,6 +19,10 @@ services:
     environment:
       DATABASE_URL: host=db dbname=exchange user=exchange password=${APP_PASSWORD:?required}
   gateway:
+    command: ["uvicorn", "backend.package_app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    env_file:
+      - path: ./.env.cognito
+        required: false
     restart: unless-stopped
     environment:
       <<: *trial

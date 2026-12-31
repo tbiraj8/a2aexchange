@@ -803,5 +803,27 @@ def test_trial_requires_recent_bound_mfa_for_privileged_roles(api, monkeypatch):
         assert secure.get("/operations", headers=owner).status_code == 403
         assert secure.get("/operations", headers=owner | proof(sub="user2")).is_success
         assert secure.get("/workspace", headers=buyer).is_success
+        assert secure.get("/ready").is_success
+        for field, value in [("SUBJECTS", "{}"), ("PUBLIC_KEY", "broken"),
+                             ("ISSUER", "http://issuer.example"), ("AUDIENCE", " ")]:
+            with monkeypatch.context() as bad:
+                bad.setenv("ADMIN_MFA_" + field, value)
+                assert secure.get("/ready").status_code == 503
         monkeypatch.delenv("ADMIN_MFA_ISSUER")
         assert secure.get(endpoint, headers=operator | proof()).status_code == 503
+
+
+def test_busy_seller_heartbeat_is_independent_of_offer_eligibility(api):
+    from backend.registry import discover, seller_health
+
+    _, buyer, seller, _ = setup(api, capacity=1)
+    job = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", job, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", job, "decision", accept=True).is_success
+    with connect() as db:
+        assert not discover(db, "a")
+        assert seller_health(db, "a") == {"eligible": 1, "live": 1, "free": 0}
+        db.execute("UPDATE principals SET heartbeat=NULL WHERE account='a:fourth'")
+        assert seller_health(db, "a")["live"] == 0
+        db.execute("UPDATE principals SET paused=true WHERE account='a:fourth'")
+        assert seller_health(db, "a")["eligible"] == 0

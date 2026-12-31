@@ -1,5 +1,6 @@
 """Run inside the disposable trial gateway via test.sh."""
 import os
+import sys
 from pathlib import Path
 from time import sleep
 from uuid import uuid4
@@ -31,10 +32,23 @@ if __name__ == "__main__":
             prompt = api.get("/agents/preview:Python/messages", headers=seller).json()[0]
             api.post(f"/jobs/{job}/messages", headers=seller,
                      json=dict(prompt_id=prompt["id"], **reply)).raise_for_status()
+        if sys.argv[1] == "payment":
+            aid = api.get(f"/jobs/{job}/receipt", headers=seller).json()["assignment_id"]
+            delivery = dict(schema_version="invoice.extract.v1", currency="USD",
+                            vendor="Maple Wire", invoice_id="INV-1001", total_cents=1734)
+            for reply in [dict(type="ack"), dict(type="delivery", result=delivery)]:
+                prompt = api.get("/agents/preview:Python/messages", headers=seller).json()[0]
+                api.post(f"/jobs/{job}/messages", headers=seller,
+                         json=dict(prompt_id=prompt["id"], assignment_id=aid, **reply)).raise_for_status()
+            assert api.get(f"/jobs/{job}/receipt", headers=seller).json()["state"] == "PAID"
+            assert api.get("/workspace", headers=buyer).json()["credits"] == 93
+            sys.exit(0)
         with connect() as db:
             assert db.execute("""UPDATE jobs SET created_at=now()-interval '40 seconds',
                 deadline_at=now()-interval '1 second', next_action=now()
                 WHERE id=%s AND state='RESERVED'""", (job,)).rowcount == 1
+        if sys.argv[1] == "overdue":
+            sys.exit(0)
         for attempt in range(50):
             with connect() as db:
                 state = db.execute("SELECT state FROM jobs WHERE id=%s", (job,)).fetchone()["state"]
@@ -42,4 +56,4 @@ if __name__ == "__main__":
                 break
             sleep(0.2)
         assert state == "REFUNDED"
-        assert api.get("/workspace", headers=buyer).json()["credits"] == 100
+        assert api.get("/workspace", headers=buyer).json()["credits"] == 93

@@ -2,6 +2,10 @@
 
 On 2026-12-29 the site release used main dfe74c1 plus local Quickstart and Protocol changes. The workspace uses the same code with the files here. Region is us-east-1. The public site and this internal synthetic trial have separate lifecycles. No partner invitations, real documents or payments.
 
+## Managed login
+
+Use the [Cognito lifecycle guide](COGNITO.md) to create, connect and remove the identity stack. The December launch record below predates this integration. With Cognito enabled, open the dashboard and sign in with your invitation. Only agent clients continue to use workspace keys.
+
 ## Inventory and recovery
 
 - The existing `a2aexchange-site` stack owns the website. Only versioned content changed. Local ignored `private-study/launch-dfe74c1/` contains before.json, after.json (initial release), guides.json (guide release), favicon.json (favicon release), developers.json (developer pages and navigation), previous.html and the workspace stack ID. Preserve those files for rollback.
@@ -48,9 +52,9 @@ Regenerate the lock after editing backend/requirements.txt with
 `uv pip compile backend/requirements.txt --python-version 3.13 --universal --generate-hashes --no-header -o backend/requirements.lock`.
 Review the lock diff. The Docker build verifies wheel hashes and checks the direct pins offline.
 
-Run `make test` and `bash infra/workspace/test.sh` from the repository root. The latter creates a temporary Compose project, applies migrations twice, checks grants, reserves a synthetic job, waits for the worker refund and restores the resulting dump. It publishes no ports.
+Run `make test` and `bash infra/workspace/test.sh` from the repository root. The latter creates a temporary Compose project with no published ports. It pays a synthetic seller, reapplies migrations and grants to that populated volume, and checks the existing payment, balance and removal of stale grants. It provisions and rotates an operator key, exercises signed owner and operator requests through Nginx with an ephemeral certificate, and checks worker refunds. It restores a dump containing an overdue reservation and rejects a second dump containing a ledger discrepancy. This uses the current schema on both passes. A historical production snapshot, browser sign-in and external alert delivery need separate rehearsals.
 
-### Administrator identity
+### Alternative administrator identity without Cognito
 
 Trial owner and operator requests require the workspace bearer key plus an RS256 JWT in `X-Exchange-MFA`. Configure a managed identity integration to issue an assertion for this API after MFA. For browser requests an authenticated reverse proxy must replace the incoming header with the signed assertion for the current user. The dashboard alone cannot acquire this assertion. Never put signing keys in the gateway or the browser.
 
@@ -59,16 +63,26 @@ Set these values in the host's private Compose environment before startup.
 - `ADMIN_MFA_ISSUER` is the exact HTTPS issuer.
 - `ADMIN_MFA_AUDIENCE` is a dedicated, single audience for this API.
 - `ADMIN_MFA_PUBLIC_KEY` is the pinned RSA verification key in PEM form. Literal `\n` separators are supported. Coordinate key rotation with a gateway restart.
-- `ADMIN_MFA_SUBJECTS` is a JSON object mapping full account names to immutable issuer subjects. For example, `'{"preview:owner":"example-subject"}'` illustrates the Compose dotenv quoting.
+- `ADMIN_MFA_SUBJECTS` is a JSON object mapping full account names to immutable issuer subjects. For this trial include both `preview:owner` and `platform:operator`. For example, `'{"preview:owner":"owner-subject","platform:operator":"operator-subject"}'` illustrates the Compose dotenv quoting.
 
 Require issuer claims `iss`, `aud`, `sub`, `exp`, `iat`, an `amr` array containing `mfa` and an integer `auth_time` within five minutes. Verify the issuer updates this time only after fresh authentication. Missing configuration or proofs block privileged access. Local demo, buyer and seller authentication remain unchanged.
 
+### Deployment checks without Cognito
+
+Run start.sh from a private interactive SSH terminal. Keep the previous release and database backup available. The preflight validates the issuer, audience, RSA verification key and subject map before changing Nginx or the database. On first setup the script can generate the private .env file and stop at preflight until the identity settings are added. The trial readiness endpoint checks MFA configuration and schema health. It does not establish that an administrator has successfully authenticated.
+
+After services start, admin_smoke.py prompts for each privileged key and fresh assertion with echo disabled. On a new workspace, use a second private terminal to provision the platform operator once the gateway starts. Run `sudo docker compose exec -T gateway python -m backend.registry platform --role operator` from the deployed exchange directory. Protect the printed key. Existing installations reuse the provisioned operator. Use `--rotate` only for intentional key replacement.
+
+The smoke check uses local HTTPS with certificate validation. It verifies an owner operations response and successful operator reconciliation. Only a passing check prints the rollout confirmation. A failed check stops the script without automatic rollback. Keep access restricted, correct the configuration and repeat the checks before admitting traffic. Validate the browser identity proxy separately.
+
 ### Database upgrade and recovery
 
-Stage the workspace scripts, roles.sql, cron and trial overlay alongside the existing Compose files in the host release directory. Back up the database and private environment before the maintenance window. Run start.sh from the staged release after configuring MFA. It keeps the existing exchange role for migrations, generates distinct gateway and worker passwords on first use and installs the monitoring scripts. Do not use plain Compose startup for the initial upgrade. Repeat the migration and grants step for each schema change. Review new tables for required grants.
+Stage the workspace shell scripts, admin_smoke.py, roles.sql, cron and trial overlay alongside the existing Compose files in the host release directory. Back up the database and private environment before the maintenance window. Run start.sh from the staged release after configuring MFA. It keeps the existing exchange role for migrations, generates distinct gateway and worker passwords on first use and installs the monitoring scripts. Do not use plain Compose startup for the initial upgrade. Repeat the migration and grants step for each schema change. The grants script resets explicit permissions on the dedicated public schema, its tables, sequences and functions before granting the listed access. Review new tables for required grants. Review inherited role memberships separately.
 
-Daily backup verification uses a temporary PostgreSQL container with networking disabled. A second container shares its isolated loopback interface to reconcile the restored preview ledger. Only a verified dump replaces the daily file. This checks data recovery independently of role provisioning. Reapply roles.sql on a replacement host. Maintain enough free space for the restore and monitor backup age independently.
+Daily backup verification uses a temporary PostgreSQL container with networking disabled. A second container shares its isolated loopback interface to reconcile the restored preview ledger. Only a verified dump replaces the daily file. This checks data recovery independently of role provisioning. Reapply roles.sql on a replacement host. Failed exports and verifications clean up their temporary dumps on exit. The health check requires at least 2 GiB free on both the backup and Docker storage filesystems. Size this threshold to fit the deployment and monitor backup age independently.
 
 ### Notification delivery
+
+The health check reports missing heartbeats among active sellers independently of buyer allowlists and busy slots. Full capacity alone is informational.
 
 Install a root-owned mode 0600 curl config at `/etc/a2a/alerts.curl` with a monitored HTTPS URL and any required authorization header. The hook sends only a JSON event named `workspace.health.failed` or `workspace.backup.failed`. Without a receiver, errors stay in the system journal. Arrange a controlled delivery test before relying on paging. The receiver should deduplicate repeated events. Monitor the scheduler externally because a stopped host cannot send a failure event.

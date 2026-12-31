@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from starlette.concurrency import run_in_threadpool
 
 from backend import api_models as wire, contract, controls, developer, documents, invitations, operations
-from backend.admin_auth import require_mfa
+from backend import admin_auth, cognito
 from backend.activity import STAGE_SQL, activity
 from backend.registry import NAME, SKILL, digest, discover, principal, provision
 from backend.exchange import NAMES, handle
@@ -35,6 +35,7 @@ app = FastAPI(
                for status, code in contract.STATUS_CODES.items()},
 )
 contract.install(app)
+app.include_router(cognito.router)
 
 
 def correlation_id(request: Request) -> str:
@@ -79,6 +80,8 @@ def identity(
     db=Depends(get_db),
 ):
     if auth:
+        if cognito.enabled() and auth.credentials.startswith("browser."):
+            return cognito.authenticate(db, request, auth.credentials)
         row = db.execute(
             """SELECT account, role FROM principals WHERE token_hash=%s
             AND NOT revoked AND expires_at>clock_timestamp()""",
@@ -87,7 +90,9 @@ def identity(
         if row:
             controls.enforce_rate_limit(db, row["account"])
             if contract.trial() and row["role"] in ("owner", "operator"):
-                require_mfa(row["account"], request.headers.get("X-Exchange-MFA"))
+                if cognito.enabled():
+                    raise HTTPException(403, "Use managed sign-in")
+                admin_auth.require_mfa(row["account"], request.headers.get("X-Exchange-MFA"))
             return row["account"]
     if contract.trial():
         raise HTTPException(401, "Workspace credential required")
@@ -786,6 +791,13 @@ def claim_invite(request: Request,
 @app.get("/ready")
 def ready(db=Depends(get_db)):
     """Verify database connectivity and required schema before accepting traffic."""
+    if contract.trial():
+        if cognito.enabled():
+            cognito.configuration()
+            if not db.execute("SELECT to_regclass('browser_sessions') AS sessions").fetchone()["sessions"]:
+                raise HTTPException(503, "Database migration required")
+        else:
+            admin_auth.configuration()
     if not db.execute(
         """SELECT to_regclass('seller_invites') IS NOT NULL AND EXISTS (
             SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('jobs')
@@ -1071,8 +1083,11 @@ def workspace_jobs(
 
 
 @app.get("/operations")
-def operations_view(agent=Depends(identity), db=Depends(get_db)):
-    return operations.overview(db, agent)
+def operations_view(request: Request, agent=Depends(identity), db=Depends(get_db)):
+    result = operations.overview(db, agent)
+    if agent == "preview:owner":
+        cognito.confirm_access(db, request)
+    return result
 
 
 @app.get("/operations/jobs")
@@ -1223,7 +1238,7 @@ def objectives(
 
 
 @app.get("/operator/overview")
-def operator_overview(agent=Depends(identity), db=Depends(get_db)):
+def operator_overview(request: Request, agent=Depends(identity), db=Depends(get_db)):
     db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
     principal(db, agent, "operator")
@@ -1253,6 +1268,8 @@ def operator_overview(agent=Depends(identity), db=Depends(get_db)):
         rec = reconcile_by_ws.get(ws["workspace"], {"ok": True, "discrepancies": []})
         ws["reconciled"] = rec["ok"]
         ws["discrepancy_count"] = len(rec["discrepancies"])
+    if reconciliation["ok"]:
+        cognito.confirm_access(db, request)
     return {
         "controls": global_state,
         "reconciled": reconciliation["ok"],

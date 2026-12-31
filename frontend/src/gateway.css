@@ -138,3 +138,20 @@
   width: auto;
   height: auto;
 }
+.gateway .managed-login > svg {
+  width: 38px;
+  height: 38px;
+  color: var(--purple);
+}
+.gateway .managed-login h1 {
+  font-size: 26px;
+  letter-spacing: -0.8px;
+  margin: 18px 0 12px;
+}
+.gateway .managed-login p {
+  line-height: 1.6;
+  font-size: 14px;
+}
+.gateway .managed-login .note {
+  font-size: 12px;
+}
