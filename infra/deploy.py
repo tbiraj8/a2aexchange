@@ -163,7 +163,7 @@ def upload(s3, cf, cdn, distribution, folder):
         ".css": "text/css",
         ".woff2": "font/woff2",
         ".svg": "image/svg+xml",
-        ".ico": "image/svg+xml",
+        ".ico": "image/x-icon",
         ".html": "text/html",
         ".json": "application/json",
     }

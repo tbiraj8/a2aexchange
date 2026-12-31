@@ -16,6 +16,7 @@ HOSTED_SITE = {
     "infra/requirements.txt",
     "infra/requirements.lock",
     "infra/aws.txt",
+    "infra/aws.lock",
     "infra/site.guard",
     "infra/site.yaml",
     "infra/test-site.mjs",

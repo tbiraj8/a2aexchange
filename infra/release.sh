@@ -79,12 +79,17 @@ case "$action" in
         plan no ;;
     upload)
         check
+        distribution=$(output DistributionId)
+        if ! printf '%s\n' "$distribution" | grep -Eq '^E[A-Z0-9]+$'; then
+            echo "Missing distribution ID. Apply the site stack update before upload." >&2
+            exit 1
+        fi
         bucket=$(output Bucket)
         case "$bucket" in a2aexchange-site-site-*) ;; *) echo "Unexpected bucket" >&2; exit 1 ;; esac
         # Upload build artifacts only. Keep old asset URLs valid for cached HTML.
         aws s3 cp "$dist/assets/" "s3://$bucket/assets/" --recursive --no-follow-symlinks \
             --cache-control 'public,max-age=31536000,immutable' --only-show-errors
-        aws s3 cp "$dist/favicon.ico" "s3://$bucket/favicon.ico" --content-type image/svg+xml \
+        aws s3 cp "$dist/favicon.ico" "s3://$bucket/favicon.ico" --content-type image/x-icon \
             --cache-control 'public,max-age=60' --only-show-errors
         aws s3 cp "$dist/openapi.json" "s3://$bucket/openapi.json" --content-type application/json \
             --cache-control 'public,max-age=60' --only-show-errors
@@ -93,7 +98,12 @@ case "$action" in
                 --cache-control 'public,max-age=60' --only-show-errors
         done
         aws s3 cp "$dist/index.html" "s3://$bucket/index.html" --content-type text/html \
-            --cache-control 'public,max-age=60' --only-show-errors ;;
+            --cache-control 'public,max-age=60' --only-show-errors
+        invalidation=$(aws cloudfront create-invalidation --distribution-id "$distribution" \
+            --paths / /index.html /favicon.ico /openapi.json /demo /quickstart /protocol /about \
+              /security /how-it-works /benchmarks /developers /developer-portal /api-reference \
+            --query Invalidation.Id --output text)
+        aws cloudfront wait invalidation-completed --distribution-id "$distribution" --id "$invalidation" ;;
     publish)
         check
         verify

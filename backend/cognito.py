@@ -37,6 +37,7 @@ ROLES = {"preview:owner": "owner", "platform:operator": "operator", "preview:buy
 class BrowserSession(BaseModel):
     account: str
     role: str
+    reauth_required: bool
     expires: int
     token: str
 
@@ -112,26 +113,29 @@ def session(db, request, settings, *, renew=False):
     if not cookie:
         return None
     token = "browser." + digest("csrf:" + cookie)
-    if renew and not secrets.compare_digest(
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", cookie) or (renew and not secrets.compare_digest(
         request.headers.get("authorization", "").encode(), ("Bearer " + token).encode()
-    ):
-        raise HTTPException(401, "Sign in again")
+    )):
+        return None
     row = db.execute(
         """SELECT s.account,s.binding,least(s.expires_at,p.expires_at) AS expires_at,
-                  s.authenticated_at,p.token_hash,p.role
+                  s.authenticated_at,p.token_hash,p.role,
+                  s.authenticated_at + %s * interval '1 second'>clock_timestamp() AS fresh
            FROM browser_sessions s JOIN principals p ON p.account=s.account
            WHERE s.session_hash=%s AND s.expires_at>clock_timestamp()
            AND (s.authenticated_at IS NULL OR
                 s.authenticated_at + %s * interval '1 second'>clock_timestamp())
-           AND p.expires_at>clock_timestamp() AND NOT p.revoked""", (digest(cookie), MAX_SECONDS)
+           AND p.expires_at>clock_timestamp() AND NOT p.revoked""", (FRESH_SECONDS, digest(cookie), MAX_SECONDS)
     ).fetchone()
     if (not row or row["account"] not in settings.subjects or ROLES[row["account"]] != row["role"]
             or row["binding"] != binding(settings, row)):
         return None
-    if row["role"] in ADMIN_ROLES:
-        signed_in = row["authenticated_at"]
-        if renew and signed_in:
-            controls.enforce_rate_limit(db, row["account"])
+    if renew and not row["authenticated_at"]:
+        return None
+    controls.enforce_rate_limit(db, row["account"])
+    admin = row["role"] in ADMIN_ROLES
+    if admin:
+        if renew:
             updated = db.execute(
                 """UPDATE browser_sessions SET expires_at=least(
                        authenticated_at + %s * interval '1 second',
@@ -147,9 +151,9 @@ def session(db, request, settings, *, renew=False):
             if not updated:
                 return None
             row["expires_at"] = updated["expires_at"]
-        request.state.fresh_admin = bool(signed_in and signed_in.timestamp() + FRESH_SECONDS > time.time())
+        request.state.fresh_admin = bool(row["fresh"])
     return {"account": row["account"], "role": row["role"], "expires": int(row["expires_at"].timestamp()),
-            "token": token}
+            "token": token, "reauth_required": admin and not row["fresh"]}
 
 
 def authenticate(db, request, credential):
@@ -160,7 +164,6 @@ def authenticate(db, request, credential):
             and not request.state.fresh_admin):
         raise HTTPException(403, "Fresh MFA sign-in required", headers={"X-Exchange-Reauth": "required"})
     request.state.browser_session = digest(request.cookies[SESSION])
-    controls.enforce_rate_limit(db, active["account"])
     return active["account"]
 
 
@@ -179,8 +182,11 @@ def current(request: Request, response: Response) -> SessionStatus:
         raise HTTPException(403)
     active = None
     if managed and request.cookies.get(SESSION):
-        with connect() as db:
+        with request.state.gateway_pool.connection() as db:
             active = session(db, request, configuration(), renew=renew)
+            if not active:
+                # One bounded bucket, independent of attacker-chosen cookie values.
+                controls.enforce_rate_limit(db, "anonymous", bucket="invalid-session")
     if renew and not active:
         raise HTTPException(401, "Sign in again")
     response.headers["Cache-Control"] = "no-store"
@@ -233,7 +239,7 @@ def callback(request: Request):
         if ttl <= 0:
             raise ValueError()
         cookie = secrets.token_urlsafe(32)
-        with connect() as db:
+        with request.state.gateway_pool.connection() as db:
             row = principal(db, account, ROLES[account])
             db.execute("DELETE FROM browser_sessions WHERE expires_at<=clock_timestamp() OR session_hash=%s",
                        (digest(request.cookies.get(SESSION, "")),))
@@ -255,7 +261,7 @@ def logout(request: Request):
     if not enabled() or request.headers.get("origin") != ORIGIN:
         raise HTTPException(403)
     settings = configuration()
-    with connect() as db:
+    with request.state.gateway_pool.connection() as db:
         db.execute("DELETE FROM browser_sessions WHERE session_hash=%s",
                    (digest(request.cookies.get(SESSION, "")),))
     target = settings.domain + "/logout?" + urlencode({"client_id": settings.client, "logout_uri": ORIGIN + "/"})

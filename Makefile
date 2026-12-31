@@ -44,15 +44,15 @@ package:
 	docker build --target package --iidfile "$$stage/image.id" .; \
 	id=$$(cat "$$stage/image.id"); image=a2aexchange:$${id#sha256:}; \
 	docker tag "$$id" "$$image"; \
-	docker run --rm --network none "$$image" sh -ec 'test ! -e tests/fixtures/answers.json; test ! -e tests/fixtures/responses.json'; \
+	docker run --rm --network none "$$image" sh -ec 'test ! -e tests/fixtures/answers.json; test ! -e tests/fixtures/responses.json; python -c "import backend.package_app, backend.worker"'; \
 	docker image save -o $$stage/exchange.tar "$$image"; \
 	sed "s|a2aexchange:local|$$image|" compose.release.yaml > $$stage/compose.yaml; \
 	cp docs/package.md $$stage/README.md; \
 	cp agents/seller.mjs LICENSE "$$stage/"; \
-	mkdir -p "$$stage/tests/fixtures"; \
-	cp tests/fixtures/answers.json tests/fixtures/responses.json "$$stage/tests/fixtures/"; \
-	tar -czf dist/a2aexchange.tar.gz -C "$$stage" compose.yaml exchange.tar README.md seller.mjs LICENSE tests/fixtures; \
-	(cd dist && sh ../infra/sha256.sh a2aexchange.tar.gz > a2aexchange.tar.gz.sha256); \
+	mkdir -p dist/tests/fixtures; \
+	cp tests/fixtures/answers.json dist/tests/fixtures/; \
+	tar -czf dist/a2aexchange.tar.gz -C "$$stage" compose.yaml exchange.tar README.md seller.mjs LICENSE; \
+	(cd dist && sh ../infra/sha256.sh a2aexchange.tar.gz tests/fixtures/answers.json > a2aexchange.tar.gz.sha256); \
 	echo "Built dist/a2aexchange.tar.gz ($$image)"
 
 package-test: package
@@ -62,6 +62,8 @@ package-test: package
 	trap 'rm -rf "$$stage"' EXIT; \
 	tar -xzf dist/a2aexchange.tar.gz -C "$$stage"; \
 	cmp LICENSE "$$stage/LICENSE"; \
+	test ! -e "$$stage/tests"; mkdir -p "$$stage/tests/fixtures"; \
+	cp dist/tests/fixtures/answers.json "$$stage/tests/fixtures/"; \
 	export EXCHANGE_COMPOSE="$$stage/compose.yaml"; unset EXCHANGE_IMAGE; \
 	docker image load -i "$$stage/exchange.tar"; \
 	trap 'docker compose -p "$$COMPOSE_PROJECT_NAME" -f "$$EXCHANGE_COMPOSE" down -v; rm -rf "$$stage"' EXIT; \

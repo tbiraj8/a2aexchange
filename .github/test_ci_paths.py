@@ -47,6 +47,7 @@ class CIPathsTest(unittest.TestCase):
             "agents/client.py": {"settlement", "agents", "gateway"},
             "agents/requirements.lock": {"agents", "gateway"},
             "infra/requirements.lock": {"frontend", "infrastructure"},
+            "infra/aws.lock": {"frontend", "infrastructure"},
             "infra/aws.txt": {"frontend", "infrastructure"},
             "agents/Dockerfile": {"agents", "gateway"},
             "compose.preview.yaml": {"gateway"},

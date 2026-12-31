@@ -2,7 +2,7 @@
 import json
 from typing import Protocol
 
-from backend.policies import ANSWERS, FIXTURES, RESPONSES, SELLERS, verify
+from backend.policies import answers, FIXTURES, responses, SELLERS, verify
 
 
 class Extractor(Protocol):
@@ -19,7 +19,7 @@ class RecordedExtractor:
     def extract(self, invoice_id, document):
         if self.overrides.get("missing"):
             return None, None
-        fields = RESPONSES[invoice_id].copy()
+        fields = responses()[invoice_id].copy()
         if self.overrides.get("wrong_total"):
             fields["total_cents"] += 1
         return fields, self.overrides.get("elapsed", self.eta)
@@ -28,7 +28,7 @@ class RecordedExtractor:
 def score(extractor: Extractor, invoice_id, document):
     fields, elapsed = extractor.extract(invoice_id, document)
     failures = ["missing"] if fields is None else [
-        check["field"] for check in verify(ANSWERS[invoice_id], fields) if not check["ok"]
+        check["field"] for check in verify(answers()[invoice_id], fields) if not check["ok"]
     ]
     return dict(elapsed=elapsed, failures=failures)
 

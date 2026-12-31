@@ -1022,28 +1022,62 @@ def test_ready_requires_even_older_migration_records(api):
     assert api.get("/ready").is_success
 
 
-def test_counter_waits_for_suspension_before_locking_job(api, monkeypatch):
+def wait_for_workspace_waiter(db, holder):
+    import time
+
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if db.execute("""SELECT 1 FROM pg_locks WHERE locktype='advisory'
+                          AND NOT granted AND %s=ANY(pg_blocking_pids(pid))""", (holder,)).fetchone():
+            return
+        time.sleep(0.01)
+    pytest.fail("No blocked workspace lock request")
+
+
+def test_counter_waits_for_suspension_before_locking_job(api):
     from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
 
     _, buyer, seller, _ = setup(api)
     jid = send(api, buyer).json()["task"]["id"]
     assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
-    entered = Event()
-    original = controls.lock_workspace_shared
-
-    def observe(db, workspace):
-        entered.set()
-        original(db, workspace)
-
-    monkeypatch.setattr(controls, "lock_workspace_shared", observe)
     with ThreadPoolExecutor() as pool:
         with connect() as operator:
             operator.execute("SELECT pg_advisory_xact_lock(1, hashtext('a'))")
             reply = pool.submit(respond, api, seller, "a:fourth", jid, "decision", accept=True)
-            assert entered.wait(2)
+            wait_for_workspace_waiter(operator, operator.info.backend_pid)
             operator.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE NOWAIT", (jid,))
         assert reply.result().is_success
+
+
+def test_suspension_waits_for_counter_before_locking_job(api, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    from threading import Event
+
+    _, buyer, seller, operator = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    locked, release = Queue(), Event()
+    original = controls.lock_workspace_shared
+
+    def pause(db, workspace):
+        original(db, workspace)
+        locked.put(db.info.backend_pid)
+        assert release.wait(6)
+
+    monkeypatch.setattr(controls, "lock_workspace_shared", pause)
+    with ThreadPoolExecutor() as pool:
+        reply = pool.submit(respond, api, seller, "a:fourth", jid, "decision", accept=True)
+        try:
+            holder = locked.get(timeout=3)
+            suspension = pool.submit(api.put, "/operator/workspaces/a/suspension", headers=operator,
+                                     json={"suspended": True, "reason": "Maintenance"})
+            with connect() as observer:
+                wait_for_workspace_waiter(observer, holder)
+                observer.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE NOWAIT", (jid,))
+        finally:
+            release.set()
+        assert reply.result().is_success and suspension.result().is_success
 
 
 def test_gateway_pool_reuses_connections_after_denied_request(api):
@@ -1111,15 +1145,19 @@ def test_registry_cli_rotates_only_existing_named_role(api, capsys, monkeypatch)
     assert duplicate.value.status_code == 409
     with pytest.raises(ValueError, match="Invalid workspace"):
         registry.main(["bad workspace"])
+    with connect() as db:
+        db.execute("UPDATE principals SET revoked=true, paused=true WHERE account='team:reviews'")
     registry.main([*args, "--rotate"])
     second = capsys.readouterr().out.strip()
     assert first and second and first != second
     with connect() as db:
         row = registry.principal(db, "team:reviews", "auditor")
         assert row["token_hash"] == registry.digest(second)
-        actions = db.execute("""SELECT action FROM audit_events
+        actions = db.execute("""SELECT action,before_state,after_state FROM audit_events
             WHERE target='team:reviews' ORDER BY id""").fetchall()
         assert [event["action"] for event in actions] == ["principal.register", "principal.rotate"]
+        assert actions[1]["before_state"] == dict(role="auditor", revoked=True, paused=True)
+        assert actions[1]["after_state"] == dict(role="auditor", revoked=False, paused=True, hours=24)
 
 
 def test_discrepancy_after_offer_blocks_award_without_moving_credits(api):

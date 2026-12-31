@@ -100,6 +100,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-python
         with:
+          base: infra/aws
+      - uses: ./.github/actions/setup-python
+        with:
           base: infra/requirements
       - run: cfn-lint -r us-east-1 -t infra/backend.yaml infra/delivery.yaml infra/mail.yaml infra/pilot/*.yaml infra/lab/*.yaml infra/workspace/cognito.yaml infra/workspace/stack.yaml
       - run: python -m unittest discover -s infra/tests
@@ -175,6 +178,7 @@ jobs:
           path: |
             dist/a2aexchange.tar.gz
             dist/a2aexchange.tar.gz.sha256
+            dist/tests/fixtures/answers.json
           if-no-files-found: error
 
   result:

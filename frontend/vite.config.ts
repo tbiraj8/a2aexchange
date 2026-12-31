@@ -1,5 +1,16 @@
 import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
+const fallbackIcon = {
+  name: "fallback-icon",
+  generateBundle(this: import("rollup").PluginContext) {
+    this.emitFile({
+      type: "asset",
+      fileName: "favicon.ico",
+      source: readFileSync(new URL("./src/favicon.ico", import.meta.url)),
+    });
+  },
+};
+
 function projectHome() {
   const run = JSON.parse(
     readFileSync(
@@ -77,6 +88,7 @@ export default defineConfig(({ mode }) => ({
   plugins:
     mode === "hosted"
       ? [
+          fallbackIcon,
           {
             name: "project-home",
             transformIndexHtml: {
@@ -104,14 +116,6 @@ export default defineConfig(({ mode }) => ({
               },
             },
             generateBundle() {
-              // Raw JSON views have no HTML icon link. Serve the same SVG at the fallback URL.
-              this.emitFile({
-                type: "asset",
-                fileName: "favicon.ico",
-                source: readFileSync(
-                  new URL("./src/favicon.svg", import.meta.url),
-                ),
-              });
               this.emitFile({
                 type: "asset",
                 fileName: "openapi.json",
@@ -124,6 +128,7 @@ export default defineConfig(({ mode }) => ({
         ]
       : mode === "gateway"
         ? [
+            fallbackIcon,
             {
               name: "gateway-entry",
               transformIndexHtml: {

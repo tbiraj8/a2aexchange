@@ -29,13 +29,20 @@ function enableApplication() {
     const seller = role === "seller";
     document.querySelector("#profile-label")!.textContent = seller
       ? "Supported document formats"
-      : "Monthly invoice volume";
+      : "Team or monthly invoice volume";
     document.querySelector("#note-label")!.textContent = seller
       ? "Models or API availability"
       : "Current tool or biggest challenge";
     const choices = seller
       ? ["Text", "PDF", "Scans", "Multiple formats"]
-      : ["Under 100", "100–999", "1,000–9,999", "10,000+"];
+      : [
+          "AI platform",
+          "FinOps",
+          "Under 100",
+          "100–999",
+          "1,000–9,999",
+          "10,000+",
+        ];
     profile.replaceChildren(
       new Option("Select one", ""),
       ...choices.map((label) => new Option(label, label)),

@@ -9,6 +9,7 @@ export type Session = {
   role: "owner" | "buyer" | "operator";
   account: string;
   expires: number;
+  reauth_required: boolean;
   token: string;
 };
 
@@ -39,8 +40,11 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
   useEffect(() => {
     if (!token) return;
     let active = true;
+    let issued = 0,
+      applied = 0;
     let lastRenewal = 0;
     async function check(renew = false) {
+      const sequence = ++issued;
       try {
         const response = await fetch("/api/auth/session", {
           cache: "no-store",
@@ -51,11 +55,14 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
         if (response.status === 401 || response.status === 403) return expire();
         if (!response.ok) return;
         const next: Session | null = (await response.json()).session;
-        if (!active) return;
+        if (!active || sequence < applied) return;
+        applied = sequence;
         if (!next || next.token !== token) return expire();
         // A slower poll may have started before an activity update.
         setSession((current) =>
-          current?.token === token && next.expires > current.expires
+          current?.token === token &&
+          (next.expires !== current.expires ||
+            next.reauth_required !== current.reauth_required)
             ? next
             : current,
         );

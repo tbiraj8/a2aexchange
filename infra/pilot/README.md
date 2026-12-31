@@ -2,6 +2,8 @@
 
 This feature records requests for a research interview. It creates no trade account, sends no email and never accesses the exchange database. The public API accepts submissions only. The reviewer dashboard runs on the operator's machine.
 
+Buyer profiles accept `AI platform` and `FinOps` alongside the existing monthly invoice bands. This keeps the email and role deduplication rule intact. Update intake before publishing the new form, then test both profiles. Roll back the form first so cached clients can still submit.
+
 ## Local preview
 
 From the repository root with installed frontend dependencies, run

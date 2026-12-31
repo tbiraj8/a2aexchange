@@ -153,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, dashboard(self.server.store.rows(), self.server.token).encode(), "text/html")
         route = urlsplit(self.path).path
         if route == "/favicon.ico":
-            return self.send(200, (SITE / "favicon.ico").read_bytes(), "image/svg+xml")
+            return self.send(200, (SITE / "favicon.ico").read_bytes(), "image/x-icon")
         if route == "/openapi.json":
             return self.send(200, (SITE / "openapi.json").read_bytes(), "application/json")
         if route in ("/developers", "/api-reference", "/developer-portal", "/", "/demo", "/quickstart", "/protocol", "/about", "/security", "/how-it-works", "/benchmarks"):

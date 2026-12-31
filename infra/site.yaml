@@ -170,5 +170,7 @@ Resources:
 Outputs:
   Bucket:
     Value: !Ref Site
+  DistributionId:
+    Value: !Ref Edge
   DistributionDomain:
     Value: !GetAtt Edge.DomainName

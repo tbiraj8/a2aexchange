@@ -49,6 +49,7 @@ try {
     const path = url.pathname;
     if (path === "/api/auth/session") {
       if (req.method() === "POST") {
+        assert.equal(req.headers().origin, origin);
         assert.equal(req.headers().authorization, "Bearer browser.fixture");
         renewals++;
         session.expires = Math.floor(Date.now() / 1000) + 1800;
@@ -59,6 +60,7 @@ try {
       session = {
         account: "platform:operator",
         role: "operator",
+        reauth_required: false,
         token: "browser.fixture",
         expires: Math.floor(Date.now() / 1000) + 300,
       };
@@ -306,8 +308,10 @@ try {
   await fits();
   const beforeReload = renewals;
   session.expires = Math.floor(Date.now() / 1000) + 105;
-  await page.reload();
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
   const warning = page.getByText(/Your session ends at/);
+  await warning.waitFor();
+  await page.reload();
   await warning.waitFor();
   assert.equal(renewals, beforeReload);
   await page.keyboard.press("Tab");

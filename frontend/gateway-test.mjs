@@ -471,8 +471,16 @@ try {
   assert.equal(await page.locator(".job-list button").count(), 151);
   // Simulate a burst larger than the most recent audit page.
   let newest = 100;
+  let failOlder = true;
   await page.route("**/api/operations/audit?*", async (route) => {
     const before = new URL(route.request().url()).searchParams.get("before_id");
+    if (before && failOlder) {
+      failOlder = false;
+      return route.fulfill({
+        status: 503,
+        json: { detail: "Older events unavailable" },
+      });
+    }
     const top = before ? Number(before) - 1 : newest;
     const events = Array.from({ length: Math.min(top, 50) }, (_, i) => ({
       id: top - i,
@@ -485,7 +493,19 @@ try {
     });
   });
   await tab("Audit");
-  await page.getByRole("button", { name: "Load older events" }).click();
+  const more = page.getByRole("button", { name: "Load older events" });
+  const refresh = page.waitForResponse(
+    (r) => !failOlder && r.url().endsWith("operations/audit?limit=50"),
+  );
+  await more.click();
+  await refresh;
+  await page.getByText("Older events unavailable").waitFor();
+  if (process.env.AUDIT_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.AUDIT_SCREENSHOT,
+      fullPage: true,
+    });
+  await more.click();
   await page.getByText("audit-event-1", { exact: true }).waitFor();
   newest = 151;
   await page.getByText("audit-event-101", { exact: true }).waitFor();

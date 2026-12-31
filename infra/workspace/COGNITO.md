@@ -68,7 +68,7 @@ Agent clients retain scoped keys. With Cognito enabled, owner and operator keys 
 | Owner and operator | 8 hours | 30 minutes | MFA sign-in less than 5 minutes old |
 | Buyer | 5 minutes or earlier ID token expiry | No renewal | No administrative access |
 
-The dashboard warns two minutes before expiry. Clicks, key presses and scrolling in a visible tab renew the idle deadline at most once every 15 seconds. Background refreshes and simply leaving the tab open do not renew it. Activity in one tab also updates the shared browser session. The original authentication time and exchange grant expiry limit every renewal.
+Cognito ID token expiry is checked at sign-in. Admin monitoring uses a separate server session so it can continue after that token expires. PostgreSQL evaluates MFA freshness, idle and maximum deadlines. The dashboard follows shortened and extended deadlines and warns two minutes before expiry. Clicks, key presses and scrolling in a visible tab renew the idle deadline at most once every 15 seconds. Background refreshes and simply leaving the tab open do not renew it. Activity in one tab also updates the shared browser session. The original authentication time and exchange grant expiry limit every renewal.
 
 After five minutes, monitoring continues. A protected change prompts you to sign in again with Cognito and your authenticator. Cancel to keep monitoring. If you continue, review the current state and resubmit the change after login. Unsaved input is discarded and no request is replayed. The five-minute rollout verification window is independent of the session length.
 

@@ -201,7 +201,7 @@ An optional progress request must never delay delivery beyond its reporting budg
 
 ## 7. Reporting and quality checks for PR #90
 
-The dashboard keeps the newest 50 audit events until a reader expands history. Once expanded, refreshes follow the server cursor back to the loaded range before publishing a merged view. This costs additional requests during bursts and prevents missing rows between polls ([#98](https://github.com/tbiraj8/a2aexchange/issues/98)). The audit component owns this state independently of other operations requests.
+The dashboard keeps the newest 50 audit events until a reader expands history. Once expanded, a visible refresh follows at most three server pages. Beyond that limit, show the newest contiguous window and offer its cursor for manual paging. This bounds poll traffic without presenting a gap as continuous history ([#98](https://github.com/tbiraj8/a2aexchange/issues/98)). The audit component owns this state independently of other operations requests.
 
 An operator can end an assignment before the seller has had the allotted time to respond. Exclude that unanswered sample from acknowledgement reliability using the settlement time and suspension reason ([#99](https://github.com/tbiraj8/a2aexchange/issues/99)). Keep completed observations and misses already due. Settlement, refunds and accounting rules remain unchanged.
 
@@ -215,10 +215,16 @@ Intake and reservation share the UTC spending calculation and the reconciliation
 
 Canonical verification builds one result per field. Vendor suffix conflicts, invoice ID normalization and integer checks keep their own rules. Both audit views use the same event projection and cursor logic. Workspace routes derive scope from the authorized principal. The platform route checks operator access before accepting an optional workspace filter. Dashboard reads that require a consistent snapshot start it before looking up the principal.
 
-Dashboard actions share busy, error and sign-out handling to keep access failures consistent. CI, deployment and budget workflows share the locked Python setup action so a change to hash verification applies to all six calls. Docker builds remain self-contained.
+Dashboard actions share busy, error and sign-out handling to keep access failures consistent. CI, deployment and budget workflows share the locked Python setup action so a change to hash verification applies to every caller. Docker builds remain self-contained.
 
 ## 9. Managed administrator sessions
 
 Owners and operators need to monitor the exchange for longer than a single MFA window. The gateway therefore issues an opaque local session with a sliding 30-minute activity deadline and a fixed eight-hour limit from verified Cognito authentication. This replaces the five-minute administrative session limit. The [trial policy](../infra/workspace/COGNITO.md#browser-session-policy) leaves buyer and machine credentials unchanged.
 
 Renewal requires the browser cookie, matching bearer and workspace origin. Monitoring requests never renew access. The gateway rechecks local grants on every request and restricts administrative writes to the first five minutes after MFA. This decision keeps long-lived access read-only after the freshness window. A new sign-in rotates the session and requires explicit resubmission. No provider refresh token or pending action is stored. Disabling a Cognito user alone does not immediately revoke the local session, so incident response must also revoke the exchange grant.
+
+## 10. Gateway connections and verification inputs
+
+Browser authentication and document uploads share the gateway pool so slow clients cannot open an independent set of connections. Release the connection while receiving and parsing the document, then recheck credentials before saving. Count valid session requests against the same principal limit as API calls, including denied stale writes. A separate shared bucket bounds the number of rate records for invalid cookies. The reverse proxy limits traffic per source before requests reach the pool.
+
+The operator keeps the matching synthetic key file separate from the release archive. The gateway needs it to check submissions. A timeout has no submission, so workers can refund expired reservations without opening a key file. Only the simulator needs recorded responses. The manifest covers both archive and key to detect mismatched releases. Credential rotation also records the locked role, pause and revocation state before and after the change so operators can distinguish reactivation from routine replacement.

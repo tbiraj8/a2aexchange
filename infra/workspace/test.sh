@@ -71,7 +71,7 @@ with connect() as db:
         assert not db.execute("""SELECT has_column_privilege(current_user, 'principals',
             'token_hash','UPDATE') AS stale""").fetchone()["stale"]
     if sys.argv[1] == "gateway":
-        db.execute("""INSERT INTO browser_sessions VALUES
+        db.execute("""INSERT INTO browser_sessions(session_hash,account,binding,confirmed_at,expires_at) VALUES
                    ('test','preview:owner','fixture',NULL,now()+interval '1 minute')""")
         db.execute("UPDATE browser_sessions SET confirmed_at=now(), expires_at=now() WHERE session_hash='test'")
         assert not db.execute("""SELECT has_column_privilege(current_user, 'browser_sessions',

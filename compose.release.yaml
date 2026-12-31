@@ -1,9 +1,6 @@
 # The release bundle supplies the application image. Compose fetches pinned PostgreSQL.
 name: a2a-sandbox
 x-backend: &backend
-  volumes:
-    - ./tests/fixtures/answers.json:/app/tests/fixtures/answers.json:ro
-    - ./tests/fixtures/responses.json:/app/tests/fixtures/responses.json:ro
   image: ${EXCHANGE_IMAGE:-a2aexchange:local}
   environment: &database
     DATABASE_URL: postgresql://postgres:sandbox@db/exchange
@@ -24,6 +21,8 @@ services:
       timeout: 3s
       retries: 30
   gateway:
+    volumes:
+      - ./tests/fixtures/answers.json:/app/tests/fixtures/answers.json:ro
     <<: *backend
     restart: "on-failure:3"
     environment:

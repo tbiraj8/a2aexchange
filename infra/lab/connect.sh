@@ -19,8 +19,16 @@ if [[ -n "${EXCHANGE_PACKAGE:-}" ]]; then
     echo "Package checksum mismatch" >&2
     exit 1
   fi
+  directory=$(dirname "$EXCHANGE_PACKAGE")
+  expected=$(awk '$2 == "tests/fixtures/answers.json" {print $1}' "$EXCHANGE_PACKAGE.sha256")
+  actual=$(sh infra/sha256.sh < "$directory/tests/fixtures/answers.json")
+  if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "${actual%% *}" != "$expected" ]]; then
+    echo "Answer key checksum mismatch" >&2
+    exit 1
+  fi
+  tar -cf - -C "$directory" tests/fixtures/answers.json | ssh "${remote[@]}" 'cd exchange && tar xf -'
   ssh "${remote[@]}" 'cd exchange &&
-    tar -xzf - compose.yaml exchange.tar tests/fixtures/answers.json tests/fixtures/responses.json &&
+    tar -xzf - compose.yaml exchange.tar &&
     sudo docker image load -i exchange.tar && rm exchange.tar &&
     sudo docker compose -f compose.yaml up -d --no-build --wait' < "$EXCHANGE_PACKAGE"
 else

@@ -62,3 +62,15 @@ test("audit tolerates empty history and refuses a stuck cursor", async () => {
   );
   assert.equal(current.events.length, 30);
 });
+
+test("a large burst stops after three pages with a resumable cursor", async () => {
+  let requests = 0;
+  const next = await refreshAudit(await history(10)(), async (before) => {
+    requests++;
+    return history(400)(before);
+  });
+  assert.equal(requests, 3);
+  assert.deepEqual(next.events, rows(400, 150));
+  assert.equal(next.next_before_id, 251);
+  assert.equal((await history(400)(next.next_before_id)).events[0].id, 250);
+});

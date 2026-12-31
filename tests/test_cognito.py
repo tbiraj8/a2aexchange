@@ -239,3 +239,32 @@ def test_rotating_operator_key_invalidates_monitoring_and_activity_renewal(login
     assert api.get("/auth/session").json()["session"] is None
     assert api.post("/auth/session", headers=headers).status_code == 401
     assert api.get("/operator/overview", headers=headers).status_code == 401
+
+
+def test_legacy_admin_read_requires_new_login_to_renew(login):
+    api, perform, _, _ = login
+    perform()
+    with connect() as db:
+        db.execute("UPDATE browser_sessions SET authenticated_at=NULL WHERE account='preview:owner'")
+    session = api.get("/auth/session").json()["session"]
+    assert session["reauth_required"]
+    headers = {"Authorization": "Bearer " + session["token"], "Origin": cognito.ORIGIN}
+    assert api.post("/auth/session", headers=headers).status_code == 401
+
+
+def test_session_limits_buyer_and_groups_fabricated_cookies(login, monkeypatch):
+    api, perform, _, _ = login
+    perform("preview:buyer")
+    with connect() as db:
+        db.execute("DELETE FROM rate_limits")
+    monkeypatch.setenv("AGENT_RATE_LIMIT_PER_MINUTE", "1")
+    active = api.get("/auth/session").json()["session"]
+    assert not active["reauth_required"]
+    headers = {"Authorization": "Bearer " + active["token"], "Origin": cognito.ORIGIN}
+    assert api.post("/auth/session", headers=headers).status_code == 429
+    api.cookies.clear()
+    api.cookies.set(cognito.SESSION, "a" * 43)
+    assert api.get("/auth/session").json()["session"] is None
+    api.cookies.set(cognito.SESSION, "bogus")
+    assert api.post("/auth/session", headers=headers).status_code == 429
+    assert api.app_state["gateway_pool"].get_stats()["pool_available"] == 1

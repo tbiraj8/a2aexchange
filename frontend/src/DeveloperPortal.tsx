@@ -31,7 +31,7 @@ async function request(token: string, path: string, body?: object) {
     redirect: "error",
     headers: {
       Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body && JSON.stringify(body),
   });

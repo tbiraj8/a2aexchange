@@ -428,11 +428,14 @@ export default function Operations({
         const summary: Summary = await request(token, "operations");
         if (summary.role !== (owner ? "owner" : "buyer"))
           throw new AuthError(
-            "Wrong workspace role. Disconnect and select the role for this key.",
+            "Select the role for this key. Auditor keys can only use the API.",
           );
         const job =
           selected && page === "Jobs"
-            ? await request(token, "operations/jobs/" + selected)
+            ? await request(
+                token,
+                "operations/jobs/" + encodeURIComponent(selected),
+              )
             : undefined;
         if (active) {
           setData(summary);
@@ -870,7 +873,7 @@ export default function Operations({
                                       onClick={() =>
                                         change(
                                           "registry/" +
-                                            s.account +
+                                            encodeURIComponent(s.account) +
                                             (s.status === "Paused"
                                               ? "/resume"
                                               : "/pause"),
@@ -997,7 +1000,9 @@ export default function Operations({
                                     const form = e.currentTarget.form;
                                     if (!form || !form.reportValidity()) return;
                                     void change(
-                                      "jobs/" + detail.id + "/review",
+                                      "jobs/" +
+                                        encodeURIComponent(detail.id) +
+                                        "/review",
                                       {
                                         decision,
                                         reason: new FormData(form).get(

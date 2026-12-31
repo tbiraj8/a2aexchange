@@ -17,6 +17,7 @@ export default function AuditLog({
   const [older, setOlder] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  const [olderError, setOlderError] = useState("");
   const expanded = useRef(false);
   const latest = useRef(audit);
   const signOut = useRef(logout);
@@ -33,6 +34,10 @@ export default function AuditLog({
       return request(token, "operations/audit?limit=50" + cursor);
     }
     async function load() {
+      if (older === null && document.hidden) {
+        timer = window.setTimeout(load, 2000);
+        return;
+      }
       try {
         const current = latest.current;
         let next: AuditPage;
@@ -41,14 +46,17 @@ export default function AuditLog({
           next = await refreshAudit(current, fetchPage);
         else next = await fetchPage();
         if (!active) return;
-        if (older !== null) expanded.current = true;
+        if (older !== null) {
+          expanded.current = true;
+          setOlderError("");
+        }
         latest.current = next;
         setAudit(next);
         setError("");
       } catch (e) {
         if (!active) return;
         if (e instanceof AuthError) return signOut.current();
-        setError((e as Error).message);
+        (older === null ? setError : setOlderError)((e as Error).message);
       }
       setBusy(false);
       if (older !== null) setOlder(null);
@@ -89,6 +97,7 @@ export default function AuditLog({
       {!audit.events.length && !busy && !error && (
         <p className="quiet">No audit events recorded yet.</p>
       )}
+      {olderError && <p role="alert">{olderError}</p>}
       {audit.next_before_id !== null && (
         <button
           type="button"

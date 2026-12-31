@@ -11,7 +11,7 @@ export async function request(
     method,
     headers: {
       Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",

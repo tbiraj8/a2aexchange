@@ -614,8 +614,8 @@ def test_policy_is_validated_and_bound_to_retries(api):
 def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeypatch):
     options = {"verification": "review"}
     if decision == "unkeyed":
-        from backend.tasks import ANSWERS
-        monkeypatch.delitem(ANSWERS, "demo-01")
+        from backend.tasks import answers
+        monkeypatch.delitem(answers(), "demo-01")
         options = {}
         decision = "accept"
     owner, buyer, seller = setup(api)
@@ -772,28 +772,24 @@ def test_private_input_only_for_acknowledged_winner_and_deletion_preserves_recei
 
 
 def test_pdf_parsing_releases_connection_and_rechecks_token(api, monkeypatch):
-    from contextlib import contextmanager
-    from backend import documents, gateway
+    from backend import documents
     from test_documents import sample_pdf
 
     owner, buyer, _ = setup(api)
-    opened = []
+    pool = api.app_state["gateway_pool"]
+    before = pool.get_stats()["requests_num"]
     original = documents.extract_text
 
-    @contextmanager
-    def tracked():
-        with connect() as db:
-            opened.append(db)
-            yield db
-
     def parse(data, mime):
-        assert opened and all(db.closed for db in opened)
+        stats = pool.get_stats()
+        assert stats["requests_num"] == before + 1
+        assert stats["pool_available"] == stats["pool_size"]
         return original(data, mime)
 
-    monkeypatch.setattr(gateway, "connect", tracked)
     monkeypatch.setattr(documents, "extract_text", parse)
     headers = {**buyer, "Content-Type": "application/pdf ; version=1", "X-Approved-Redacted": "yes"}
     key = api.post("/documents", headers=headers, content=sample_pdf()).raise_for_status().json()["id"]
+    assert pool.get_stats()["requests_num"] == before + 2
     with connect() as db:
         assert db.execute("SELECT document FROM invoices WHERE id=%s", (key,)).fetchone()["document"] == "Invoice ABC"
 

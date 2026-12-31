@@ -62,8 +62,10 @@ def check():
     icons = list((DIST / "assets").glob("favicon-*.svg"))
     require(len(icons) == 1 and icons[0].read_bytes() == (ROOT.parent / "frontend/src/favicon.svg").read_bytes(),
             "Expected a single unmodified exchange icon")
-    require((DIST / "favicon.ico").read_bytes() == icons[0].read_bytes(),
-            "Fallback icon must match the hashed SVG")
+    fallback = (DIST / "favicon.ico").read_bytes()
+    require(fallback.startswith(b"\x00\x00\x01\x00\x01\x00") and
+            fallback == (ROOT.parent / "frontend/src/favicon.ico").read_bytes(),
+            "Expected the exchange ICO fallback")
     icon = icons[0].relative_to(DIST).as_posix()
     html = ""
     for page in pages:

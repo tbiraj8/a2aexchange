@@ -36,6 +36,7 @@ services:
     environment:
       <<: *settings
       AGENT_ID: preview:Node
+      COMPOSE_GATEWAY: "1"
       QUOTE: "10"
       FLOOR: "9"
     command: ["sh", "-ec", 'export TOKEN="$$(cat /key/token)"; exec node /seller.mjs']

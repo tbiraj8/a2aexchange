@@ -25,10 +25,12 @@ class LabConnectTests(unittest.TestCase):
             image = root / "exchange.tar"
             image.write_bytes(b"test image")
             archive.add(image, arcname="exchange.tar")
-            for fixture in ("answers", "responses"):
-                archive.add(f"tests/fixtures/{fixture}.json")
+        key = root / "tests/fixtures/answers.json"
+        key.parent.mkdir(parents=True)
+        key.write_bytes(Path("tests/fixtures/answers.json").read_bytes())
+        key_hash = hashlib.sha256(key.read_bytes()).hexdigest()
         digest = hashlib.sha256(self.package.read_bytes()).hexdigest()
-        Path(str(self.package) + ".sha256").write_text(f"{digest}  a2aexchange.tar.gz\n")
+        Path(str(self.package) + ".sha256").write_text(f"{digest}  a2aexchange.tar.gz\n{key_hash}  tests/fixtures/answers.json\n")
         self.env = {
             "PATH": f"{root}:{os.environ['PATH']}",
             "HOST": "192.0.2.1",
@@ -48,6 +50,7 @@ case "$*" in
     command_line="$*"
     args=${command_line#*tar -xzf - }
     tar -xzf - ${args%% &&*} ;;
+  *"tar xf -") cd "$REMOTE" && tar xf - ;;
   *tar*) cat >/dev/null ;;
 esac
 """,
@@ -76,9 +79,16 @@ esac
         compose = (self.remote / "compose.yaml").read_text()
         mounts = [line.strip()[2:].split(":")[0] for line in compose.splitlines()
                   if line.strip().startswith("- ./tests/fixtures/")]
-        self.assertEqual(len(mounts), 2)
+        self.assertEqual(len(mounts), 1)
         for source in mounts:
             self.assertEqual((self.remote / source).read_bytes(), Path(source).read_bytes())
+
+    def test_corrupt_key_never_reaches_remote_extraction(self):
+        (self.package.parent / "tests/fixtures/answers.json").write_bytes(b"changed")
+        result = self.connect()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch", result.stderr)
+        self.assertNotIn("tar xf", self.log.read_text())
 
     def test_corrupt_archive_never_reaches_remote_extraction(self):
         self.package.write_bytes(b"changed")

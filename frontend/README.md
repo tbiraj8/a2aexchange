@@ -12,7 +12,7 @@ inside this directory. Run `npm ci && npm run dev` here with the demo API runnin
 | Workspace | `make preview` from the repository root | Authenticated gateway and PostgreSQL. Follow the [Buyer quickstart](../docs/agent-sandbox.md#one-command-preview). |
 | Hosted demo | `npm run build:hosted` | Recorded fixtures and tab-local state |
 
-The [package build](../Dockerfile) selects gateway mode. [Gateway](src/Gateway.tsx) connects a single role per tab. [Operations](src/Operations.tsx) polls the gateway and renders the permitted views. The server enforces [role boundaries](../docs/protocol.md#workspace-monitoring-extensions). Run `make sandbox-test` from the repository root to exercise the workspace in Chrome.
+The [package build](../Dockerfile) selects gateway mode. [Gateway](src/Gateway.tsx) connects a single role per tab. [Operations](src/Operations.tsx) polls the gateway and renders the permitted views. The server enforces [role boundaries](../docs/protocol.md#workspace-monitoring-extensions). Auditor credentials are API-only. The owner audit view pauses polling in hidden tabs and keeps failed page requests visible until retry. After a burst of more than three pages, use **Load older events** to continue from the last displayed row. Run `make sandbox-test` from the repository root to exercise the workspace in Chrome.
 
 ## Managed workspace
 

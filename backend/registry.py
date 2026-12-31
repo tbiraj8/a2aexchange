@@ -142,8 +142,17 @@ def main(argv=None):
         initialize()
     principal_name = args.name or args.role
     with connect() as db:
+        account = f"{args.workspace}:{principal_name}"
+        before = None
         if args.rotate:
-            token = rotate_credential(db, args.workspace, f"{args.workspace}:{principal_name}", args.role)
+            before = db.execute(
+                """SELECT role, revoked, paused FROM principals
+                   WHERE workspace=%s AND account=%s AND role=%s FOR UPDATE""",
+                (args.workspace, account, args.role),
+            ).fetchone()
+            if not before:
+                parser.error("Unknown principal")
+            token = rotate_credential(db, args.workspace, account, args.role)
             owner = {"token": token}
             if token is None:
                 parser.error("Unknown principal")
@@ -154,8 +163,11 @@ def main(argv=None):
             actor=f"cli:uid:{os.geteuid()}",
             workspace=args.workspace,
             action="principal.rotate" if args.rotate else "principal.register",
-            target=f"{args.workspace}:{principal_name}",
-            after={"role": args.role, "hours": ROTATION_HOURS if args.rotate else 168},
+            target=account,
+            before=before,
+            after={**before, "revoked": False, "hours": ROTATION_HOURS} if before else {
+                "role": args.role, "hours": 168,
+            },
             correlation_id=str(uuid4()),
         )
     print(owner["token"])

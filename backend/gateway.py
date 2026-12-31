@@ -31,7 +31,7 @@ from backend.market import close, event, settle
 from backend.tasks import TASKS
 from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS, LAYOUT_PATTERN
 from backend.main import (
-    MIGRATIONS, ROOT, JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan,
+    MIGRATIONS, ROOT, JobRequest, PositiveInt32, contains_nul, create_job, lifespan,
 )
 
 @asynccontextmanager
@@ -285,7 +285,7 @@ def upload_credentials(
     a2a_version: Annotated[str | None, Header()] = None,
 ):
     # End authentication before consuming the body, even for a slow client.
-    with connect() as db:
+    with request.state.gateway_pool.connection() as db:
         account = identity(request, auth, db)
         if account == "buyer":
             raise HTTPException(403, "Workspace buyer required")
@@ -293,9 +293,9 @@ def upload_credentials(
     return account, digest(auth.credentials)
 
 
-def save_upload(credentials, data, mime):
+def save_upload(request, credentials, data, mime):
     text = documents.extract_text(data, mime)
-    with connect() as db:
+    with request.state.gateway_pool.connection() as db:
         # Reauthorize after parsing so a revoked or rotated key cannot insert.
         account, token_hash = credentials
         return documents.store(db, account, token_hash, text)
@@ -320,7 +320,7 @@ async def upload(request: Request, credentials=Depends(upload_credentials)):
         if len(data) + len(chunk) > documents.MAX_UPLOAD:
             raise HTTPException(413, "Upload exceeds 2 MiB")
         data.extend(chunk)
-    return await run_in_threadpool(save_upload, credentials, data, mime)
+    return await run_in_threadpool(save_upload, request, credentials, data, mime)
 
 
 @app.delete("/documents/{key}")

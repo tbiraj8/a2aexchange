@@ -1,6 +1,6 @@
 # A2A Exchange workspace package
 
-Use Docker with Compose on the same CPU architecture as the build. Place the release archive and its matching `.sha256` file from a trusted build in an empty directory. Verify the checksum before extracting. The first start downloads pinned PostgreSQL. The database stays on a named volume. This synthetic workspace is for local use only.
+Use Docker with Compose on the same CPU architecture as the build. Copy the archive, its matching `.sha256` manifest and the separate `tests/fixtures/answers.json` from the same trusted build into an empty directory. Preserve that relative path. Verify the checksum before extracting. The first start downloads pinned PostgreSQL. The database stays on a named volume. This synthetic workspace is for local use only.
 
 ```sh
 if command -v shasum >/dev/null; then
@@ -12,7 +12,7 @@ docker image load -i exchange.tar
 docker compose up -d --wait
 ```
 
-Run `docker compose port gateway 8000` and open the returned address over HTTP. FastAPI serves the compiled React files at `/` and the workspace gateway at `/api`. A separate worker runs from that same application image. The application image excludes answer keys and recorded results. Keep the extracted `tests/fixtures/answers.json` and `responses.json` beside the Compose configuration in their original directory. Compose mounts them read-only for the gateway and worker. Missing files prevent startup. The full archive is for the operator only. Give sellers only their client, endpoint and own credential. Synthetic fixtures are public examples and cannot validate an independent provider study.
+Run `docker compose port gateway 8000` and open the returned address over HTTP. FastAPI serves the compiled React files at `/` and the workspace gateway at `/api`. A separate worker runs from that same application image. The application image excludes answer keys and recorded results. The archive also excludes both files. The manifest verifies the separate synthetic answer file and the archive together. Compose mounts only the answer file read-only into the gateway. The worker handles timeouts without a key. If verification fails, stop and obtain a complete matching release. Roll back with the previous release and its original fixture layout. The full archive is for the operator only. Give sellers only their client, endpoint and own credential. Synthetic fixtures are public examples and cannot validate an independent provider study.
 
 ## First workspace
 

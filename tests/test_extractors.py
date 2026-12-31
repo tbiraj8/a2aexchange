@@ -7,12 +7,12 @@ import pytest
 
 from backend.compare_providers import compare, evaluate, main, summary
 from backend.extractors import Provider, Result, configure, extract
-from backend.policies import ANSWERS
+from backend.policies import answers
 
 
 OPENAI = Provider("openai", "model-a", "private-a", (100, 400))
 GEMINI = Provider("gemini", "model-b", "private-b", (200, 500))
-FIELDS = dict(ANSWERS["demo-01"], abstain=False)
+FIELDS = dict(answers()["demo-01"], abstain=False)
 
 
 def completion(fields):
@@ -162,7 +162,7 @@ def test_local_model_uses_loopback_schema_and_no_credentials(monkeypatch):
             return await extract(client, configure("ollama"), "invoice", 30)
 
     result = asyncio.run(run_local())
-    assert result.fields == ANSWERS["demo-01"] and result.tokens == (10, 5)
+    assert result.fields == answers()["demo-01"] and result.tokens == (10, 5)
 
 
 def test_live_comparison_only_configures_ollama_on_request(monkeypatch):

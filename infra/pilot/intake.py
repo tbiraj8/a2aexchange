@@ -11,7 +11,7 @@ ORIGIN = "https://a2aexchange.net"
 MAX_BYTES = 4096
 RETENTION = 90 * 86400
 OPTIONS = {
-    "buyer": ("Under 100", "100–999", "1,000–9,999", "10,000+"),
+    "buyer": ("AI platform", "FinOps", "Under 100", "100–999", "1,000–9,999", "10,000+"),
     "seller": ("Text", "PDF", "Scans", "Multiple formats"),
 }
 

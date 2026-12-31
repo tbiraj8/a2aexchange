@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
-from backend.policies import ANSWERS, verify, verify_invariant
+from backend.policies import answers, verify, verify_invariant
 from backend.registry import SKILL
 
 
@@ -17,7 +17,7 @@ class Task:
 
 
 def invoice_checks(key, result, mode):
-    expected = ANSWERS.get(key)
+    expected = answers().get(key)
     if expected is not None:
         checks = verify(dict(expected, currency="USD", schema_version=SKILL), result)
     elif mode == "review":
@@ -37,6 +37,6 @@ TASKS = {
         check=invoice_checks,
         verifier_version="usd.v1",
         review_seconds=900,
-        has_key=ANSWERS.__contains__,
+        has_key=lambda key: key in answers(),
     )
 }

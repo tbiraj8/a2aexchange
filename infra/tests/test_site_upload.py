@@ -34,7 +34,7 @@ class SiteUploadTests(unittest.TestCase):
         objects = [call.kwargs for call in s3.put_object.call_args_list]
         self.assertEqual([o["Key"] for o in objects], ["assets/app.js", "openapi.json", "favicon.ico", *pages, "index.html"])
         self.assertEqual(objects[1]["ContentType"], "application/json")
-        self.assertEqual(objects[2]["ContentType"], "image/svg+xml")
+        self.assertEqual(objects[2]["ContentType"], "image/x-icon")
         self.assertEqual(objects[2]["CacheControl"], "public,max-age=60")
         for obj in objects[3:]:
             self.assertEqual(obj["ContentType"], "text/html")

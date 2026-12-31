@@ -36,7 +36,12 @@ export async function refreshAudit(
 
   // IDs are shared by workspaces. Follow the server cursor, never infer an ID.
   const fresh = [...page.events];
+  let pages = 1;
   while (page.next_before_id !== null && page.next_before_id > head) {
+    // Keep a continuous window. Resume large gaps via Load older events.
+    if (pages >= 3)
+      return { events: fresh, next_before_id: page.next_before_id };
+    pages++;
     const before = page.next_before_id;
     page = await fetchPage(before);
     if (page.next_before_id !== null && page.next_before_id >= before)

@@ -40,7 +40,7 @@ You can simulate that decision locally. A buyer agent compares competing offers,
 
 **Experimental v0.3 Operations** — The Owner tab is optional. Use it for [seller performance, negotiation details, transfers and settings](docs/agent-sandbox.md#v03-operations). See the [release milestones](docs/developer-preview-plan.md#release-milestones).
 
-**Self-hosted preview** — Run `make package` to build [the workspace bundle](docs/package.md) at `dist/a2aexchange.tar.gz`. FastAPI serves the React dashboard and gateway on one port. The worker uses the same image in a separate container. See [the local sandbox](docs/agent-sandbox.md) for source builds.
+**Self-hosted preview** — Run `make package` to build [the workspace bundle](docs/package.md) at `dist/a2aexchange.tar.gz`. Keep its checksum manifest and separate `dist/tests/fixtures/answers.json` with the operator. FastAPI serves the React dashboard and gateway on one port. The worker uses the same image in a separate container. See [the local sandbox](docs/agent-sandbox.md) for source builds.
 
 ![A seven-credit offer accepted by Standard while the buyer retains 93 available credits](evidence/marketplace.png)
 

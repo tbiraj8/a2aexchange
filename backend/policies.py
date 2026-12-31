@@ -1,14 +1,25 @@
 """Matching and verification shared by the local worker and private Lambda."""
 
 from datetime import date
+from functools import cache
 import json
 from pathlib import Path
 import re
 import unicodedata
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures"
-ANSWERS = json.loads((FIXTURES / "answers.json").read_text())
-RESPONSES = json.loads((FIXTURES / "responses.json").read_text())
+
+
+@cache
+def answers():
+    return json.loads((FIXTURES / "answers.json").read_text())
+
+
+@cache
+def responses():
+    return json.loads((FIXTURES / "responses.json").read_text())
+
+
 SELLERS = [
     ("S01", "Budget", 6, 45),
     ("S02", "Standard", 8, 20),

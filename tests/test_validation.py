@@ -1,11 +1,11 @@
 import json
 
-from backend.policies import ANSWERS
+from backend.policies import answers
 from backend.validate_providers import Label, Study, evaluate
 
 
 def test_validation_requires_held_out_coverage_and_never_releases_wrong_results():
-    label = Label.model_validate(ANSWERS["demo-01"])
+    label = Label.model_validate(answers()["demo-01"])
 
     def sample(quote):
         return dict(
@@ -43,7 +43,7 @@ def test_validation_requires_held_out_coverage_and_never_releases_wrong_results(
 
 
 def test_ten_percent_gate_uses_exact_integer_cross_products():
-    label = Label.model_validate(ANSWERS["demo-01"])
+    label = Label.model_validate(answers()["demo-01"])
 
     def make_study(primary, base_value, route_value, count=100):
         def attempt(quote, cost, review):
@@ -104,7 +104,7 @@ def test_ten_percent_gate_uses_exact_integer_cross_products():
 
 
 def test_report_separates_competition_from_coverage_and_flags_better_provider():
-    label = Label.model_validate(ANSWERS["demo-01"])
+    label = Label.model_validate(answers()["demo-01"])
 
     def attempt(quote, cost=0, elapsed=None):
         delivered = elapsed is not None
@@ -141,7 +141,7 @@ def test_report_separates_competition_from_coverage_and_flags_better_provider():
 def test_excluded_offer_cannot_hide_a_timed_or_completed_attempt():
     import pytest
 
-    label = Label.model_validate(ANSWERS["demo-01"])
+    label = Label.model_validate(answers()["demo-01"])
     excluded = dict(
         quote=11, eta=1, cost_micros=0, review_seconds=0, outcome="missing",
         elapsed_ms=None, result=None, released=False,
@@ -162,7 +162,7 @@ def test_excluded_offer_cannot_hide_a_timed_or_completed_attempt():
 
 
 def test_preselected_custom_strategy_respects_limits_and_cannot_pass_without_data():
-    label = Label.model_validate(ANSWERS["demo-01"])
+    label = Label.model_validate(answers()["demo-01"])
     common = dict(outcome="delivered", result=label.model_dump(), released=True,
                   elapsed_ms=1000, review_seconds=0)
     study = Study(approved_held_out=True, primary="cost", routing="custom",
@@ -178,7 +178,7 @@ def test_preselected_custom_strategy_respects_limits_and_cannot_pass_without_dat
 def test_history_uses_only_previous_selected_outcomes_and_weights_require_custom():
     import pytest
 
-    label = Label.model_validate(ANSWERS["demo-01"])
+    label = Label.model_validate(answers()["demo-01"])
     case = dict(layout="a", budget=10, deadline_seconds=30, attempts={
         name: dict(quote=quote, eta=3, elapsed_ms=1000, outcome="delivered",
                    result=label.model_dump(), released=False, cost_micros=quote, review_seconds=0)

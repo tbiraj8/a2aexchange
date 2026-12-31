@@ -57,7 +57,7 @@ try {
         .pathname,
       headers: {
         ...(url.pathname === "/favicon.ico"
-          ? { "Content-Type": "image/svg+xml" }
+          ? { "Content-Type": "image/x-icon" }
           : {}),
         "Content-Security-Policy": policy,
         "X-Content-Type-Options": "nosniff",

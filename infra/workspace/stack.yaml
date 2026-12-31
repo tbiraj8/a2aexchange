@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Restricted synthetic workspace with a dedicated host, stable address and isolated app record. Optional monthly Lightsail spending notification. Delete only after exporting data.
+Description: Restricted synthetic workspace with a dedicated host, stable address and isolated app record. Monthly Lightsail spending notification. Delete only after exporting data.
 Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
@@ -12,20 +12,16 @@ Parameters:
   BillingEmail:
     Type: String
     NoEcho: true
-    Default: ''
-    AllowedPattern: '^$|^[^@ ]+@[^@ ]+$'
-    Description: Optional contact for account-wide Lightsail charges.
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s.]+$'
+    Description: Required contact for account-wide Lightsail charges.
   LightsailBudgetUSD:
     Type: Number
     Default: 30
     MinValue: 1
     Description: Monthly Lightsail spending threshold in USD.
-Conditions:
-  NotifyBilling: !Not [!Equals [!Ref BillingEmail, '']]
 Resources:
   LightsailBudget:
     Type: AWS::Budgets::Budget
-    Condition: NotifyBilling
     Metadata:
       com.aws.cloudformation.Context:
         why: Warn the workspace operator of unexpected Lightsail spend.
@@ -41,6 +37,22 @@ Resources:
       NotificationsWithSubscribers:
         - Notification:
             NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 80
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BillingEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            ThresholdType: PERCENTAGE
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BillingEmail
+        - Notification:
+            NotificationType: FORECASTED
             ComparisonOperator: GREATER_THAN
             ThresholdType: PERCENTAGE
             Threshold: 100

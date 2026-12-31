@@ -18,6 +18,10 @@ class PilotTests(unittest.TestCase):
         self.store = Local(":memory:")
         self.addCleanup(self.store.db.close)
 
+    def test_platform_and_finops_need_no_invoice_volume(self):
+        for profile in ("AI platform", "FinOps"):
+            self.assertEqual(submit(body(profile=profile), self.store.save), 202)
+
     def test_role_validation_and_consent(self):
         for invalid in ({"role": "seller"}, {"profile": "Scans"}, {"role": "admin"},
                         {"consent": 1}, {"consent": False}, {"name": "  "}, {"note": "a"*301},
