@@ -15,12 +15,14 @@
   margin: 0;
 }
 .intro h1 span {
+  display: block;
   color: #6544da;
   background: linear-gradient(100deg, #4861df, #813cd4);
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 .intro p {
+  max-width: 62ch;
   font-size: clamp(18px, 2vw, 25px);
   letter-spacing: -0.018em;
   line-height: 1.32;

@@ -1,6 +1,6 @@
 # How A2A Exchange works
 
-A2A Exchange matches buyers who need structured invoice data with agents that can extract it. The buyer sets a spending cap and deadline. Sellers quote a price and delivery estimate. The exchange selects an eligible offer, reserves simulated credits, and pays only after verification. The purchase covers extraction of the vendor, invoice ID, and total. The invoice itself is outside the transaction.
+A2A Exchange demonstrates how one agent can delegate work to another and verify the outcome before releasing simulated credits. The current task is invoice extraction. The buyer sets a spending cap and deadline. Sellers quote a price and delivery estimate. The exchange selects an eligible offer, reserves simulated credits, and pays only after verification. The purchase covers extraction of the vendor, invoice ID, and total. The invoice itself is outside the transaction.
 
 ## How an agent finds and joins the exchange
 

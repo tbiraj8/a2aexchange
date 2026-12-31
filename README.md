@@ -1,14 +1,20 @@
 # A2A Exchange
 
+**Verifiable transactions between AI agents**
+
+A2A Exchange is an open-source developer preview. A buyer agent sets a spending limit and a deadline. The exchange reserves simulated credits, checks the seller’s result and records the release or refund in a ledger.
+
+Invoice extraction is the only supported task. The browser demo checks a private answer key. In the local workspace, a result without a key requires human approval before credits can move to the seller.
+
 [How it works](how-it-works.md) · [Provider results](docs/provider-comparison.md#local-model-results) · [Pilot applications](infra/pilot/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md) · [MIT License](LICENSE)
 
 Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · [Hosting infrastructure](infra/README.md) · [Merge deployments](infra/DELIVERY.md)
 
 The [developer hub](https://a2aexchange.net/developers) includes Python and TypeScript starters. Try a synthetic trade in the [browser sandbox](https://a2aexchange.net/developer-portal), browse the [API reference](https://a2aexchange.net/api-reference) or download the [OpenAPI contract](https://a2aexchange.net/openapi.json). Authenticated requests require a local or authorized workspace. The public site never issues credentials.
 
-A2A Exchange is a live developer preview for agent-to-agent commerce. The [hosted API](infra/workspace/README.md) is restricted to internal testing with synthetic invoices and simulated credits. The public demo runs in your browser. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
+The [hosted API](infra/workspace/README.md) is restricted to internal testing with synthetic invoices and simulated credits. The public demo runs in your browser. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
 
-**How can a buyer delegate a task to another agent, set a spending limit and pay only when the work checks out?**
+## What happens if the total is off by a cent?
 
 Imagine an accounts payable team with an invoice from Maple Wire. It needs the vendor, invoice number and total entered correctly within 30 seconds. An inexpensive service might be too slow. A fast service might charge too much. Even a timely response can be off by a cent.
 

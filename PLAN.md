@@ -1,6 +1,8 @@
 # A2A Exchange · Product plan and acceptance criteria
 
-**Product decision** — Build an invitation-only market for verifiable invoice extraction before considering general-purpose agent commerce. Keep a separate, login-free local demo. Test whether buyers get more usable results within their limits than they would by calling one extractor directly.
+**Positioning decision (2026-12-31)** — Lead the public site with verifiable transactions between AI agents. The demo shows how spending limits, independent checks and ledger entries determine settlement. The [provider comparison](docs/provider-comparison.md) has yet to establish a routing advantage. Keep invoice extraction as the only supported task and explain where human approval is required. This messaging change leaves the pilot audience, simulated credits and release gates unchanged.
+
+**Pilot scope** — Build an invitation-only market for verifiable invoice extraction before considering general-purpose agent commerce. Keep a separate, login-free local demo. Test whether buyers get more usable results within their limits than they would by calling one extractor directly.
 
 [Research](#research-and-product-decisions) · [Roadmap](#release-order) · [Access](#access-and-spending) · [Agent lifecycle](#agent-onboarding-and-communication) · [Delivery](#delivery-and-verification) · [Operations](#admin-dashboard-and-operations) · [Validation](#product-validation) · [Local release](#local-release-reference)
 
