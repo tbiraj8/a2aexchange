@@ -216,3 +216,9 @@ Intake and reservation share the UTC spending calculation and the reconciliation
 Canonical verification builds one result per field. Vendor suffix conflicts, invoice ID normalization and integer checks keep their own rules. Both audit views use the same event projection and cursor logic. Workspace routes derive scope from the authorized principal. The platform route checks operator access before accepting an optional workspace filter. Dashboard reads that require a consistent snapshot start it before looking up the principal.
 
 Dashboard actions share busy, error and sign-out handling to keep access failures consistent. CI, deployment and budget workflows share the locked Python setup action so a change to hash verification applies to all six calls. Docker builds remain self-contained.
+
+## 9. Managed administrator sessions
+
+Owners and operators need to monitor the exchange for longer than a single MFA window. The gateway therefore issues an opaque local session with a sliding 30-minute activity deadline and a fixed eight-hour limit from verified Cognito authentication. This replaces the five-minute administrative session limit. The [trial policy](../infra/workspace/COGNITO.md#browser-session-policy) leaves buyer and machine credentials unchanged.
+
+Renewal requires the browser cookie, matching bearer and workspace origin. Monitoring requests never renew access. The gateway rechecks local grants on every request and restricts administrative writes to the first five minutes after MFA. This decision keeps long-lived access read-only after the freshness window. A new sign-in rotates the session and requires explicit resubmission. No provider refresh token or pending action is stored. Disabling a Cognito user alone does not immediately revoke the local session, so incident response must also revoke the exchange grant.

@@ -20,7 +20,9 @@ The hosted header and browser demo link to [the private workspace](https://app.a
 
 [ManagedLogin](src/ManagedLogin.tsx) offers Cognito sign-in and [account help](../evidence/cognito-help.png). A browser profile shares its managed session across tabs. Use separate profiles for simultaneous roles. Owners and buyers use Operations. The [operator console](src/Operator.tsx) uses the [operator API](../docs/protocol.md#operator-api).
 
-The console warns in the final minute of the session. It refreshes visible monitoring views every 15 seconds by default and pauses polling during confirmations and ledger inspection. Audit history refreshes manually. Use Retry after a failed overview refresh. Changes stay disabled until the overview loads successfully. Search and filters operate on loaded records.
+Managed owners and operators can stay signed in for up to eight hours with a 30-minute inactivity timeout. The browser warns two minutes before expiry. Only visible user interactions renew the idle deadline. After five minutes a change requires a new MFA sign-in and manual resubmission. Buyers keep their five-minute limit. See [browser session policy](../infra/workspace/COGNITO.md#browser-session-policy).
+
+The operator console refreshes visible monitoring views every 15 seconds by default and pauses polling during confirmations and ledger inspection. Audit history refreshes manually. Use Retry after a failed overview refresh. Changes stay disabled until the overview loads successfully. Search and filters operate on loaded records.
 
 From `frontend/`, run `npm run build -- --mode gateway && node cognito-test.mjs` with Chrome installed. This checks simulated sign-in, navigation, keyboard focus, controls, error recovery and responsive layouts. It does not exercise a live identity provider.
 

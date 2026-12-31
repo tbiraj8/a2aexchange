@@ -159,3 +159,70 @@ def test_rollout_checks_signing_keys_and_sanitizes_errors(login, monkeypatch):
     with pytest.raises(SystemExit, match="Check Cognito") as failure:
         cognito.main("check")
     assert "private details" not in str(failure.value)
+
+
+@pytest.mark.parametrize("account", ["platform:operator", "preview:owner"])
+def test_admin_activity_renews_idle_only_and_requires_fresh_writes(login, account):
+    api, perform, _, _ = login
+    perform(account)
+    active = api.get("/auth/session").json()["session"]
+    assert 1790 <= active["expires"] - time.time() <= 1800
+    headers = {"Authorization": "Bearer " + active["token"], "Origin": cognito.ORIGIN}
+    if account == "platform:operator":
+        read, write, body = "/operator/overview", "/operator/awards", dict(paused=False, reason="test")
+    else:
+        read, write, body = "/operations", "/operations/limits", dict(per_job=10, daily=100)
+    assert api.put(write, headers=headers, json=body).is_success
+    with connect() as db:
+        db.execute("""UPDATE browser_sessions SET authenticated_at=now()-interval '6 minutes',
+                      expires_at=now()+interval '3 minutes' WHERE account=%s""", (account,))
+    previous = api.get("/auth/session").json()["session"]["expires"]
+    assert api.get(read, headers=headers).is_success
+    with connect() as db:
+        assert db.execute("SELECT confirmed_at FROM browser_sessions WHERE account=%s",
+                          (account,)).fetchone()["confirmed_at"] is None
+    for invalid in [{"Origin": cognito.ORIGIN}, headers | {"Origin": "https://other.example"},
+                    headers | {"Authorization": "Bearer wrong"}]:
+        assert api.post("/auth/session", headers=invalid).status_code in (401, 403)
+    assert api.get("/auth/session").json()["session"]["expires"] == previous
+    refreshed = api.post("/auth/session", headers=headers).json()["session"]
+    assert refreshed["expires"] > previous + 1500
+    assert refreshed["token"] == active["token"]
+    blocked = api.put(write, headers=headers, json=body)
+    assert blocked.status_code == 403 and blocked.headers["X-Exchange-Reauth"] == "required"
+    assert api.get(read, headers=headers).is_success
+    perform(account)
+    assert api.get(read, headers=headers).status_code == 401
+    fresh = api.get("/auth/session").json()["session"]
+    assert api.put(write, headers={"Authorization": "Bearer " + fresh["token"]}, json=body).is_success
+
+
+@pytest.mark.parametrize("expired", ["idle", "absolute"])
+def test_activity_cannot_revive_idle_or_extend_absolute_deadline(login, expired):
+    api, perform, _, _ = login
+    perform()
+    active = api.get("/auth/session").json()["session"]
+    headers = {"Authorization": "Bearer " + active["token"], "Origin": cognito.ORIGIN}
+    with connect() as db:
+        db.execute("""UPDATE browser_sessions SET authenticated_at=now()-interval '7 hours 59 minutes'
+                      WHERE account='preview:owner'""")
+    remaining = api.post("/auth/session", headers=headers).json()["session"]["expires"] - time.time()
+    assert 50 < remaining <= 60
+    with connect() as db:
+        if expired == "idle":
+            db.execute("UPDATE browser_sessions SET expires_at=now() WHERE account='preview:owner'")
+        else:
+            db.execute("""UPDATE browser_sessions SET authenticated_at=now()-interval '8 hours'
+                          WHERE account='preview:owner'""")
+    assert api.post("/auth/session", headers=headers).status_code == 401
+    assert api.get("/operations", headers=headers).status_code == 401
+    assert api.get("/auth/session").json()["session"] is None
+
+
+def test_buyer_session_keeps_provider_expiry(login):
+    api, perform, _, _ = login
+    perform("preview:buyer", exp=int(time.time()) + 90)
+    active = api.get("/auth/session").json()["session"]
+    headers = {"Authorization": "Bearer " + active["token"], "Origin": cognito.ORIGIN}
+    assert active["expires"] <= time.time() + 90
+    assert api.post("/auth/session", headers=headers).json()["session"] == active

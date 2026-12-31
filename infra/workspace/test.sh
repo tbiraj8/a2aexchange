@@ -73,7 +73,9 @@ with connect() as db:
     if sys.argv[1] == "gateway":
         db.execute("""INSERT INTO browser_sessions VALUES
                    ('test','preview:owner','fixture',NULL,now()+interval '1 minute')""")
-        db.execute("UPDATE browser_sessions SET confirmed_at=now() WHERE session_hash='test'")
+        db.execute("UPDATE browser_sessions SET confirmed_at=now(), expires_at=now() WHERE session_hash='test'")
+        assert not db.execute("""SELECT has_column_privilege(current_user, 'browser_sessions',
+            'authenticated_at','UPDATE') AS unsafe""").fetchone()["unsafe"]
         db.execute("DELETE FROM browser_sessions WHERE session_hash='test'")
     else:
         assert not db.execute("""SELECT has_table_privilege(current_user, 'browser_sessions',

@@ -155,6 +155,12 @@ These views omit credentials, raw prompts and answer keys. Buyer task offers sep
 
 Owners and auditors can read redacted workspace events with `GET /operations/audit?limit=50`. Results use descending event IDs. Pass each non-null `next_before_id` as the exclusive `before_id` for the next page. IDs can have gaps across workspaces. When refreshing expanded history, fetch pages until the new range reaches the previous newest ID or the server returns a null cursor. Merge by ID and retain the cursor for the oldest loaded page.
 
+## Managed browser sessions
+
+These private routes live under `/api` and are excluded from agent discovery and OpenAPI. `GET /auth/session` checks the current cookie without extending access. `POST /auth/session` records foreground activity for a managed administrator. It requires the exact workspace Origin, session cookie and matching browser bearer token. Invalid origin or disabled managed access returns 403. Invalid or expired credentials return 401. Rate limits can return 429. A buyer cannot extend their deadline.
+
+Both routes return `managed` and `session` with caching disabled. The session contains `account`, `role`, `token` and `expires` (Unix seconds for the current deadline). A read without an active session returns a null session. The [session policy](../infra/workspace/COGNITO.md#browser-session-policy) sets the idle and absolute limits. Managed owner and operator API writes require authentication within the past five minutes. A 403 with `X-Exchange-Reauth: required` means the write did not run. Start a fresh `/api/auth/login` and require the user to resubmit. Activity renewal and logout remain available without step-up.
+
 ## Operator API
 
 Paths are relative to `/api`. All five routes require the platform operator role. Workspace owners cannot use them. In a Cognito trial, use the [managed console](../infra/workspace/COGNITO.md#operator-console). The gateway validates the browser bearer token against the matching session cookie and active exchange principal. An operator registry key alone cannot sign in. Trials using external MFA instead require the operator bearer key and a fresh `X-Exchange-MFA` assertion. The browser-only `/auth` routes are intentionally excluded from the agent OpenAPI document.

@@ -14,8 +14,9 @@ from uuid import UUID
 
 import httpx
 import jwt
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
 from backend import contract, controls
 from backend.main import connect
@@ -26,7 +27,23 @@ ORIGIN = "https://app.a2aexchange.net"
 CALLBACK = ORIGIN + "/api/auth/callback"
 FLOW = "__Host-exchange-flow"
 SESSION = "__Host-exchange-session"
+FRESH_SECONDS = 5 * 60
+IDLE_SECONDS = 30 * 60
+MAX_SECONDS = 8 * 60 * 60
+ADMIN_ROLES = {"owner", "operator"}
 ROLES = {"preview:owner": "owner", "platform:operator": "operator", "preview:buyer": "buyer"}
+
+
+class BrowserSession(BaseModel):
+    account: str
+    role: str
+    expires: int
+    token: str
+
+
+class SessionStatus(BaseModel):
+    managed: bool
+    session: BrowserSession | None
 
 
 @dataclass(frozen=True)
@@ -77,12 +94,12 @@ def verify(settings, token, nonce):
     # do not provide the generic MFA provider's amr contract.
     if (claims["token_use"] != "id" or claims["nonce"] != nonce
             or any(type(claims[k]) is not int for k in ("iat", "exp", "auth_time"))
-            or not time.time() - 300 < claims["auth_time"] <= claims["iat"] <= time.time()):
+            or not time.time() - FRESH_SECONDS < claims["auth_time"] <= claims["iat"] <= time.time()):
         raise ValueError()
     account = next((a for a, sub in settings.subjects.items() if claims["sub"] == sub), None)
     if not account:
         raise ValueError()
-    return account, min(claims["exp"], claims["auth_time"] + 300)
+    return account, claims["auth_time"], claims["exp"]
 
 
 def binding(settings, row):
@@ -90,27 +107,58 @@ def binding(settings, row):
                               row["role"], row["token_hash"]]))
 
 
-def session(db, request, settings):
+def session(db, request, settings, *, renew=False):
     cookie = request.cookies.get(SESSION)
     if not cookie:
         return None
+    token = "browser." + digest("csrf:" + cookie)
+    if renew and not secrets.compare_digest(
+        request.headers.get("authorization", "").encode(), ("Bearer " + token).encode()
+    ):
+        raise HTTPException(401, "Sign in again")
     row = db.execute(
-        """SELECT s.account,s.binding,s.expires_at,p.token_hash,p.role
+        """SELECT s.account,s.binding,least(s.expires_at,p.expires_at) AS expires_at,
+                  s.authenticated_at,p.token_hash,p.role
            FROM browser_sessions s JOIN principals p ON p.account=s.account
            WHERE s.session_hash=%s AND s.expires_at>clock_timestamp()
-           AND p.expires_at>clock_timestamp() AND NOT p.revoked""", (digest(cookie),)
+           AND (s.authenticated_at IS NULL OR
+                s.authenticated_at + %s * interval '1 second'>clock_timestamp())
+           AND p.expires_at>clock_timestamp() AND NOT p.revoked""", (digest(cookie), MAX_SECONDS)
     ).fetchone()
     if (not row or row["account"] not in settings.subjects or ROLES[row["account"]] != row["role"]
             or row["binding"] != binding(settings, row)):
         return None
+    if row["role"] in ADMIN_ROLES:
+        signed_in = row["authenticated_at"]
+        if renew and signed_in:
+            controls.enforce_rate_limit(db, row["account"])
+            updated = db.execute(
+                """UPDATE browser_sessions SET expires_at=least(
+                       authenticated_at + %s * interval '1 second',
+                       clock_timestamp() + %s * interval '1 second', p.expires_at)
+                   FROM principals p
+                   WHERE session_hash=%s AND browser_sessions.expires_at>clock_timestamp()
+                     AND browser_sessions.account=p.account AND NOT p.revoked
+                     AND p.expires_at>clock_timestamp() AND p.token_hash=%s
+                     AND authenticated_at + %s * interval '1 second'>clock_timestamp()
+                   RETURNING browser_sessions.expires_at""",
+                (MAX_SECONDS, IDLE_SECONDS, digest(cookie), row["token_hash"], MAX_SECONDS),
+            ).fetchone()
+            if not updated:
+                return None
+            row["expires_at"] = updated["expires_at"]
+        request.state.fresh_admin = bool(signed_in and signed_in.timestamp() + FRESH_SECONDS > time.time())
     return {"account": row["account"], "role": row["role"], "expires": int(row["expires_at"].timestamp()),
-            "token": "browser." + digest("csrf:" + cookie)}
+            "token": token}
 
 
 def authenticate(db, request, credential):
     active = session(db, request, configuration())
     if not active or not secrets.compare_digest(active["token"].encode(), credential.encode()):
         raise HTTPException(401, "Sign in again")
+    if (active["role"] in ADMIN_ROLES and request.method not in ("GET", "HEAD", "OPTIONS")
+            and not request.state.fresh_admin):
+        raise HTTPException(403, "Fresh MFA sign-in required", headers={"X-Exchange-Reauth": "required"})
     request.state.browser_session = digest(request.cookies[SESSION])
     controls.enforce_rate_limit(db, active["account"])
     return active["account"]
@@ -123,12 +171,20 @@ def redirect(target):
 
 
 @router.get("/session")
-def current(request: Request):
+@router.post("/session")
+def current(request: Request, response: Response) -> SessionStatus:
+    renew = request.method == "POST"
+    managed = enabled()
+    if renew and (not managed or request.headers.get("origin") != ORIGIN):
+        raise HTTPException(403)
     active = None
-    if enabled() and request.cookies.get(SESSION):
+    if managed and request.cookies.get(SESSION):
         with connect() as db:
-            active = session(db, request, configuration())
-    return JSONResponse({"managed": enabled(), "session": active}, headers={"Cache-Control": "no-store"})
+            active = session(db, request, configuration(), renew=renew)
+    if renew and not active:
+        raise HTTPException(401, "Sign in again")
+    response.headers["Cache-Control"] = "no-store"
+    return SessionStatus(managed=managed, session=active)
 
 
 @router.get("/login")
@@ -165,8 +221,15 @@ def callback(request: Request):
             "redirect_uri": CALLBACK, "code_verifier": verifier,
         })
         result.raise_for_status()
-        account, expiry = verify(settings, result.json()["id_token"], digest("nonce:" + verifier))
-        ttl = int(expiry - time.time())
+        account, authenticated, token_expiry = verify(
+            settings, result.json()["id_token"], digest("nonce:" + verifier)
+        )
+        if ROLES[account] in ADMIN_ROLES:
+            deadline = authenticated + MAX_SECONDS
+            expiry = min(deadline, time.time() + IDLE_SECONDS)
+        else:
+            deadline = expiry = min(token_expiry, authenticated + FRESH_SECONDS)
+        ttl = int(deadline - time.time())
         if ttl <= 0:
             raise ValueError()
         cookie = secrets.token_urlsafe(32)
@@ -174,9 +237,9 @@ def callback(request: Request):
             row = principal(db, account, ROLES[account])
             db.execute("DELETE FROM browser_sessions WHERE expires_at<=clock_timestamp() OR session_hash=%s",
                        (digest(request.cookies.get(SESSION, "")),))
-            db.execute("""INSERT INTO browser_sessions(session_hash,account,binding,expires_at)
-                          VALUES (%s,%s,%s,to_timestamp(%s))""",
-                       (digest(cookie), account, binding(settings, row), expiry))
+            db.execute("""INSERT INTO browser_sessions(session_hash,account,binding,expires_at,authenticated_at)
+                          VALUES (%s,%s,%s,to_timestamp(%s),to_timestamp(%s))""",
+                       (digest(cookie), account, binding(settings, row), expiry, authenticated))
             controls.record_audit(db, actor=account, action="cognito.login", workspace=row["workspace"],
                                   target=account, correlation_id=request.state.correlation_id)
         response = redirect("/")
@@ -217,7 +280,7 @@ def setup():
 
 def confirm_access(db, request):
     session_hash = getattr(request.state, "browser_session", None)
-    if session_hash:
+    if session_hash and getattr(request.state, "fresh_admin", False):
         db.commit()  # End the read-only overview snapshot.
         db.execute("""UPDATE browser_sessions SET confirmed_at=clock_timestamp()
                       WHERE session_hash=%s AND confirmed_at IS NULL""", (session_hash,))

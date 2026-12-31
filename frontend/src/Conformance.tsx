@@ -1,3 +1,4 @@
+import { adminRequest } from "./adminRequest";
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -169,7 +170,7 @@ export default function Conformance({ token, account, budget }: Props) {
     const request = order ?? { request_id: crypto.randomUUID(), budget };
     remember({ order: request, submitting: true });
     try {
-      const response = await fetch("/api/developer/probes", {
+      const response = await adminRequest("/api/developer/probes", {
         method: "POST",
         headers: {
           Authorization: "Bearer " + token,

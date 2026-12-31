@@ -1,3 +1,4 @@
+import { adminRequest } from "./adminRequest";
 export class AuthError extends Error {}
 
 export async function request(
@@ -6,7 +7,7 @@ export async function request(
   method = "GET",
   body?: object,
 ) {
-  const response = await fetch("/api/" + path, {
+  const response = await adminRequest("/api/" + path, {
     method,
     headers: {
       Authorization: "Bearer " + token,

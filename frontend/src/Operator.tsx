@@ -1,3 +1,5 @@
+import SessionWarning from "./SessionWarning";
+import { adminRequest, ReauthenticationRequired } from "./adminRequest";
 import Brand from "./Brand";
 import {
   useCallback,
@@ -144,7 +146,7 @@ async function request<T>(
   body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const r = await fetch("/api/operator/" + path, {
+  const r = await adminRequest("/api/operator/" + path, {
     method: body ? "PUT" : "GET",
     signal: AbortSignal.any([
       ...(signal ? [signal] : []),
@@ -157,7 +159,8 @@ async function request<T>(
     },
     body: body ? JSON.stringify(body) : undefined,
   }).catch((error) => {
-    if (signal?.aborted) throw error;
+    if (signal?.aborted || error instanceof ReauthenticationRequired)
+      throw error;
     throw Error(
       "The gateway did not respond. Check your connection and refresh.",
     );
@@ -207,24 +210,6 @@ function Dialog({
       {children}
     </dialog>
   );
-}
-
-function SessionWarning({ expires }: { expires: number }) {
-  const [soon, setSoon] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setSoon(true),
-      Math.max(0, expires * 1000 - Date.now() - 60000),
-    );
-    return () => window.clearTimeout(timer);
-  }, [expires]);
-  return soon ? (
-    <div className="op-warning" role="status">
-      <Clock3 />
-      Your session ends at {new Date(expires * 1000).toLocaleTimeString()}.
-      Unsaved changes will be lost.
-    </div>
-  ) : null;
 }
 
 function Status({ value }: { value: string }) {
@@ -580,7 +565,11 @@ export default function Operator({
             : "New awards resumed.",
       );
       await refresh();
-    } catch {
+    } catch (error) {
+      if (error instanceof ReauthenticationRequired) {
+        setFailure(error.message);
+        return;
+      }
       setFailure(
         "Could not confirm the result. Close this window and refresh before trying again.",
       );

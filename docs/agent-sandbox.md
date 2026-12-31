@@ -147,7 +147,7 @@ See [job stages and service objectives](marketplace-audit.md#who-owes-the-next-a
 
 Follow the [Buyer quickstart](#one-command-preview) for normal trades. For experimental diagnostics or administration, open the printed URL in an optional **Owner** tab. Select Owner and copy the owner key with `make preview-key KEY=owner | pbcopy` on macOS. Never paste the owner credential into a seller client.
 
-If access expires or is denied while loading older jobs, exporting a statement or saving a change, the dashboard disconnects. Sign in again with an active credential for the correct role.
+In a [managed workspace](../infra/workspace/COGNITO.md#browser-session-policy), a fresh MFA prompt lets you cancel and continue reading or sign in and resubmit the change. If access otherwise expires or is denied while loading older jobs, exporting a statement or saving a change, the dashboard disconnects. Sign in again with an active credential for the correct role.
 
 | View | What to look for |
 | --- | --- |

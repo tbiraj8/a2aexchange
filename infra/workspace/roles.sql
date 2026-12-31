@@ -33,5 +33,5 @@ GRANT INSERT ON accounts, invoices, jobs, principals, seller_invites, rate_limit
     workspace_controls TO exchange_gateway;
 GRANT UPDATE ON principals, seller_invites, rate_limits, system_controls,
     workspace_controls TO exchange_gateway;
-GRANT SELECT, INSERT, DELETE, UPDATE (confirmed_at) ON browser_sessions TO exchange_gateway;
+GRANT SELECT, INSERT, DELETE, UPDATE (confirmed_at, expires_at) ON browser_sessions TO exchange_gateway;
 COMMIT;
