@@ -25,10 +25,18 @@ python3 infra/workspace/identity.py enroll --stack-id "$IDENTITY_STACK_ID"
 | Username | Exchange principal | Access |
 | --- | --- | --- |
 | owner | preview:owner | Workspace operations and administration |
-| operator | platform:operator | Platform overview and global award pause or resume |
+| operator | platform:operator | Platform monitoring, ledger checks, audit history, award controls and workspace suspension |
 | buyer (optional) | preview:buyer | Existing buyer wallet, grants and marketplace |
 
 The template provisions one person per role. There is no self-registration. The configured addresses receive initial credentials and are trusted for recovery. Temporary passwords expire after three days. Users set their own passwords and enroll a TOTP authenticator in Cognito managed login. Enroll both administrators before relying on the workspace. Keep invitation and MFA enrollment data private.
+
+## Operator console
+
+Sign in as `operator`. Select a metric or job outcome to inspect the underlying records. The chart covers all time. Job search and filters cover the latest 100 jobs platform-wide. Agents shows heartbeat times, balances and occupied slots. A busy seller is online with no free capacity. Select **Ledger health** to run a fresh reconciliation.
+
+The overview refreshes every 15 seconds while visible. Use **Refresh** to reload audit history and **Load older events** to extend the search. Expand an event for its actor, reason and reference.
+
+**Pause new awards** blocks new assignments across workspaces. Refunds continue. For an incident confined to a single workspace, expand its row in **Workspaces**. **Suspend workspace** blocks trading and refunds reserved jobs immediately. Restoring access cannot reverse those refunds. Both controls require confirmation and a reason recorded in the audit log.
 
 ## Connect and validate
 

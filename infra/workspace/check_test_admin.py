@@ -40,5 +40,8 @@ with patch("socket.getaddrinfo", loopback), httpx.Client(
     assert "strict-transport-security" in ready.headers
     assert api.get("/operator/reconciliation", headers=auth(old, "user1")).status_code == 401
     assert api.get("/operator/reconciliation", headers=auth(new, "user1")).json()["ok"]
+    overview = api.get("/operator/overview", headers=auth(new, "user1")).json()
+    assert overview["reconciled"] and overview["jobs"][0]["state"] == "PAID"
+    assert any(a["account"] == "preview:buyer" and a["credits"] == 93 for a in overview["agents"])
     owner = Path("/home/app/operator/owner").read_text().strip()
     assert api.get("/operations", headers=auth(owner, "user2")).json()["role"] == "owner"

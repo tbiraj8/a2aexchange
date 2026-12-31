@@ -1254,6 +1254,7 @@ def operator_overview(request: Request, agent=Depends(identity), db=Depends(get_
                   count(j.id) FILTER (WHERE j.state='REFUNDED') AS refunded,
                   count(j.id) FILTER (WHERE j.state='UNMATCHED') AS unmatched,
                   count(j.id) FILTER (WHERE j.state='UNFUNDED') AS unfunded,
+                  count(j.id) FILTER (WHERE j.state='CANCELED') AS canceled,
                   count(j.id) FILTER (WHERE j.state='RESERVED'
                       AND COALESCE(j.review_until, j.deadline_at)<=now()) AS overdue_jobs
            FROM principals p
@@ -1268,12 +1269,14 @@ def operator_overview(request: Request, agent=Depends(identity), db=Depends(get_
         rec = reconcile_by_ws.get(ws["workspace"], {"ok": True, "discrepancies": []})
         ws["reconciled"] = rec["ok"]
         ws["discrepancy_count"] = len(rec["discrepancies"])
+    activity_snapshot = operations.operator_activity(db)
     if reconciliation["ok"]:
         cognito.confirm_access(db, request)
     return {
         "controls": global_state,
         "reconciled": reconciliation["ok"],
         "workspaces": workspaces,
+        **activity_snapshot,
     }
 
 

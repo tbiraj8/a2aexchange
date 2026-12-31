@@ -827,3 +827,26 @@ def test_busy_seller_heartbeat_is_independent_of_offer_eligibility(api):
         assert seller_health(db, "a")["live"] == 0
         db.execute("UPDATE principals SET paused=true WHERE account='a:fourth'")
         assert seller_health(db, "a")["eligible"] == 0
+
+
+def test_operator_monitors_assignments_capacity_and_settlement_without_private_data(api):
+    owner, buyer, seller, operator = setup(api, capacity=1)
+    for headers_ in (owner, buyer, seller):
+        assert api.get("/operator/overview", headers=headers_).status_code == 403
+    job = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", job, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", job, "decision", accept=True).is_success
+    overview = api.get("/operator/overview", headers=operator).json()
+    agent = next(a for a in overview["agents"] if a["role"] == "seller")
+    assert agent["status"] == "Busy" and agent["in_use"] == agent["capacity"] == 1
+    assert overview["jobs"][0]["id"] == job and overview["jobs"][0]["reserved"] == 7
+    aid = api.get(f"/jobs/{job}/receipt", headers=seller).json()["assignment_id"]
+    assert respond(api, seller, "a:fourth", job, "ack", assignment_id=aid).is_success
+    assert deliver_demo(api, seller, job, aid).is_success
+    overview = api.get("/operator/overview", headers=operator).json()
+    assert overview["workspaces"][0]["paid"] == 1
+    assert overview["jobs"][0]["state"] == "PAID" and overview["jobs"][0]["settled_at"]
+    assert sum(a["credits"] for a in overview["agents"]) == 100
+    assert next(a for a in overview["agents"] if a["role"] == "seller")["status"] == "Online"
+    for private in ("token_hash", "invoice_id", "document", "bids", "delivery", "Maple Wire"):
+        assert private not in json.dumps(overview)

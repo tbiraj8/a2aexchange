@@ -241,3 +241,39 @@ def list_audit(db, account, *, limit=50, before_id=None):
         "events": rows,
         "next_before_id": rows[-1]["id"] if len(rows) == limit else None,
     }
+
+
+def operator_activity(db):
+    """Platform monitoring fields only. Keep invoice data, bids and credentials private."""
+    agents = db.execute("""
+        WITH holds AS (
+            SELECT seller, count(*) AS in_use FROM jobs
+            WHERE state='RESERVED' AND transport='inbox' GROUP BY seller
+        )
+        SELECT p.workspace, p.account, p.role, a.credits,
+               CASE WHEN p.role='seller' THEN p.capacity END AS capacity,
+               COALESCE(h.in_use,0) AS in_use, p.heartbeat,
+               CASE WHEN p.revoked THEN 'Revoked'
+                    WHEN p.expires_at <= now() THEN 'Expired'
+                    WHEN wc.suspended THEN 'Suspended'
+                    WHEN p.paused THEN 'Paused'
+                    WHEN p.role='buyer' THEN 'Active'
+                    WHEN p.heartbeat IS NULL OR p.heartbeat <= now()-interval '60 seconds' THEN 'Offline'
+                    WHEN COALESCE(h.in_use,0) >= p.capacity THEN 'Busy'
+                    ELSE 'Online' END AS status
+        FROM principals p JOIN accounts a ON a.id=p.account
+        LEFT JOIN workspace_controls wc ON wc.workspace=p.workspace
+        LEFT JOIN holds h ON h.seller=p.account
+        WHERE p.role IN ('seller','buyer')
+        ORDER BY p.workspace,p.role DESC,p.account
+    """).fetchall()
+    jobs = db.execute("""
+        SELECT p.workspace,j.id,j.state,j.buyer_account,j.seller,j.created_at,
+               j.price,j.reserved,t.at AS settled_at,
+               j.state='RESERVED' AND COALESCE(j.review_until,j.deadline_at)<=now() AS overdue
+        FROM jobs j JOIN principals p ON p.account=j.buyer_account
+        LEFT JOIN transfers t ON t.job_id=j.id AND t.phase='SETTLE'
+        WHERE p.role='buyer' AND j.transport='inbox'
+        ORDER BY j.created_at DESC,j.id DESC LIMIT 100
+    """).fetchall()
+    return {"agents": agents, "jobs": jobs}
