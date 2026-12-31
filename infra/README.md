@@ -43,7 +43,9 @@ from the repository root. The check command does not require AWS credentials.
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install -r infra/requirements.txt
+python3 -m pip install --require-hashes --only-binary=:all: -r infra/requirements.lock
+python3 -m pip install --no-index --no-deps -r infra/requirements.txt
+python3 -m pip check
 npm ci --prefix frontend
 sh infra/release.sh check
 ```

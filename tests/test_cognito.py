@@ -101,3 +101,61 @@ def test_managed_login_rejects_untrusted_or_stale_identity(login):
         db.execute("UPDATE principals SET revoked=true WHERE account='preview:owner'")
     assert api.get("/operations", headers={"Authorization": "Bearer " + active["token"]}).status_code == 401
     assert api.get("/auth/session").json()["session"] is None
+
+
+def test_rollout_needs_two_fresh_privileged_confirmations(login, monkeypatch):
+    api, perform, _, _ = login
+    cognito.main("setup")  # Repeated setup preserves the existing operator.
+    cookies = {}
+    for account in ("preview:owner", "platform:operator"):
+        api.cookies.clear()
+        assert perform(account).headers["location"] == "/"
+        cookies[account] = api.cookies[cognito.SESSION]
+
+    def confirm(account):
+        api.cookies.clear()
+        api.cookies.set(cognito.SESSION, cookies[account])
+        token = api.get("/auth/session").json()["session"]["token"]
+        path = "/operations" if account == "preview:owner" else "/operator/overview"
+        assert api.get(path, headers={"Authorization": "Bearer " + token}).is_success
+
+    pending = iter(cookies)
+    clock = SimpleNamespace(time=time.time, sleep=lambda _: confirm(next(pending)))
+    monkeypatch.setattr(cognito, "time", clock)
+    cognito.main("verify")
+    # Confirmations from the first run cannot satisfy a later rollout.
+    clock.sleep = lambda _: None
+    with pytest.raises(SystemExit, match="fresh login"):
+        cognito.verify_rollout(attempts=1)
+
+
+def test_managed_configuration_and_disabled_routes(login, monkeypatch):
+    api, _, _, _ = login
+    monkeypatch.setenv("COGNITO_SUBJECTS", "{}")
+    assert api.get("/auth/login").status_code == 503
+    monkeypatch.delenv("COGNITO_SUBJECTS")
+    assert api.get("/auth/login").status_code == 503
+    monkeypatch.delenv("COGNITO_POOL_ID")
+    assert api.get("/auth/login").status_code == 404
+    assert api.get("/auth/callback").status_code == 404
+    assert api.get("/auth/session").json() == {"managed": False, "session": None}
+    with pytest.raises(SystemExit, match="configuration missing"):
+        cognito.main("check")
+
+
+def test_rollout_checks_signing_keys_and_sanitizes_errors(login, monkeypatch):
+    checked = []
+    monkeypatch.setattr(cognito, "keys", lambda issuer: SimpleNamespace(
+        get_signing_keys=lambda: checked.append(issuer)))
+    cognito.main("check")
+    assert checked == [cognito.configuration().issuer]
+    with pytest.raises(SystemExit, match="Expected check"):
+        cognito.main("unknown")
+
+    def unavailable(issuer):
+        raise jwt.PyJWTError("private details")
+
+    monkeypatch.setattr(cognito, "keys", unavailable)
+    with pytest.raises(SystemExit, match="Check Cognito") as failure:
+        cognito.main("check")
+    assert "private details" not in str(failure.value)

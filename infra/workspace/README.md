@@ -55,7 +55,7 @@ The launch record above describes an earlier release. Keep the workspace operato
 ### Build and test
 
 Regenerate the lock after editing backend/requirements.txt with
-`uv pip compile backend/requirements.txt --python-version 3.13 --universal --generate-hashes --no-header -o backend/requirements.lock`.
+`uv pip compile backend/requirements.txt --python-version 3.13 --universal --generate-hashes --no-header --no-emit-index-url -o backend/requirements.lock`.
 Review the lock diff. The Docker build verifies wheel hashes and checks the direct pins offline.
 
 Run `make test` and `bash infra/workspace/test.sh` from the repository root. The latter creates a temporary Compose project with no published ports. It pays a synthetic seller, reapplies migrations and grants to that populated volume, and checks the existing payment, balance and removal of stale grants. It provisions and rotates an operator key, exercises signed owner and operator requests through Nginx with an ephemeral certificate, and checks worker refunds. It restores a dump containing an overdue reservation and rejects a second dump containing a ledger discrepancy. This uses the current schema on both passes. A historical production snapshot, browser sign-in and external alert delivery need separate rehearsals.

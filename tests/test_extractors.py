@@ -202,8 +202,6 @@ def test_ollama_rejects_invalid_models_and_incomplete_responses(monkeypatch):
 
 
 def test_extractor_bounds_response_size(monkeypatch):
-    from backend import extractors
-
     monkeypatch.setenv("OLLAMA_MODEL", "local:small")
     chunks_read = 0
 

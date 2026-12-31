@@ -62,6 +62,7 @@ def reliability(db, buyer):
     rows = db.execute(
         """WITH samples AS (
           SELECT j.id,j.seller,j.target_pct,x.metric,x.started,x.finished,x.limit_ms,
+                 j.reason,t.at AS settled_at,
                  x.started+x.limit_ms*interval '1 millisecond' AS due
           FROM jobs j JOIN prompts a ON a.job_id=j.id AND a.kind='award'
           LEFT JOIN transfers t ON j.id=t.job_id AND t.phase='SETTLE'
@@ -75,6 +76,10 @@ def reliability(db, buyer):
         ), measured AS (
           SELECT *,coalesce(finished<=due,false) AS met FROM samples
           WHERE due<=now() AND due>=now()-interval '24 hours'
+            -- A suspension closes outstanding prompts. Keep replies and already-due misses.
+            AND NOT (metric='ack' AND finished IS NULL
+                     AND reason IS NOT DISTINCT FROM 'Workspace suspended by operator'
+                     AND settled_at < due)
         ), ranked AS (
           SELECT *,count(*) OVER (PARTITION BY metric,limit_ms,target_pct) AS total,
                  count(*) FILTER (WHERE met) OVER (PARTITION BY metric,limit_ms,target_pct) AS within,

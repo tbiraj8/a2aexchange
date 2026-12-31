@@ -1,10 +1,12 @@
 #!/bin/bash
 # Run from the repository root. No published ports or host credentials.
 set -euo pipefail
-export COMPOSE_PROJECT_NAME="trial-test-$(openssl rand -hex 6)"
+COMPOSE_PROJECT_NAME="trial-test-$(openssl rand -hex 6)"
+export COMPOSE_PROJECT_NAME
 export COMPOSE_FILE=compose.sandbox.yaml:compose.preview.yaml:infra/workspace/compose.trial.yaml:infra/workspace/compose.test.yaml
 for key in DB_PASSWORD APP_PASSWORD GATEWAY_PASSWORD WORKER_PASSWORD; do
-    export "$key=$(openssl rand -hex 32)"
+    value=$(openssl rand -hex 32)
+    export "$key=$value"
 done
 fixture=$(mktemp -d)
 cleanup() {
@@ -15,7 +17,8 @@ cleanup() {
 }
 trap cleanup EXIT
 openssl genrsa -out "$fixture/key" 2048 2>/dev/null
-export ADMIN_MFA_PUBLIC_KEY="$(openssl rsa -in "$fixture/key" -pubout 2>/dev/null)"
+ADMIN_MFA_PUBLIC_KEY="$(openssl rsa -in "$fixture/key" -pubout 2>/dev/null)"
+export ADMIN_MFA_PUBLIC_KEY
 export ADMIN_MFA_ISSUER=https://issuer.example ADMIN_MFA_AUDIENCE=exchange-admin
 export ADMIN_MFA_SUBJECTS='{"platform:operator":"user1","preview:owner":"user2"}'
 database_sql() {

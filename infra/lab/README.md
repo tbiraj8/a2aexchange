@@ -34,7 +34,7 @@ Run **Actions → AWS production budget** from main with `check` first, then `bu
 
 ## Inspect and start
 
-From the repository root use Python 3.11+ with infra/requirements.txt installed, AWS CLI, Git and SSH. The default plan makes no API calls.
+From the repository root use Python 3.11+ with [the infrastructure lock](../../CONTRIBUTING.md#locked-python-environments) installed, AWS CLI, Git and SSH. The default plan makes no API calls.
 
 ```sh
 python3 infra/lab/launch.py

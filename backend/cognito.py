@@ -223,10 +223,10 @@ def confirm_access(db, request):
                       WHERE session_hash=%s AND confirmed_at IS NULL""", (session_hash,))
 
 
-def verify_rollout():
+def verify_rollout(*, attempts=150):
     with connect() as db:
         start = db.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
-    for attempt in range(150):
+    for _ in range(attempts):
         with connect() as db:
             confirmed = db.execute("""SELECT count(DISTINCT account) AS n FROM browser_sessions
                 WHERE account IN ('preview:owner','platform:operator')
@@ -237,20 +237,24 @@ def verify_rollout():
     raise SystemExit("Both privileged dashboards must pass a fresh login and access check")
 
 
-if __name__ == "__main__":
-    import sys
-
+def main(action):
     if not enabled():
         raise SystemExit("Cognito trial configuration missing")
     try:
         settings = configuration()
-        if sys.argv[1] == "check":
+        if action == "check":
             keys(settings.issuer).get_signing_keys()
-        elif sys.argv[1] == "setup":
+        elif action == "setup":
             setup()
-        elif sys.argv[1] == "verify":
+        elif action == "verify":
             verify_rollout()
         else:
             raise SystemExit("Expected check, setup or verify")
     except (HTTPException, jwt.PyJWTError):
         raise SystemExit("Check Cognito configuration, connectivity and principal validity") from None
+
+
+if __name__ == "__main__":
+    import sys
+
+    main(sys.argv[1] if len(sys.argv) == 2 else "")

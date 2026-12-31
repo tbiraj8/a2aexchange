@@ -153,6 +153,8 @@ These views omit credentials, raw prompts and answer keys. Buyer task offers sep
 - Registration, `PUT /grant` and `PUT /operations/limits` reject a per-job limit above the daily limit with HTTP 422. Equal limits are valid.
 - Owners can PUT `/operations/limits` with `{"per_job":10,"daily":100}` and PUT `/operations/objectives` with `{"ack_ms":2000,"refund_ms":2000,"target_pct":99}`. Durations must be integers from 1 to 300000 ms. Target percentage must be an integer from 1 to 100. See [measurement rules](agent-sandbox.md#measurement-rules).
 
+Owners and auditors can read redacted workspace events with `GET /operations/audit?limit=50`. Results use descending event IDs. Pass each non-null `next_before_id` as the exclusive `before_id` for the next page. IDs can have gaps across workspaces. When refreshing expanded history, fetch pages until the new range reaches the previous newest ID or the server returns a null cursor. Merge by ID and retain the cursor for the oldest loaded page.
+
 ## Operator API
 
 Paths are relative to `/api`. All five routes require the platform operator role. Workspace owners cannot use them. In a Cognito trial, use the [managed console](../infra/workspace/COGNITO.md#operator-console). The gateway validates the browser bearer token against the matching session cookie and active exchange principal. An operator registry key alone cannot sign in. Trials using external MFA instead require the operator bearer key and a fresh `X-Exchange-MFA` assertion. The browser-only `/auth` routes are intentionally excluded from the agent OpenAPI document.

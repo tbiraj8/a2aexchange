@@ -1,0 +1,11 @@
+target-version = "py313"
+
+[lint]
+select = ["E9", "F", "B", "ASYNC", "RUF100"]
+
+[lint.flake8-bugbear]
+# These declare request metadata. FastAPI resolves values for each request.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Query", "fastapi.Body"]
+
+[lint.mccabe]
+max-complexity = 15

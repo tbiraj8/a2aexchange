@@ -13,7 +13,7 @@ python3 -m infra.pilot.review --temporary
 
 Open the printed local site and private review links in a trusted browser. Use synthetic contacts only. Stop the server to discard the temporary database and invalidate the review link. Omit `--temporary` for a persistent local SQLite file in ignored `private-study/applications.sqlite`. Local expiry cleanup occurs on access. Never commit or share this file, the review link or credentials. Do not expose the loopback server through a proxy.
 
-Run `node infra/pilot/test.mjs` after the build to test the form with a disposable database. Run `python3 -m unittest discover -s infra/tests` with [infrastructure dependencies](../requirements.txt) installed.
+Run `node infra/pilot/test.mjs` after the build to test the form with a disposable database. Run `python3 -m unittest discover -s infra/tests` with [infrastructure dependencies](../../CONTRIBUTING.md#locked-python-environments) installed.
 
 ## Validate infrastructure and prepare private packages
 

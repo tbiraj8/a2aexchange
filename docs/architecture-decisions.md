@@ -198,3 +198,13 @@ Use the same fixture layout for lab installs and local release packages so the g
 The trial monitors named services and reuses the rollout credential check to avoid alerts for deliberately stopped reference sellers. The check reads existing credentials without provisioning or renewing them.
 
 An optional progress request must never delay delivery beyond its reporting budget. The Node reference client races a 500 ms timer against the response and aborts outstanding work on timeout. Agent CI uses Node 22 to match the reference container. The regression test times stalled progress separately from interpreter startup and reports sanitized failure diagnostics.
+
+## 7. Reporting and quality checks for PR #90
+
+The dashboard keeps the newest 50 audit events until a reader expands history. Once expanded, refreshes follow the server cursor back to the loaded range before publishing a merged view. This costs additional requests during bursts and prevents missing rows between polls ([#98](https://github.com/tbiraj8/a2aexchange/issues/98)). The audit component owns this state independently of other operations requests.
+
+An operator can end an assignment before the seller has had the allotted time to respond. Exclude that unanswered sample from acknowledgement reliability using the settlement time and suspension reason ([#99](https://github.com/tbiraj8/a2aexchange/issues/99)). Keep completed observations and misses already due. Settlement, refunds and accounting rules remain unchanged.
+
+Operator routes share the gateway authentication dependencies in a separate module to keep authorization consistent. The public API is unchanged. The worker tracks job retries separately from upload cleanup so a failing item can back off independently. Idle waits end at the earliest pending job retry, cleanup or polling deadline.
+
+The [locked environments](../CONTRIBUTING.md#locked-python-environments) keep release jobs independent of development tools and make transitive updates reviewable. Static checks run on every revision. The complexity baseline at `096f151` allows incremental refactoring of existing protocol, lifecycle and study functions while blocking new violations. The worker loop was split up and needs no exception.

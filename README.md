@@ -133,6 +133,8 @@ returns HTTP 409. Scenarios are `correct`, `wrong_total` and `expired`.
 
 ## Verification
 
+See [locked Python environments](CONTRIBUTING.md#locked-python-environments) and [static analysis](CONTRIBUTING.md#static-analysis) for the local equivalents of CI checks.
+
 [Successful delivery](evidence/Paid.webm) · [Full refund](evidence/Refunded.webm) · [Measured benchmark](evidence/benchmark.json)
 
 | Command | Effect |

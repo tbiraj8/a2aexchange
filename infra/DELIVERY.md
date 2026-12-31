@@ -9,8 +9,7 @@ Keep PR protection on `main`. A direct push could also deploy if protection were
 ## Pull request checks
 
 [Marketplace checks](../.github/workflows/ci.yml) runs once per pull request
-revision targeting `main`. A new revision cancels the previous run. The jobs
-follow changed paths, so one branch can carry changes across components.
+revision targeting `main`. A new revision cancels the previous run. Every run requires [static analysis](../CONTRIBUTING.md#static-analysis) to succeed, including documentation changes. Component jobs follow changed paths. The frontend job also checks formatting and TypeScript. Deployment and budget jobs use the separate `infra/aws.lock` to install the AWS SDK with verified hashes.
 
 The [path selector](../.github/ci_paths.py) determines which checks run. To inspect the selection locally, pipe the changed paths into it from the repository root.
 

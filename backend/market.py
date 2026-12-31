@@ -3,7 +3,7 @@ from datetime import timedelta
 from psycopg.types.json import Jsonb
 
 from backend.tasks import TASKS
-from backend.policies import ANSWERS, RESPONSES, SELLERS, negotiate, ranked, verify
+from backend.policies import ANSWERS, RESPONSES, SELLERS, negotiate, verify
 
 
 def event(db, jid, message):

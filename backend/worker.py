@@ -4,8 +4,6 @@ import signal
 import threading
 import time
 
-import psycopg
-
 from backend.documents import PURGE_BATCH_SIZE, TRANSIENT_DB_ERRORS, purge_due
 from backend.main import connect, initialize
 from backend.market import advance
@@ -32,6 +30,90 @@ def _restore_signal_handlers(previous):
         signal.signal(sig, handler)
 
 
+class _Retries:
+    """Keep per-item backoff across reconnects, dropping old failures after inactivity."""
+
+    def __init__(self, initial, maximum, retention):
+        self.initial = initial
+        self.maximum = maximum
+        self.retention = retention
+        self.failures = {}
+
+    def fail(self, key, now):
+        previous = self.failures.get(key)
+        delay = min(previous[1] * 2, self.maximum) if previous else self.initial
+        self.failures[key] = (now, delay)
+        return delay
+
+    def clear(self, key):
+        self.failures.pop(key, None)
+
+    def pending(self, now):
+        deadlines = {}
+        for key, (last, delay) in list(self.failures.items()):
+            if last + delay > now:
+                deadlines[key] = last + delay
+            elif now - last > self.retention:
+                self.clear(key)
+        return deadlines
+
+
+def _purge(db, retries, now, poll_interval):
+    """Return the next cleanup time. Each upload has its own transaction."""
+    failed, skipped = [], []
+    try:
+        progressed = purge_due(
+            db, exclude_ids=tuple(retries.pending(now)), failed_ids=failed, skipped_ids=skipped
+        )
+    except TRANSIENT_DB_ERRORS:
+        raise
+    except Exception:
+        if db.closed or db.broken:
+            raise
+        logger.exception("Upload cleanup failed")
+        return now + 60
+    for key in failed:
+        retries.fail(key, now)
+    if progressed >= PURGE_BATCH_SIZE:
+        return now
+    if skipped:
+        return now + max(poll_interval, 1.0)
+    return now + 60
+
+
+def _advance_job(db, retries, pending):
+    """Return the idle delay override, or None when no job was due."""
+    claimed = []
+    try:
+        with db.transaction():
+            worked = advance(db, exclude_ids=tuple(pending), claimed=claimed)
+    except TRANSIENT_DB_ERRORS:
+        raise
+    except Exception:
+        if not claimed:
+            logger.exception("Worker failed before claiming a job")
+            return 0.5
+        key = claimed[-1]
+        delay = retries.fail(key, time.monotonic())
+        logger.exception("Worker failed while advancing job %s; backing off %.2fs", key, delay)
+        return 0
+    if worked and claimed:
+        retries.clear(claimed[-1])
+    return 0 if worked else None
+
+
+def _initialize(stop_event, poll_interval, max_backoff):
+    backoff = poll_interval
+    while os.getenv("MIGRATE_ON_STARTUP", "1") != "0" and not stop_event.is_set():
+        try:
+            initialize()
+            return
+        except TRANSIENT_DB_ERRORS as exc:
+            logger.warning("Database unavailable during worker startup: %s", exc)
+            stop_event.wait(backoff)
+            backoff = min(backoff * 2, max_backoff)
+
+
 def run_worker(
     poll_interval: float = 0.2,
     max_backoff: float = 5.0,
@@ -40,110 +122,34 @@ def run_worker(
     stop_event = threading.Event()
     previous_handlers = _install_stop_handlers(stop_event)
     try:
-        backoff = poll_interval
-        while os.getenv("MIGRATE_ON_STARTUP", "1") != "0" and not stop_event.is_set():
-            try:
-                initialize()
-                break
-            except TRANSIENT_DB_ERRORS as exc:
-                logger.warning("Database unavailable during worker startup: %s", exc)
-                stop_event.wait(backoff)
-                backoff = min(backoff * 2, max_backoff)
-
-        backoff = poll_interval
-        skip_until = {}
-        job_backoff = {}
-        job_seen = {}
-        purge_skip_until = {}
-        purge_backoff = {}
-        purge_seen = {}
+        _initialize(stop_event, poll_interval, max_backoff)
+        jobs = _Retries(poll_interval, max_backoff, max_backoff * 10)
+        uploads = _Retries(1.0, 60.0, 600)
         next_purge = 0
+        backoff = poll_interval
         iterations = 0
-        while not stop_event.is_set() and (max_iterations is None or iterations < max_iterations):
+
+        def running():
+            return not stop_event.is_set() and (max_iterations is None or iterations < max_iterations)
+
+        while running():
             try:
                 with connect() as db:
                     db.autocommit = True
                     backoff = poll_interval
-                    while not stop_event.is_set() and (max_iterations is None or iterations < max_iterations):
+                    while running():
                         iterations += 1
                         now = time.monotonic()
-                        purge_skip_until = {uid: until for uid, until in purge_skip_until.items() if until > now}
-                        for uid in [u for u, seen in purge_seen.items() if u not in purge_skip_until and now - seen > 600]:
-                            purge_seen.pop(uid, None)
-                            purge_backoff.pop(uid, None)
                         if now >= next_purge:
-                            failed_uploads = []
-                            skipped_uploads = []
-                            progressed = 0
-                            try:
-                                progressed = purge_due(
-                                    db,
-                                    exclude_ids=tuple(purge_skip_until),
-                                    failed_ids=failed_uploads,
-                                    skipped_ids=skipped_uploads,
-                                )
-                            except TRANSIENT_DB_ERRORS:
-                                raise
-                            except Exception:
-                                if db.closed or db.broken:
-                                    raise
-                                logger.exception("Upload cleanup failed")
-                                next_purge = now + 60
-                            else:
-                                for uid in failed_uploads:
-                                    delay = min(purge_backoff.get(uid, 0.5) * 2, 60.0)
-                                    purge_backoff[uid] = delay
-                                    purge_seen[uid] = now
-                                    purge_skip_until[uid] = now + delay
-                                if progressed >= PURGE_BATCH_SIZE:
-                                    # Drain backlogs and step past poison batches immediately.
-                                    next_purge = now
-                                elif skipped_uploads:
-                                    # Avoid spinning when expired rows are locked by other work.
-                                    next_purge = now + max(poll_interval, 1.0)
-                                else:
-                                    next_purge = now + 60
-                        skip_until = {jid: until for jid, until in skip_until.items() if until > now}
-                        stale_after = max_backoff * 10
-                        for jid in [j for j, seen in job_seen.items() if j not in skip_until and now - seen > stale_after]:
-                            job_seen.pop(jid, None)
-                            job_backoff.pop(jid, None)
-                        claimed = []
-                        try:
-                            with db.transaction():
-                                worked = advance(db, exclude_ids=tuple(skip_until), claimed=claimed)
-                        except TRANSIENT_DB_ERRORS:
-                            raise
-                        except Exception:
-                            if claimed:
-                                failed_id = claimed[-1]
-                                if failed_id in job_backoff:
-                                    delay = min(job_backoff[failed_id] * 2, max_backoff)
-                                else:
-                                    delay = poll_interval
-                                job_backoff[failed_id] = delay
-                                now_fail = time.monotonic()
-                                job_seen[failed_id] = now_fail
-                                skip_until[failed_id] = now_fail + delay
-                                logger.exception(
-                                    "Worker failed while advancing job %s; backing off %.2fs",
-                                    failed_id,
-                                    delay,
-                                )
-                            else:
-                                logger.exception("Worker failed while advancing job; continuing")
-                                stop_event.wait(0.5)
-                            continue
-                        if worked and claimed:
-                            succeeded_id = claimed[-1]
-                            job_backoff.pop(succeeded_id, None)
-                            job_seen.pop(succeeded_id, None)
-                            skip_until.pop(succeeded_id, None)
-                        if not worked and time.monotonic() < next_purge:
-                            sleep_for = poll_interval
-                            if skip_until:
-                                sleep_for = max(0.0, min(poll_interval, min(skip_until.values()) - time.monotonic()))
-                            stop_event.wait(sleep_for)
+                            next_purge = _purge(db, uploads, now, poll_interval)
+                        pending = jobs.pending(now)
+                        delay = _advance_job(db, jobs, pending)
+                        if delay is None:
+                            now = time.monotonic()
+                            wake = min(now + poll_interval, next_purge, *pending.values())
+                            delay = wake - now
+                        if delay > 0:
+                            stop_event.wait(delay)
             except TRANSIENT_DB_ERRORS as exc:
                 logger.warning("Worker database connection lost; reconnecting: %s", exc)
                 stop_event.wait(backoff)

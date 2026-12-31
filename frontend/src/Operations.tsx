@@ -18,6 +18,8 @@ import DeveloperPortal from "./DeveloperPortal";
 import Buyer from "./Buyer";
 import Benchmarks from "./Benchmarks";
 import { Remaining } from "./Seller";
+import AuditLog from "./AuditLog";
+import { AuthError, request } from "./operationsRequest";
 import "./operations.css";
 
 const pages = {
@@ -66,15 +68,6 @@ type Controls = {
   paused_reason: string | null;
   workspace_suspended: boolean;
   suspended_reason: string | null;
-};
-type AuditEvent = {
-  id: number;
-  at: string;
-  actor: string;
-  action: string;
-  target: string | null;
-  reason: string | null;
-  correlation_id: string | null;
 };
 type Summary = {
   jobs: Job[];
@@ -157,38 +150,6 @@ const percent = (n: number, total: number) =>
   total ? ((100 * n) / total).toFixed(1) + "%" : "—";
 const short = (id: string) => id.split(":").pop();
 const label = (id: string) => id.slice(0, 8);
-
-class AuthError extends Error {}
-
-async function request(
-  token: string,
-  path: string,
-  method = "GET",
-  body?: object,
-) {
-  const response = await fetch("/api/" + path, {
-    method,
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    const detail = (await response.json().catch(() => null))?.detail;
-    const message =
-      response.status === 401
-        ? "Key expired or revoked. Disconnect and reconnect."
-        : typeof detail === "string"
-          ? detail
-          : "Request failed (" + response.status + ")";
-    if (response.status === 401 || response.status === 403)
-      throw new AuthError(message);
-    throw Error(message);
-  }
-  return response.json();
-}
 
 function awardReason(detail: Detail) {
   if (!detail.bids) return "";
@@ -457,9 +418,6 @@ export default function Operations({
   const [extraJobs, setExtraJobs] = useState<Job[]>([]);
   const [jobsCursor, setJobsCursor] = useState<string | null>(null);
   const [hasLoadedMore, setHasLoadedMore] = useState(false);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [auditCursor, setAuditCursor] = useState<number | null>(null);
-  const [auditHasMore, setAuditHasMore] = useState(false);
   const [statementJobId, setStatementJobId] = useState("");
   useEffect(() => {
     let active = true,
@@ -476,22 +434,9 @@ export default function Operations({
           selected && page === "Jobs"
             ? await request(token, "operations/jobs/" + selected)
             : undefined;
-        const audit =
-          owner && page === "Audit"
-            ? await request(token, "operations/audit?limit=50")
-            : undefined;
         if (active) {
           setData(summary);
           setDetail(job);
-          if (audit) {
-            setAuditEvents((prev) => {
-              if (!auditHasMore || !prev.length) return audit.events;
-              const fresh = audit.events as AuditEvent[];
-              const seen = new Set(fresh.map((ev) => ev.id));
-              return [...fresh, ...prev.filter((ev) => !seen.has(ev.id))];
-            });
-            if (!auditHasMore) setAuditCursor(audit.next_before_id);
-          }
           setError("");
         }
       } catch (e) {
@@ -516,7 +461,7 @@ export default function Operations({
       active = false;
       clearTimeout(timer);
     };
-  }, [token, owner, selected, page, version, auditHasMore]);
+  }, [token, owner, selected, page, version]);
   function navigate(p: Page) {
     go(p);
     setNotice("");
@@ -528,9 +473,6 @@ export default function Operations({
     setExtraJobs([]);
     setJobsCursor(null);
     setHasLoadedMore(false);
-    setAuditEvents([]);
-    setAuditCursor(null);
-    setAuditHasMore(false);
   }
   async function loadMoreJobs() {
     if (hasLoadedMore && !jobsCursor) return;
@@ -554,30 +496,6 @@ export default function Operations({
       setHasLoadedMore(true);
       setExtraJobs((prev) => [...prev, ...history]);
       setJobsCursor(cursor);
-    } catch (e) {
-      setFailed(true);
-      setNotice((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function loadMoreAudit() {
-    if (!auditCursor) return;
-    setBusy(true);
-    try {
-      const pageData = await request(
-        token,
-        `operations/audit?limit=50&before_id=${auditCursor}`,
-      );
-      setAuditEvents((prev) => {
-        const seen = new Set(prev.map((ev) => ev.id));
-        return [
-          ...prev,
-          ...(pageData.events as AuditEvent[]).filter((ev) => !seen.has(ev.id)),
-        ];
-      });
-      setAuditHasMore(true);
-      setAuditCursor(pageData.next_before_id);
     } catch (e) {
       setFailed(true);
       setNotice((e as Error).message);
@@ -1260,44 +1178,7 @@ export default function Operations({
                   </section>
                 )}
                 {page === "Audit" && data.role === "owner" && (
-                  <section className="card">
-                    <h2>
-                      <ShieldAlert /> Redacted audit log
-                    </h2>
-                    <p>
-                      Append-only workspace changes. Tokens, invoice text and
-                      free-text review notes are excluded.
-                    </p>
-                    {auditEvents.map((ev) => (
-                      <div className="line" key={ev.id}>
-                        <strong>{ev.action}</strong>
-                        <span>
-                          {short(ev.actor)}
-                          {ev.target ? " → " + short(ev.target) : ""}
-                        </span>
-                        <span>{ev.reason ?? "—"}</span>
-                        <small>
-                          {time(ev.at)} UTC
-                          {ev.correlation_id
-                            ? " · " + ev.correlation_id.slice(0, 8)
-                            : ""}
-                        </small>
-                      </div>
-                    ))}
-                    {!auditEvents.length && (
-                      <p className="quiet">No audit events recorded yet.</p>
-                    )}
-                    {auditCursor && (
-                      <button
-                        type="button"
-                        className="trade-action"
-                        disabled={busy}
-                        onClick={() => void loadMoreAudit()}
-                      >
-                        Load older events
-                      </button>
-                    )}
-                  </section>
+                  <AuditLog key={token} token={token} logout={logout} />
                 )}
                 {page === "Settings" && data.role === "owner" && (
                   <Targets data={data} save={change} busy={busy} />

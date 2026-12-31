@@ -139,7 +139,7 @@ def award_permission(db, job, seller, price):
     return None
 
 
-if __name__ == "__main__":
+def main(argv=None):
     from backend.main import connect, initialize
 
     parser = argparse.ArgumentParser(description="Provision one sandbox workspace principal")
@@ -150,7 +150,7 @@ if __name__ == "__main__":
         "--rotate", action="store_true",
         help="Replace the key for 24 hours, clear revocation and heartbeat, and preserve pauses.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if os.getenv("MIGRATE_ON_STARTUP", "1") != "0":
         initialize()
     principal_name = args.name or args.role
@@ -172,3 +172,7 @@ if __name__ == "__main__":
             correlation_id=str(uuid4()),
         )
     print(owner["token"])
+
+
+if __name__ == "__main__":
+    main()

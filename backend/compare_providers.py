@@ -31,7 +31,7 @@ def evaluate(key, provider, price, result, deadline):
         status = "late"
     cost = None
     if provider.rates and result.tokens:
-        cost = sum(n * rate for n, rate in zip(result.tokens, provider.rates))
+        cost = sum(n * rate for n, rate in zip(result.tokens, provider.rates, strict=True))
     return dict(
         invoice=key,
         provider=provider.name,
@@ -83,7 +83,7 @@ async def compare(client, providers, limit, budget, deadline, live=False):
         winner = ranking[0] if ranking else None
         unmatched = dict(invoice=key, outcome="unmatched")
         selected = unmatched
-        for provider, bid in zip(providers, offers):
+        for provider, bid in zip(providers, offers, strict=True):
             accepted = negotiate([bid.copy()], budget, deadline)
             if not accepted:
                 rows[provider.name].append(unmatched)
@@ -107,7 +107,7 @@ async def compare(client, providers, limit, budget, deadline, live=False):
         deadline_seconds=deadline,
         providers={
             p.name: dict(model=p.model, offer=b, rates_nanodollars=p.rates)
-            for p, b in zip(providers, offers)
+            for p, b in zip(providers, offers, strict=True)
         },
         calls=sum("elapsed_ms" in r for group in rows.values() for r in group) if live else 0,
         direct={name: summary(group) for name, group in rows.items()},

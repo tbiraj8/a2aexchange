@@ -6,7 +6,7 @@ The rollout targets the existing operator-restricted `app.a2aexchange.net` works
 
 ## Create
 
-Run from the repository root with the dependencies in `infra/requirements.txt`, the AWS CLI and an authorized temporary AWS session. Verify the account before running the commands. The deployment identity needs CloudFormation stack lifecycle access and permission to manage the template's Cognito resources. Configuration reads the pool, MFA settings, client and invited users, then uses the existing Lightsail SSH helper. No AWS credentials are sent to the application.
+Run from the repository root with the dependencies in [the infrastructure lock](../../CONTRIBUTING.md#locked-python-environments), the AWS CLI and an authorized temporary AWS session. Verify the account before running the commands. The deployment identity needs CloudFormation stack lifecycle access and permission to manage the template's Cognito resources. Configuration reads the pool, MFA settings, client and invited users, then uses the existing Lightsail SSH helper. No AWS credentials are sent to the application.
 
 **The --invite option sends invitation emails.** Only use approved, distinct recipient addresses. The script prompts privately, creates a stack named `a2aexchange-identity`, prints its ARN and waits. The ARN identifies this exact stack throughout its lifecycle. Keep it with the private deployment inventory.
 

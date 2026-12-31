@@ -38,6 +38,6 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     folder = parser.parse_args().directory
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for name, data in zip(("documents", "labels"), cohort()):
+    for name, data in zip(("documents", "labels"), cohort(), strict=True):
         with (folder / f"{name}.json").open("x") as output:
             json.dump(data, output)

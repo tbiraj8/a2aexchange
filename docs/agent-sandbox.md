@@ -110,7 +110,7 @@ Use the authenticated local workspace with trusted sellers and approved, redacte
 
 ## Python seller and optional live extraction
 
-From the repository root with Python 3.13 and backend requirements installed, run the following instead of the JavaScript seller.
+From the repository root with Python 3.13 and [locked backend dependencies](../CONTRIBUTING.md#locked-python-environments) installed, run the following instead of the JavaScript seller.
 
 ```sh
 EXCHANGE_URL="$API" AGENT_ID=demo:North TOKEN="$SELLER" QUOTE=8 ETA=5 FLOOR=7 \
@@ -170,6 +170,6 @@ The opening balance includes all wallet movements before the period. The closing
 
 ### Measurement rules
 
-See the [observability migration](../backend/migrations/006_observability.sql) for the default objectives and the Owner settings for current values. The first measures the time from issuing the award prompt until recording the acknowledgement. The second measures the time from a missed delivery deadline until the refund transfer. The gateway snapshots both thresholds and the percentage at reservation. It groups compliance by those historical values. A sample enters the rolling window at its target due time. An outstanding response counts as a miss once due, even if it later arrives. Existing jobs without a measured award are excluded. The fixed two-second diagnostic in `make preview-status` remains available independently of owner settings.
+See the [observability migration](../backend/migrations/006_observability.sql) for the default objectives and the Owner settings for current values. The first measures the time from issuing the award prompt until recording the acknowledgement. The second measures the time from a missed delivery deadline until the refund transfer. The gateway snapshots both thresholds and the percentage at reservation. It groups compliance by those historical values. A sample enters the rolling window at its target due time. If an operator suspends the workspace and settles an unanswered award strictly before its acknowledgement target, the gateway excludes that sample even after restoration. A recorded response still counts. Suspension at or after the target preserves an unanswered miss. Refund measurements are unchanged. An outstanding response counts as a miss once due, even if it later arrives. Existing jobs without a measured award are excluded. The fixed two-second diagnostic in `make preview-status` remains available independently of owner settings.
 
 See [optional seller progress reports](protocol.md#workspace-monitoring-extensions) for the meaning of the processing stage and how clients handle reporting failures.

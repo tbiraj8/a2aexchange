@@ -771,8 +771,8 @@ def test_gateway_failures_are_versioned_and_redacted(api, monkeypatch):
         (psycopg.OperationalError, 503, "database_unavailable"),
         (RuntimeError, 500, "internal_error"),
     ]:
-        def fail():
-            raise exception("private connection string")
+        def fail(error=exception):
+            raise error("private connection string")
 
         monkeypatch.setattr(api.app_state["gateway_pool"], "connection", fail)
         response = api.get("/ready")
@@ -1024,3 +1024,84 @@ def test_gateway_pool_reuses_connections_after_denied_request(api):
     assert api.get("/ready").is_success
     assert pool.get_stats()["connections_num"] == 1
     assert pool.get_stats()["pool_available"] == 1
+
+
+@pytest.mark.parametrize(
+    "offset_ms,acknowledged,expected",
+    [(-1, False, None), (0, False, 0), (1, False, 0), (-1, True, 1)],
+)
+def test_suspension_only_removes_unanswered_awards_closed_before_ack_due(
+    api, offset_ms, acknowledged, expected
+):
+    owner, buyer, seller, operator = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
+    if acknowledged:
+        aid = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
+        assert respond(api, seller, "a:fourth", jid, "ack", assignment_id=aid).is_success
+
+    for suspended in (True, False):
+        assert api.put("/operator/workspaces/a/suspension", headers=operator,
+                       json={"suspended": suspended, "reason": "Maintenance"}).is_success
+        if suspended:
+            # Anchor both timestamps to the same clock to test exact equality.
+            with connect() as db:
+                db.execute("""UPDATE prompts SET sent_at=now()-interval '5 seconds',
+                    replied_at=CASE WHEN replied_at IS NOT NULL THEN now()-interval '4 seconds' END
+                    WHERE job_id=%s AND kind='award'""", (jid,))
+                db.execute("""UPDATE transfers SET at=now()-interval '3 seconds'
+                    + %s * interval '1 millisecond' WHERE job_id=%s AND phase='SETTLE'""",
+                           (offset_ms, jid))
+        report = api.get("/operations", headers=owner).json()
+        groups = report["reliability"]["groups"]
+        assert [(g["metric"], g["total"], g["within"]) for g in groups] == (
+            [] if expected is None else [("ack", 1, expected)]
+        )
+        assert len(report["reliability"]["violations"]) == int(expected == 0)
+        assert report["reconciliation"]["ok"]
+        assert [t["phase"] for t in report["transfers"]] == ["SETTLE", "RESERVE"]
+        assert report["activity"]["held"] == 0
+
+
+def test_registry_cli_rotates_only_existing_named_role(api, capsys, monkeypatch):
+    from backend import registry
+    from fastapi import HTTPException
+
+    args = ["team", "--role", "auditor", "--name", "reviews"]
+    registry.main(args)
+    first = capsys.readouterr().out.strip()
+    monkeypatch.setenv("MIGRATE_ON_STARTUP", "0")
+    with pytest.raises(SystemExit) as error:
+        registry.main(["team", "--name", "reviews", "--rotate"])
+    assert error.value.code == 2
+    denied = capsys.readouterr()
+    assert not denied.out and "Unknown principal" in denied.err
+    with pytest.raises(HTTPException) as duplicate:
+        registry.main(args)
+    assert duplicate.value.status_code == 409
+    with pytest.raises(ValueError, match="Invalid workspace"):
+        registry.main(["bad workspace"])
+    registry.main([*args, "--rotate"])
+    second = capsys.readouterr().out.strip()
+    assert first and second and first != second
+    with connect() as db:
+        row = registry.principal(db, "team:reviews", "auditor")
+        assert row["token_hash"] == registry.digest(second)
+        actions = db.execute("""SELECT action FROM audit_events
+            WHERE target='team:reviews' ORDER BY id""").fetchall()
+        assert [event["action"] for event in actions] == ["principal.register", "principal.rotate"]
+
+
+def test_discrepancy_after_offer_blocks_award_without_moving_credits(api):
+    owner, buyer, seller, _ = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    with connect() as db:
+        db.execute("UPDATE accounts SET credits=99 WHERE id='a:buyer'")
+    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
+    report = api.get("/operations", headers=owner).json()
+    assert report["jobs"][0]["state"] == "UNFUNDED" and not report["transfers"]
+    assert not report["reconciliation"]["ok"]
+    audit = api.get("/operations/audit", headers=owner).json()["events"][0]
+    assert audit["action"] == "reconciliation.blocked" and audit["target"] == "a:buyer"
