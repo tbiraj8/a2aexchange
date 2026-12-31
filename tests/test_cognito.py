@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from backend import cognito
 from backend.gateway import app
 from backend.main import connect
-from backend.registry import provision
+from backend.registry import provision, rotate_credential
 
 
 @pytest.fixture
@@ -226,3 +226,16 @@ def test_buyer_session_keeps_provider_expiry(login):
     headers = {"Authorization": "Bearer " + active["token"], "Origin": cognito.ORIGIN}
     assert active["expires"] <= time.time() + 90
     assert api.post("/auth/session", headers=headers).json()["session"] == active
+
+
+def test_rotating_operator_key_invalidates_monitoring_and_activity_renewal(login):
+    api, perform, _, _ = login
+    perform("platform:operator")
+    active = api.get("/auth/session").json()["session"]
+    headers = {"Authorization": "Bearer " + active["token"], "Origin": cognito.ORIGIN}
+    assert api.get("/operator/overview", headers=headers).is_success
+    with connect() as db:
+        assert rotate_credential(db, "platform", "platform:operator", "operator")
+    assert api.get("/auth/session").json()["session"] is None
+    assert api.post("/auth/session", headers=headers).status_code == 401
+    assert api.get("/operator/overview", headers=headers).status_code == 401

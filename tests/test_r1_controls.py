@@ -327,7 +327,15 @@ def test_statement_csv_pagination_activity_and_safe_offer_reasons(api):
     assert {j["id"] for j in page1["jobs"] + page2["jobs"]} == set(jobs)
 
     op_page = api.get("/operations/jobs", headers=owner, params={"state": "UNMATCHED", "limit": 2}).json()
-    assert len(op_page["jobs"]) == 2 and op_page["next_before_id"] is not None
+    cursor = op_page["next_before_id"]
+    assert len(op_page["jobs"]) == 2 and cursor == op_page["jobs"][-1]["id"]
+    older = api.get("/operations/jobs", headers=owner, params={
+        "state": "UNMATCHED", "limit": 2, "before_id": cursor,
+    }).json()
+    assert older["next_before_id"] is None
+    assert [j["id"] for j in op_page["jobs"] + older["jobs"]] == list(reversed(jobs))
+    assert api.get("/operations/jobs", headers=owner, params={"before_id": str(uuid4())}).status_code == 404
+    assert api.get("/operations/jobs", headers=owner, params={"seller": "a:fourth"}).json()["jobs"] == []
     assert api.get("/operations/jobs", headers=owner, params={"q": "%"}).json()["jobs"] == []
 
     stmt = api.get("/operations/statement", headers=owner).json()
