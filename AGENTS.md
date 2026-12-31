@@ -11,6 +11,10 @@ Read [PLAN.md](PLAN.md) for the matching rules, settlement contract, and release
 - `infra/` — Provision hosting resources only through CloudFormation. Keep credentials out of templates and browser builds.
 - `tests/` — Pytest unit and integration suites. Keep synthetic invoices, recorded responses, and separate answer keys in `tests/fixtures/`. Never pass answer keys to sellers.
 
+## Documentation and contract rule
+
+Every addition, modification, deprecation or removal of a feature, endpoint, API contract, workflow, configuration, permission or design decision must update the affected documentation and specifications in the same change. Follow the [change checklist](CONTRIBUTING.md#documentation-and-contracts) before staging. Record decisions and their rationale even when no code changes. For API changes, update FastAPI models, regenerate the checked-in OpenAPI file and verify it against the exporter. Include the docs changed and checks run in the handoff. If a purely internal change affects no documented behavior or decision, explain why.
+
 ## Local Development
 
 Run from the repository root with Docker Compose.

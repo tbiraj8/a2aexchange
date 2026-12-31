@@ -28,6 +28,11 @@ from backend.tasks import TASKS
 from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS, LAYOUT_PATTERN
 from backend.main import ROOT, JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
 
+OPERATOR_ACCESS = (
+    "Operator only. Managed trials require the browser bearer token and its matching session cookie. "
+    "Other trials require an operator bearer key and X-Exchange-MFA. "
+)
+
 app = FastAPI(
     title="A2A Exchange gateway", version="1.0.0-beta.1", lifespan=lifespan,
     description="Exchange-Version: 1 is optional and defaults to 1. Buyer calls also require A2A-Version: 1.0.",
@@ -674,10 +679,12 @@ class RequiredReason(Strict):
 
 class AwardsControl(RequiredReason):
     paused: StrictBool
+    model_config = ConfigDict(json_schema_extra={"examples": [{"paused": True, "reason": "Incident drill"}]})
 
 
 class SuspensionControl(RequiredReason):
     suspended: StrictBool
+    model_config = ConfigDict(json_schema_extra={"examples": [{"suspended": False, "reason": "Review complete"}]})
 
 
 @app.get("/developer/starters/{language}")
@@ -1237,7 +1244,10 @@ def objectives(
     return body
 
 
-@app.get("/operator/overview")
+@app.get(
+    "/operator/overview", response_model=wire.OperatorOverview, tags=["Operator"],
+    description=OPERATOR_ACCESS + "Read a consistent platform snapshot with all-time workspace totals, buyer and seller status and up to 100 recent jobs. Excludes invoice contents and bids.",
+)
 def operator_overview(request: Request, agent=Depends(identity), db=Depends(get_db)):
     db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -1280,7 +1290,10 @@ def operator_overview(request: Request, agent=Depends(identity), db=Depends(get_
     }
 
 
-@app.get("/operator/audit")
+@app.get(
+    "/operator/audit", response_model=wire.OperatorAudit, tags=["Operator"],
+    description=OPERATOR_ACCESS + "List audit events in descending ID order. Filter by workspace or omit the filter to include platform events. Pass next_before_id as before_id to continue.",
+)
 def operator_audit(
     workspace: str | None = Query(default=None, pattern=NAME),
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -1312,7 +1325,10 @@ def operator_audit(
     }
 
 
-@app.get("/operator/reconciliation")
+@app.get(
+    "/operator/reconciliation", response_model=wire.OperatorReconciliation, tags=["Operator"],
+    description=OPERATOR_ACCESS + "Check account balances and job transfers, including local-demo. Inspect ok and discrepancies even on HTTP 200. This check does not repair data.",
+)
 def operator_reconciliation(agent=Depends(identity), db=Depends(get_db)):
     db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -1320,7 +1336,10 @@ def operator_reconciliation(agent=Depends(identity), db=Depends(get_db)):
     return controls.reconcile_all(db)
 
 
-@app.put("/operator/awards")
+@app.put(
+    "/operator/awards", response_model=wire.AwardStatus, tags=["Operator"],
+    description=OPERATOR_ACCESS + "Pause or resume new awards across all workspaces. Existing reservations remain in place and refunds continue. The reason is audited.",
+)
 def operator_awards(
     body: AwardsControl,
     request: Request,
@@ -1350,7 +1369,10 @@ def operator_awards(
     return controls.system_status(db)
 
 
-@app.put("/operator/workspaces/{workspace}/suspension")
+@app.put(
+    "/operator/workspaces/{workspace}/suspension", response_model=wire.SuspensionStatus, tags=["Operator"],
+    description=OPERATOR_ACCESS + "Suspend or restore one workspace. Suspension refunds all reserved jobs immediately. Restoration cannot reverse refunds. The reason is audited.",
+)
 def operator_suspend(
     workspace: str,
     body: SuspensionControl,

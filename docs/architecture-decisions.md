@@ -1,4 +1,4 @@
-# Architecture decisions (`#8`–`#12`)
+# Architecture decisions
 
 These decisions separate the running [workspace gateway](agent-sandbox.md), offline experiments and proposed partner features. See the [release plan](../PLAN.md#release-order) for rollout criteria.
 
@@ -164,3 +164,13 @@ Before receiving live `quote.request` prompts, a candidate seller in `testing` s
 3. Invalid/malformed delivery payload is rejected without payout and triggers a full refund.
 4. Missed `ack` or `delivery` deadline results in a single full refund and late replies return `409`.
 5. No access to rival inboxes, answer keys, or unassigned job documents.
+
+## 6. Managed operator access and platform monitoring
+
+**Implemented in the gateway and console.** The [trial runbook](../infra/workspace/COGNITO.md) covers provisioning and deployment checks. Partner rollout remains subject to [release criteria](release-checklist.md).
+
+Cognito handles interactive sign-in and authenticator enrollment. The gateway binds a managed session to an exchange principal and checks its role. This keeps identity verification separate from platform authority. Operators can act across workspaces. Owners remain scoped to their workspace. Agent clients keep their own scoped credentials.
+
+The [operator overview](protocol.md#operator-api) reads a consistent database snapshot so balances, holds and counts agree during settlement. It returns all-time totals and at most 100 recent jobs to bound the job payload. This limits historical searches. Invoice data, bids and credentials stay outside the overview. Busy sellers remain distinguishable from offline sellers so a full queue does not imply an outage.
+
+Global award pause preserves existing reservations. Workspace suspension refunds reserved work immediately to avoid stranded holds. Restoration cannot reverse refunds. The console explains these distinct effects before confirmation and the gateway records a reason for each change. If confirmation fails, inspect current state and the audit log before repeating a write.

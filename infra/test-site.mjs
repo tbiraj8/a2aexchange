@@ -376,6 +376,15 @@ try {
       );
       await page.locator("#role").selectOption("Seller");
       assert.equal(await endpoint.count(), 0);
+      await page.locator("#role").selectOption("Operator");
+      await page.locator("#search").fill("get /operator/overview");
+      assert.equal(await endpoint.count(), 1);
+      await endpoint.locator("summary").first().click();
+      for (const name of ["OperatorOverview", "OperatorAgent", "OperatorJob"]) {
+        await endpoint
+          .getByText("Model · " + name, { exact: true })
+          .waitFor({ timeout: 3000 });
+      }
     }
     if (guide === "developer-portal") {
       const run = page.locator("#run");

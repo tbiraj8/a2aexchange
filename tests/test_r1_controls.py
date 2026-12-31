@@ -850,3 +850,68 @@ def test_operator_monitors_assignments_capacity_and_settlement_without_private_d
     assert next(a for a in overview["agents"] if a["role"] == "seller")["status"] == "Online"
     for private in ("token_hash", "invoice_id", "document", "bids", "delivery", "Maple Wire"):
         assert private not in json.dumps(overview)
+
+
+
+def test_new_gateway_json_success_responses_have_schemas():
+    # Existing gaps only. Remove entries as those routes acquire contracts.
+    legacy = {
+        "GET /.well-known/agent-card.json 200",
+        "GET /.well-known/marketplace.json 200",
+        "GET /developer/starters/{language} 200",
+        "POST /documents 201",
+        "DELETE /documents/{key} 200",
+        "PUT /grant 200",
+        "GET /jobs/{job_id}/input/{assignment} 200",
+        "POST /jobs/{job_id}/processing 200",
+        "PUT /jobs/{job_id}/review 200",
+        "GET /operations 200",
+        "GET /operations/audit 200",
+        "GET /operations/jobs 200",
+        "GET /operations/jobs/{job_id} 200",
+        "PUT /operations/limits 200",
+        "PUT /operations/objectives 200",
+        "GET /operations/reconciliation 200",
+        "GET /operations/statement 200",
+        "GET /ready 200",
+        "POST /registry/{account}/{action} 200",
+        "GET /seller/workspace 200",
+        "GET /workspace 200",
+        "GET /workspace/activity 200",
+        "GET /workspace/jobs 200",
+    }
+    missing = {
+        f"{method.upper()} {path} {status}"
+        for path, operations in app.openapi()["paths"].items()
+        for method, operation in operations.items()
+        for status, response in operation.get("responses", {}).items()
+        for media, body in response.get("content", {}).items()
+        if status.startswith("2") and media.endswith("json") and not body.get("schema")
+    }
+    assert missing == legacy
+
+
+def test_operator_contract_describes_dashboard_and_controls():
+    spec = app.openapi()
+    models = spec["components"]["schemas"]
+    for method, path, model in [
+        ("get", "overview", "OperatorOverview"),
+        ("get", "audit", "OperatorAudit"),
+        ("get", "reconciliation", "OperatorReconciliation"),
+        ("put", "awards", "AwardStatus"),
+        ("put", "workspaces/{workspace}/suspension", "SuspensionStatus"),
+    ]:
+        op = spec["paths"]["/operator/" + path][method]
+        assert op["security"] and "Operator only" in op["description"]
+        response = op["responses"]["200"]["content"]["application/json"]
+        assert response["schema"]["$ref"] == "#/components/schemas/" + model
+    assert models["OperatorOverview"]["properties"]["jobs"]["maxItems"] == 100
+    for model, fields in {
+        "OperatorOverview": "controls reconciled workspaces agents jobs",
+        "OperatorWorkspace": "held overdue_jobs canceled discrepancy_count",
+        "OperatorAgent": "heartbeat status capacity in_use credits",
+        "OperatorJob": "id state reserved price settled_at overdue",
+        "OperatorAudit": "events next_before_id",
+        "OperatorReconciliation": "ok workspaces",
+    }.items():
+        assert set(fields.split()) <= set(models[model]["required"])
