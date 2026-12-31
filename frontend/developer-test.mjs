@@ -88,7 +88,42 @@ try {
     });
     try {
       await page.getByText("Online", { exact: true }).waitFor();
-      await button("Run conformance test").click();
+      if (name === "Python") {
+        const probes = "**/api/developer/probes";
+        const ids = [];
+        await page.route(
+          probes,
+          async (route) => {
+            ids.push(route.request().postDataJSON().request_id);
+            if (ids.length === 2) {
+              // Submit the trade but drop its reply before it reaches the UI.
+              assert.ok((await route.fetch()).ok());
+              return route.abort();
+            }
+            return route.fulfill({
+              status: 403,
+              headers: { "X-Exchange-Reauth": "required" },
+              json: { detail: "Fresh MFA sign-in required" },
+            });
+          },
+          { times: 3 },
+        );
+        page.once("dialog", (prompt) => prompt.dismiss());
+        await button("Run conformance test").click();
+        await page.getByText(/No change was made/).waitFor();
+        await button("Run conformance test").click();
+        await page.getByText(/No confirmation received/).waitFor();
+        page.once("dialog", (prompt) => prompt.dismiss());
+        await button("Retry same request").click();
+        await page.getByText(/Retry blocked by MFA/).waitFor();
+        const retry = page.waitForRequest(probes);
+        await button("Retry same request").click();
+        assert.notEqual(ids[0], ids[1]);
+        assert.equal(ids[2], ids[1]);
+        assert.equal((await retry).postDataJSON().request_id, ids[1]);
+      } else {
+        await button("Run conformance test").click();
+      }
       await page.getByText("Trade verified", { exact: true }).waitFor();
       const receiptFile = await download(
         button("Download receipt JSON"),

@@ -21,7 +21,7 @@ type Receipt = { state: string; price: number; transfers: number[] };
 // Replace this parser to support other synthetic layouts. Never fetch uploads.
 function extract(document: string) {
   const match =
-    /^(.{1,200})\nInvoice (.{1,120})\nTotal due USD (\d{1,12})\.(\d{2})$/.exec(
+    /^(.{1,200})\r?\nInvoice (.{1,120})\r?\nTotal due USD (\d{1,12})\.(\d{2})$/.exec(
       document.trim(),
     );
   if (!match) return {}; // An unverifiable delivery refunds the reserve.
@@ -58,6 +58,16 @@ function reply(
     default:
       throw new Stop("Unexpected prompt type. Check the gateway version.");
   }
+}
+
+function retrySeconds(header: string | null) {
+  const value = header?.trim() ?? "";
+  if (/^\d+$/.test(value)) return Math.min(300, Number(value));
+  if (!/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value))
+    return 0;
+  const when = Date.parse(value);
+  if (!Number.isFinite(when) || new Date(when).toUTCString() !== value) return 0;
+  return Math.max(0, Math.min(300, Math.ceil((when - Date.now()) / 1000)));
 }
 
 class Stop extends Error {}
@@ -119,7 +129,7 @@ async function main() {
       method: body ? "POST" : "GET",
       headers: {
         Authorization: "Bearer " + TOKEN,
-        "Content-Type": "application/json",
+        ...(body ? { "Content-Type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
       redirect: "manual",
@@ -133,7 +143,7 @@ async function main() {
       if (status === 409 && path.endsWith("/messages"))
         throw new ClosedPrompt();
       if (status === 408 || status === 429 || status >= 500)
-        throw new Retry(Number(response.headers.get("Retry-After")) || 0);
+        throw new Retry(retrySeconds(response.headers.get("Retry-After")));
       throw new Stop(
         `Gateway HTTP ${status}. Check URL, account and seller key.`,
       );

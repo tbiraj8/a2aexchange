@@ -31,6 +31,7 @@ def test_seller_reads_only_inline_synthetic_invoices():
         "result": dict(schema_version="invoice.extract.v1", currency="USD",
                        vendor="Maple Wire", invoice_id="INV-1001", total_cents=1734),
     }
+    assert deliver(document=examples["demo-01"].replace("\n", "\r\n")) == deliver(document=examples["demo-01"])
     assert deliver(document="unrecognized")["result"] == {}
     assert deliver(private_input=True)["result"] == {}
     assert deliver(private_input=True, document=examples["demo-01"])["result"] == {}
@@ -46,3 +47,15 @@ def test_standalone_seller_refuses_remote_http_before_authentication(tmp_path):
     )
     assert result.returncode != 0 and "HTTPS" in result.stderr
     assert "example-key" not in result.stderr + result.stdout
+
+
+def test_retry_after_accepts_dates_and_falls_back_on_invalid_hints(monkeypatch):
+    monkeypatch.setattr(seller.time, "time", lambda: 1.5)
+    assert seller.retry_seconds("Thu, 01 Jan 1970 00:00:10 GMT") == 9
+    assert seller.retry_seconds("Thu, 01 Jan 1970 00:00:00 GMT") == 0
+    assert seller.retry_seconds(" 5 ") == 5
+    assert seller.retry_seconds("9999") == 300
+    assert seller.retry_seconds("9" * 5000) == 300
+    assert seller.retry_seconds("0" * 5000 + "8") == 8
+    for bad in (None, "", "tomorrow", "-1"):
+        assert seller.retry_seconds(bad) == 0

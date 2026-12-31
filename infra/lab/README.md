@@ -34,7 +34,7 @@ Run **Actions → AWS production budget** from main with `check` first, then `bu
 
 ## Inspect and start
 
-From the repository root use Python 3.11+ with infra/requirements.txt installed, AWS CLI, Git and SSH. The default plan makes no API calls.
+From the repository root use Python 3.11+ with [the infrastructure lock](../../CONTRIBUTING.md#locked-python-environments) installed, AWS CLI, Git and SSH. The default plan makes no API calls.
 
 ```sh
 python3 infra/lab/launch.py
@@ -52,7 +52,7 @@ python3 infra/lab/launch.py --start --account "$ACCOUNT" --ip "$IP" --key "$KEY_
 
 The launcher checks [account plan state](https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_freetier_GetAccountPlanState.html), requires at least $1 and more than 24 hours remaining, then creates a session and a separate EventBridge Scheduler stack with a scoped IAM role. If an API or permission is unavailable, check for partial resources and use local mode. Never launch session.yaml alone. An interrupted launch before the timer is ready can leave a host behind.
 
-Save the printed LAB and HOST assignments. Verify the SSH host fingerprint through the Lightsail console. Run the following after SSH is available. Subsequent runs reopen the tunnel and keep the original credentials. On first connection, set `EXCHANGE_PACKAGE` to the local path of the trusted Linux AMD64 `a2aexchange.tar.gz` artifact to install the tested image without building on the VM. Keep the trusted build’s matching `a2aexchange.tar.gz.sha256` beside the archive. The installer verifies it before upload. The seller stays local. With no archive specified, the script sends committed files from HEAD and builds the sandbox on the VM. Reconnecting skips installation.
+Save the printed LAB and HOST assignments. Verify the SSH host fingerprint through the Lightsail console. Run the following after SSH is available. Subsequent runs reopen the tunnel and keep the original credentials. On first connection, set `EXCHANGE_PACKAGE` to the local path of the trusted Linux AMD64 `a2aexchange.tar.gz` artifact to install the tested image without building on the VM. Keep the matching `a2aexchange.tar.gz.sha256` and separate `tests/fixtures/answers.json` beside the archive. The installer verifies both files against the trusted manifest before upload, then extracts `compose.yaml` and `exchange.tar`. Only the gateway mounts the answer file read-only. Older single-file manifests require the matching old installer. If extraction fails, check the archive contents with `tar -tzf` and retry with a complete verified build. The seller stays local and receives no fixtures. With no archive specified, the script sends committed files from HEAD and builds the sandbox on the VM. Reconnecting skips installation.
 
 ```sh
 HOST="$HOST" SSH_KEY="$SSH_KEY" bash infra/lab/connect.sh

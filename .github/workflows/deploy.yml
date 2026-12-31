@@ -55,10 +55,9 @@ jobs:
         with:
           name: hosted-ui
           path: frontend/dist-hosted
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      - uses: ./.github/actions/setup-python
         with:
-          python-version: '3.13'
-      - run: python -m pip install boto3==1.40.61
+          base: infra/aws
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}

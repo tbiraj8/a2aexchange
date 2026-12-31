@@ -10,6 +10,12 @@ try {
     viewport: { width: 1200, height: 860 },
   });
   let session = null;
+  let staleStatus = 0;
+  let sendStale;
+  let staleStarted;
+  let renewals = 0;
+  let challenge = false;
+  let writeRequests = 0;
   let paused = false;
   let suspended = false;
   let offline = false;
@@ -44,12 +50,29 @@ try {
     const url = new URL(req.url());
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
-    if (path === "/api/auth/session")
+    if (path === "/api/auth/session") {
+      if (staleStatus) {
+        const status = staleStatus;
+        staleStatus = 0;
+        await new Promise((resolve) => {
+          sendStale = resolve;
+          staleStarted();
+        });
+        return route.fulfill({ status });
+      }
+      if (req.method() === "POST") {
+        assert.equal(req.headers().origin, origin);
+        assert.equal(req.headers().authorization, "Bearer browser.fixture");
+        renewals++;
+        session.expires = Math.floor(Date.now() / 1000) + 1800;
+      }
       return route.fulfill({ json: { managed: true, session } });
+    }
     if (path === "/api/auth/login") {
       session = {
         account: "platform:operator",
         role: "operator",
+        reauth_required: false,
         token: "browser.fixture",
         expires: Math.floor(Date.now() / 1000) + 300,
       };
@@ -95,6 +118,13 @@ try {
           },
         });
       if (req.method() === "PUT") {
+        writeRequests++;
+        if (challenge)
+          return route.fulfill({
+            status: 403,
+            headers: { "X-Exchange-Reauth": "required" },
+            json: { detail: "Fresh MFA sign-in required" },
+          });
         const body = req.postDataJSON();
         assert.equal(body.reason, "Synthetic incident drill");
         if (path.endsWith("awards")) paused = body.paused;
@@ -171,6 +201,32 @@ try {
     );
   await page.evaluate(() => document.fonts.ready);
   await fits();
+  const poll = () =>
+    page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  const stepUp = page.getByRole("link", { name: "Sign in again with MFA" });
+  for (const status of [401, 403]) {
+    const started = new Promise((resolve) => {
+      staleStarted = resolve;
+    });
+    staleStatus = status;
+    await poll();
+    await started;
+    session.reauth_required = true;
+    await poll();
+    await stepUp.waitFor();
+    assert.equal(await stepUp.getAttribute("href"), "/api/auth/login");
+    if (process.env.MFA_SCREENSHOT)
+      await page.screenshot({ path: process.env.MFA_SCREENSHOT });
+    const stale = page.waitForResponse(
+      (r) => r.status() === status && r.url().endsWith("/api/auth/session"),
+    );
+    sendStale();
+    await stale;
+    session.reauth_required = false;
+    await poll();
+    await stepUp.waitFor({ state: "hidden" });
+    await page.getByText("Awards active").waitFor();
+  }
   if (process.env.OPERATOR_SCREENSHOT)
     await page.screenshot({
       path: process.env.OPERATOR_SCREENSHOT,
@@ -228,6 +284,26 @@ try {
     await save.click();
     await dialog.waitFor({ state: "hidden" });
   }
+  challenge = true;
+  page.once("dialog", async (prompt) => {
+    assert.match(prompt.message(), /fresh MFA/);
+    await prompt.dismiss();
+  });
+  await button("Pause new awards").click();
+  await dialog.getByRole("textbox").fill("Synthetic incident drill");
+  await dialog.getByRole("button", { name: "Pause new awards" }).click();
+  await dialog.getByText(/No change was made/).waitFor();
+  assert.equal(paused, false);
+  await page.keyboard.press("Escape");
+  const writesBeforeLogin = writeRequests;
+  page.once("dialog", (prompt) => prompt.accept());
+  const loginRequest = page.waitForRequest(origin + "/api/auth/login");
+  await confirm("Pause new awards");
+  await loginRequest;
+  await page.getByText("Awards active").waitFor();
+  assert.equal(writeRequests, writesBeforeLogin + 1);
+  assert.equal(paused, false);
+  challenge = false;
   await confirm("Pause new awards");
   await page.getByText("Awards paused", { exact: true }).waitFor();
   await confirm("Resume new awards");
@@ -268,9 +344,17 @@ try {
   await page.locator("summary").click();
   await page.getByText("Recovery complete").waitFor();
   await fits();
-  session.expires = Math.floor(Date.now() / 1000) + 55;
+  const beforeReload = renewals;
+  session.expires = Math.floor(Date.now() / 1000) + 105;
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  const warning = page.getByText(/Your session ends at/);
+  await warning.waitFor();
   await page.reload();
-  await page.getByText(/Your session ends at/).waitFor();
+  await warning.waitFor();
+  assert.equal(renewals, beforeReload);
+  await page.keyboard.press("Tab");
+  await warning.waitFor({ state: "hidden" });
+  assert.equal(renewals, beforeReload + 1);
   await fits();
   await page.getByRole("button", { name: "Sign out" }).click();
   await login.waitFor();

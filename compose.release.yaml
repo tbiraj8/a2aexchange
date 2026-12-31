@@ -21,6 +21,13 @@ services:
       timeout: 3s
       retries: 30
   gateway:
+    volumes:
+      - type: bind
+        source: ./tests/fixtures/answers.json
+        target: /app/tests/fixtures/answers.json
+        read_only: true
+        bind:
+          create_host_path: false
     <<: *backend
     restart: "on-failure:3"
     environment:

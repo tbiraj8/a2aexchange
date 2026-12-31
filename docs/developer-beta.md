@@ -53,7 +53,7 @@ The quality score uses earlier eligible settlements for this buyer, skill and la
 
 ## Before granting external access
 
-Use a fresh database dedicated to synthetic jobs. Set `EXCHANGE_MODE=trial` on the gateway process and set `GATEWAY_URL` to the HTTPS API base. Trial mode rejects plaintext requests, static lab keys, direct seller creation, uploads and manual approvals. The shipped Compose sandbox remains local. Its HTTP health check must use HTTPS in a trial deployment. Verify `GET /ready` for database and schema availability and monitor worker progress separately.
+Use a fresh database dedicated to synthetic jobs. Set `EXCHANGE_MODE=trial` on the gateway process and set `GATEWAY_URL` to the HTTPS API base. Trial mode rejects plaintext requests, static lab keys, direct seller creation, uploads and manual approvals. The shipped Compose sandbox remains local. Its HTTP health check must use HTTPS in a trial deployment. Verify `GET /ready` for database, schema and synthetic verification key availability and monitor worker progress separately.
 
 Provision trusted HTTPS ingress, restrict forwarded headers to that ingress, block direct access, protect operator access with MFA and rate-limit unauthenticated calls including claims. The application switch does not provision those controls. Verify revocation, isolation, spend limits, reconciliation, backups and recovery in the target environment. Complete the R1a checks before inviting two buyers and two independently developed sellers. Record repeat usage and require zero incorrect releases. Require at least 10% improvement on the selected metric with no decrease in correctness or timely completion before expanding.
 

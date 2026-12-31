@@ -38,3 +38,35 @@ In review, list affected documents, decisions, generated artifacts and verificat
 Use a focused change against main. Include the behavior change, linked issue, commands and results. Attach before and after screenshots for UI changes using synthetic data. Include reconciliation results for ledger changes. Respect the [protected review process](docs/merge-approval.md).
 
 A2A Exchange uses the [MIT License](LICENSE). Only submit code you have the right to contribute under those terms. Third-party dependencies retain their own licenses.
+
+## Locked Python environments
+
+Use a fresh virtual environment per row. The PR infrastructure job checks `infra/aws` before installing the larger lint environment so deployment dependencies must resolve on their own. The [Python setup action](.github/actions/setup-python/action.yml) runs the same install and checks for workflow jobs. Run these commands from the repository root with the indicated base path. Docker installs the backend and agent locks during builds.
+
+| Environment | Base path | Python for lock generation |
+| --- | --- | --- |
+| Gateway, worker, preview and experiments | `backend/requirements` | 3.13 |
+| Agent lab and client tests | `agents/requirements` | 3.13 |
+| Deployment and budget jobs | `infra/aws` | 3.13 |
+| Infrastructure tests and hosted checks | `infra/requirements` | 3.11 |
+| Static analysis | `.github/analysis` | 3.13 |
+
+```sh
+base=.github/analysis
+python -m pip install --require-hashes --only-binary=:all: -r "$base.lock"
+python -m pip install --no-index --no-deps -r "$base.txt"
+python -m pip check
+```
+
+To update a dependency, edit the direct pins in the corresponding `.txt`, set `base` as above and regenerate with the Python version in the table. Changes to `infra/aws.txt` require regenerating both infrastructure locks. Review all affected versions and hashes and verify a clean install before staging.
+
+```sh
+version=3.13
+uv pip compile "$base.txt" --python-version "$version" --universal --generate-hashes --no-header --no-emit-index-url -o "$base.lock"
+```
+
+## Static analysis
+
+With the analysis environment active, run `python .github/analyze.py` and `python -m unittest discover -s .github`. Ruff checks Python errors, common bugs, async misuse and stale suppressions. ShellCheck rejects warnings and errors in shell scripts. Run `npm ci && npm run check` in `frontend/` for Prettier coverage of source files, top-level HTML, browser test scripts and `frontend/tests/*.test.mjs`, plus TypeScript checks including unused locals and parameters.
+
+Production Python functions have a cyclomatic complexity limit of 15. The [reviewed baseline](.github/analyze.py) caps seven existing functions by file and name. New exceptions and increases fail CI. Lower or remove the corresponding bound when simplifying a function. Explain any proposed exception in review.

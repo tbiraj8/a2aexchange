@@ -1,14 +1,25 @@
 """Matching and verification shared by the local worker and private Lambda."""
 
 from datetime import date
+from functools import cache
 import json
 from pathlib import Path
 import re
 import unicodedata
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures"
-ANSWERS = json.loads((FIXTURES / "answers.json").read_text())
-RESPONSES = json.loads((FIXTURES / "responses.json").read_text())
+
+
+@cache
+def answers():
+    return json.loads((FIXTURES / "answers.json").read_text())
+
+
+@cache
+def responses():
+    return json.loads((FIXTURES / "responses.json").read_text())
+
+
 SELLERS = [
     ("S01", "Budget", 6, 45),
     ("S02", "Standard", 8, 20),
@@ -88,13 +99,37 @@ def verify(expected, actual):
     ]
 
 
+def _canonical_text(key, expected, actual):
+    normalize = canonicalize_vendor if key == "vendor" else canonicalize_invoice_id
+    if not isinstance(actual, str):
+        return normalize(expected), None, False, "invalid type (expected str)"
+
+    if key == "vendor":
+        left, exp_suffixes = _split_vendor(expected)
+        right, act_suffixes = _split_vendor(actual)
+        missing = set(exp_suffixes) - set(act_suffixes)
+        extra = set(act_suffixes) - set(exp_suffixes)
+        if missing and extra:
+            conflict = f"{', '.join(sorted(missing))} vs {', '.join(sorted(extra))}"
+            return left, right, False, f"conflicting legal suffix ({conflict})"
+    else:
+        left, right = normalize(expected), normalize(actual)
+
+    ok = left == right
+    result = "match" if ok else "mismatch"
+    reason = "exact match" if actual == expected else f"canonical {result} ({CANONICALIZATION_VERSION})"
+    return left, right, ok, reason
+
+
 def verify_canonical(expected, actual):
     if not isinstance(actual, dict):
         actual = {}
     checks = []
     for key, exp in expected.items():
         raw = actual.get(key)
+        check = {"field": key, "expected": exp, "actual": raw, "raw_expected": exp, "raw_actual": raw}
         if key == "total_cents":
+            version = "strict_int"
             is_int = type(raw) is int
             ok = is_int and raw == exp
             reason = (
@@ -102,100 +137,16 @@ def verify_canonical(expected, actual):
                 if ok
                 else ("integer mismatch" if is_int else "invalid type (expected int)")
             )
-            checks.append(
-                {
-                    "field": key,
-                    "expected": exp,
-                    "actual": raw,
-                    "raw_expected": exp,
-                    "raw_actual": raw,
-                    "ok": ok,
-                    "rule_version": "strict_int",
-                    "reason": reason,
-                }
-            )
         elif key in ("vendor", "invoice_id") and isinstance(exp, str):
-            norm = (
-                canonicalize_vendor if key == "vendor" else canonicalize_invoice_id
-            )
-            if not isinstance(raw, str):
-                checks.append(
-                    {
-                        "field": key,
-                        "expected": exp,
-                        "actual": raw,
-                        "raw_expected": exp,
-                        "raw_actual": raw,
-                        "canonical_expected": norm(exp),
-                        "canonical_actual": None,
-                        "ok": False,
-                        "rule_version": CANONICALIZATION_VERSION,
-                        "reason": "invalid type (expected str)",
-                    }
-                )
-            else:
-                if key == "vendor":
-                    canon_exp, exp_suffixes = _split_vendor(exp)
-                    canon_act, act_suffixes = _split_vendor(raw)
-                    exp_set, act_set = set(exp_suffixes), set(act_suffixes)
-                    suffix_conflict = bool(
-                        exp_set and act_set and not (exp_set <= act_set or act_set <= exp_set)
-                    )
-                    ok = canon_exp == canon_act and not suffix_conflict
-                    if suffix_conflict:
-                        exp_diff = ", ".join(sorted(exp_set - act_set))
-                        act_diff = ", ".join(sorted(act_set - exp_set))
-                        reason = f"conflicting legal suffix ({exp_diff} vs {act_diff})"
-                    else:
-                        reason = (
-                            "exact match"
-                            if raw == exp
-                            else (
-                                f"canonical match ({CANONICALIZATION_VERSION})"
-                                if ok
-                                else f"canonical mismatch ({CANONICALIZATION_VERSION})"
-                            )
-                        )
-                else:
-                    canon_exp, canon_act = norm(exp), norm(raw)
-                    ok = canon_exp == canon_act
-                    reason = (
-                        "exact match"
-                        if raw == exp
-                        else (
-                            f"canonical match ({CANONICALIZATION_VERSION})"
-                            if ok
-                            else f"canonical mismatch ({CANONICALIZATION_VERSION})"
-                        )
-                    )
-                checks.append(
-                    {
-                        "field": key,
-                        "expected": exp,
-                        "actual": raw,
-                        "raw_expected": exp,
-                        "raw_actual": raw,
-                        "canonical_expected": canon_exp,
-                        "canonical_actual": canon_act,
-                        "ok": ok,
-                        "rule_version": CANONICALIZATION_VERSION,
-                        "reason": reason,
-                    }
-                )
+            version = CANONICALIZATION_VERSION
+            left, right, ok, reason = _canonical_text(key, exp, raw)
+            check.update(canonical_expected=left, canonical_actual=right)
         else:
+            version = VERIFIER_VERSION
             ok = type(raw) is type(exp) and raw == exp
-            checks.append(
-                {
-                    "field": key,
-                    "expected": exp,
-                    "actual": raw,
-                    "raw_expected": exp,
-                    "raw_actual": raw,
-                    "ok": ok,
-                    "rule_version": VERIFIER_VERSION,
-                    "reason": "exact match" if ok else "value mismatch",
-                }
-            )
+            reason = "exact match" if ok else "value mismatch"
+        check.update(ok=ok, rule_version=version, reason=reason)
+        checks.append(check)
     return checks
 
 

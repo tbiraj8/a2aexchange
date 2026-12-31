@@ -215,18 +215,17 @@ def test_intake_blocks_paused_over_cap_and_exhausted_daily_buyers(api):
 
 
 def test_workspace_reuses_single_db_connection_per_request(api, monkeypatch):
-    from backend import gateway
-
+    pool = api.app_state["gateway_pool"]
     _, buyer, seller = setup(api)
     calls = 0
-    real_connect = gateway.connect
+    real_connect = pool.connection
 
     def counting_connect():
         nonlocal calls
         calls += 1
         return real_connect()
 
-    monkeypatch.setattr(gateway, "connect", counting_connect)
+    monkeypatch.setattr(pool, "connection", counting_connect)
 
     calls = 0
     assert api.get("/workspace", headers=buyer).is_success
@@ -340,6 +339,12 @@ def test_cancel_is_idempotent_and_removes_invitations(api):
     assert not ledger(jid)
     assert send(api, buyer) != jid
     with connect() as db:
+        rows = db.execute(
+            "SELECT * FROM audit_events WHERE action='task.cancel' AND target=%s", (jid,)
+        ).fetchall()
+        assert len(rows) == 1
+        assert rows[0]["actor"] == "a:buyer" and rows[0]["workspace"] == "a"
+        assert rows[0]["correlation_id"] and rows[0]["after_state"] == {"state": "CANCELED"}
         assert (
             db.execute(
                 "SELECT count(*) AS n FROM events WHERE job_id=%s AND message LIKE 'Canceled%%'",
@@ -609,8 +614,8 @@ def test_policy_is_validated_and_bound_to_retries(api):
 def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeypatch):
     options = {"verification": "review"}
     if decision == "unkeyed":
-        from backend.tasks import ANSWERS
-        monkeypatch.delitem(ANSWERS, "demo-01")
+        from backend.tasks import answers
+        monkeypatch.delitem(answers(), "demo-01")
         options = {}
         decision = "accept"
     owner, buyer, seller = setup(api)
@@ -664,7 +669,9 @@ def test_review_holds_once_until_owner_decision_or_expiry(api, decision, monkeyp
             assert api.put(url, headers=owner, json=dict(body, reason="Changed")).status_code == 409
     agents = api.get("/operations", headers=owner).json()["agents"]
     stats = next(a for a in agents if a["account"] == "a:fourth")
-    if decision in ("reject", "expire", "expired_reject"):
+    if decision == "reject":
+        assert stats["settled"] == stats["refunds"] == 1 and stats["paid"] == 0
+    if decision in ("expire", "expired_reject"):
         assert stats["settled"] == stats["refunds"] == 0 and stats["p95"] is None
     if decision == "accept":
         assert stats["paid"] == 1
@@ -765,28 +772,24 @@ def test_private_input_only_for_acknowledged_winner_and_deletion_preserves_recei
 
 
 def test_pdf_parsing_releases_connection_and_rechecks_token(api, monkeypatch):
-    from contextlib import contextmanager
-    from backend import documents, gateway
+    from backend import documents
     from test_documents import sample_pdf
 
     owner, buyer, _ = setup(api)
-    opened = []
+    pool = api.app_state["gateway_pool"]
+    before = pool.get_stats()["requests_num"]
     original = documents.extract_text
 
-    @contextmanager
-    def tracked():
-        with connect() as db:
-            opened.append(db)
-            yield db
-
     def parse(data, mime):
-        assert opened and all(db.closed for db in opened)
+        stats = pool.get_stats()
+        assert stats["requests_num"] == before + 1
+        assert stats["pool_available"] == stats["pool_size"]
         return original(data, mime)
 
-    monkeypatch.setattr(gateway, "connect", tracked)
     monkeypatch.setattr(documents, "extract_text", parse)
     headers = {**buyer, "Content-Type": "application/pdf ; version=1", "X-Approved-Redacted": "yes"}
     key = api.post("/documents", headers=headers, content=sample_pdf()).raise_for_status().json()["id"]
+    assert pool.get_stats()["requests_num"] == before + 2
     with connect() as db:
         assert db.execute("SELECT document FROM invoices WHERE id=%s", (key,)).fetchone()["document"] == "Invoice ABC"
 

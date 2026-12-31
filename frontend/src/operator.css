@@ -1,3 +1,13 @@
+.op-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #fff2d9;
+  color: #774305;
+  border-radius: 10px;
+}
+
 .op-console {
   --muted: #5d657a;
   --line: #e2e5ef;
@@ -42,19 +52,11 @@
   & h1:focus {
     outline: none;
   }
-  .op-warning,
   .op-error {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-  }
-  .op-warning {
-    justify-content: flex-start;
-    padding: 12px 16px;
-    background: #fff2d9;
-    color: #774305;
-    border-radius: 10px;
   }
   .op-counter {
     text-align: right;

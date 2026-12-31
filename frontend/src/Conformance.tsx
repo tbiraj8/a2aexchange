@@ -1,3 +1,4 @@
+import { adminRequest, ReauthenticationRequired } from "./adminRequest";
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -169,7 +170,7 @@ export default function Conformance({ token, account, budget }: Props) {
     const request = order ?? { request_id: crypto.randomUUID(), budget };
     remember({ order: request, submitting: true });
     try {
-      const response = await fetch("/api/developer/probes", {
+      const response = await adminRequest("/api/developer/probes", {
         method: "POST",
         headers: {
           Authorization: "Bearer " + token,
@@ -198,7 +199,17 @@ export default function Conformance({ token, account, budget }: Props) {
         return;
       }
       remember({ job: await response.json() });
-    } catch {
+    } catch (error) {
+      if (error instanceof ReauthenticationRequired) {
+        // Only a previous unanswered attempt needs its idempotency key.
+        remember({
+          order,
+          error: order
+            ? "Retry blocked by MFA. Check Jobs and Ledger for the earlier trade before starting another."
+            : error.message,
+        });
+        return;
+      }
       remember({
         order: request,
         error:

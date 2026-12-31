@@ -15,7 +15,7 @@ Live mode sends the text in [invoices.json](../tests/fixtures/invoices.json) to 
 python -m backend.compare_providers --live --limit 1 --budget 11 --deadline 30
 ```
 
-Use Python 3.13 with the backend requirements installed. Omit `--live` to replay recorded responses. The program writes JSON to stdout, exits 1 if routing produced zero correct on-time results, and exits 2 for invalid settings. Inspect each direct outcome even if routing succeeded.
+Use Python 3.13 with the [locked backend dependencies](../CONTRIBUTING.md#locked-python-environments) installed. Omit `--live` to replay recorded responses. The program writes JSON to stdout, exits 1 if routing produced zero correct on-time results, and exits 2 for invalid settings. Inspect each direct outcome even if routing succeeded.
 
 ## Interpreting the report
 
@@ -31,7 +31,7 @@ This is a text-only integration harness. The [product validation study](../PLAN.
 
 ## Validate an independently labeled study
 
-Use `python -m backend.validate_providers study.json labels.json` with the backend requirements installed. This second command reads previously collected attempts locally. It performs no provider calls. Keep both source files outside the repository. The small smoke report above intentionally omits raw extractions and cannot substitute for study data.
+Use `python -m backend.validate_providers study.json labels.json` with the [locked backend dependencies](../CONTRIBUTING.md#locked-python-environments) installed. This second command reads previously collected attempts locally. It performs no provider calls. Keep both source files outside the repository. The small smoke report above intentionally omits raw extractions and cannot substitute for study data.
 
 The study has `approved_held_out` (boolean), `primary` ("cost" or "review", chosen before collection) and `cases` keyed by independent document ID. Preselect `routing` before collecting results. It defaults to `best_value` and also accepts `cheapest`, `fastest`, `highest_quality` or `custom`. Only custom requires a `weights` object with nonnegative integer percentages for `quality`, `speed` and `cost` totaling 100. Keep exploratory replays separate from the preregistered comparison. The report marks insufficient coverage or missing approval as `insufficient_evidence`. A completed evaluation reports `passed` or `failed`.
 

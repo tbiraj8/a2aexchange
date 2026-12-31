@@ -4,7 +4,7 @@ import json
 import os
 from uuid import UUID
 
-from backend.policies import ANSWERS, RESPONSES, SELLERS, negotiate, verify
+from backend.policies import answers, responses, SELLERS, negotiate, verify
 
 
 def simulate(order):
@@ -12,7 +12,7 @@ def simulate(order):
     budget = order["budget"]
     deadline = order["deadline_seconds"]
     scenario = order.get("scenario", "correct")
-    if invoice not in ANSWERS or scenario not in ("correct", "wrong_total", "expired"):
+    if invoice not in answers() or scenario not in ("correct", "wrong_total", "expired"):
         raise ValueError("Invalid synthetic invoice or scenario")
     if any(type(n) is not int or not 0 < n <= 2147483647 for n in (budget, deadline)):
         raise ValueError("Expected positive integer limits")
@@ -25,11 +25,11 @@ def simulate(order):
     result = dict(state="UNMATCHED", bids=bids, credits=0)
     if not winner:
         return result
-    actual = RESPONSES[invoice].copy()
+    actual = responses()[invoice].copy()
     if scenario == "wrong_total":
         actual["total_cents"] += 1
     late = scenario == "expired" or winner["eta"] >= remaining
-    checks = [] if late else verify(ANSWERS[invoice], actual)
+    checks = [] if late else verify(answers()[invoice], actual)
     paid = bool(checks) and all(field["ok"] for field in checks)
     result.update(
         state="PAID" if paid else "REFUNDED",

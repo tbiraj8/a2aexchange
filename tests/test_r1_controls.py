@@ -143,6 +143,27 @@ def test_audit_is_append_only_redacted_and_records_owner_actions(api):
     assert len(api.get("/operator/audit", headers=operator).json()["events"]) >= len(actions)
 
 
+def test_audit_cursor_respects_workspace_scope_across_pages(api):
+    owner, _, _, operator = setup(api)
+    with connect() as db:
+        other = headers(provision(db, "b", "owner", "owner")["token"])
+    register(api, other, "buyer", "buyer", daily=100, per_job=10)
+    register(api, owner, "another")
+    events = api.get("/operator/audit", headers=operator).json()["events"]
+    assert {event["workspace"] for event in events} == {"a", "b"}
+    expected = [event["id"] for event in events if event["workspace"] == "a"]
+    for path, auth, workspace in [
+        ("/operations/audit", owner, "b"),  # A workspace reader cannot override their scope.
+        ("/operator/audit", operator, "a"),
+    ]:
+        params = {"limit": 2, "workspace": workspace}
+        first = api.get(path, headers=auth, params=params).json()
+        assert first["next_before_id"] == expected[1]
+        second = api.get(path, headers=auth, params={**params, "before_id": expected[1]}).json()
+        assert [row["id"] for row in first["events"] + second["events"]] == expected
+        assert second["next_before_id"] is None
+
+
 def test_global_pause_and_workspace_suspension_stop_awards_but_allow_refunds(api):
     owner, buyer, seller, operator = setup(api)
     jid = send(api, buyer).json()["task"]["id"]
@@ -220,6 +241,19 @@ def test_auditor_is_redacted_readonly_and_cannot_self_promote(api):
         },
     ).is_success
 
+    for actor in (buyer, owner, auditor):
+        overview = api.get("/operations", headers=actor).json()
+        detail = api.get(f"/operations/jobs/{jid}", headers=actor).json()
+        for field in ("agents", "reliability", "transfers", "reconciliation"):
+            assert (field in overview) == (actor != buyer)
+        assert ("review" in detail) == (actor == owner)
+        assert ("bids" in detail) == (actor != buyer)
+        if actor == buyer:
+            assert len(detail["events"]) == 1
+            assert "RESERVE" in detail["events"][0]["message"]
+        else:
+            assert detail["bids"][0]["counter"] == 7
+            assert any("counter" in e["message"] for e in detail["events"])
     timeline = api.get(f"/operations/jobs/{jid}", headers=auditor)
     assert timeline.is_success
     assert "review" not in timeline.json()
@@ -293,7 +327,15 @@ def test_statement_csv_pagination_activity_and_safe_offer_reasons(api):
     assert {j["id"] for j in page1["jobs"] + page2["jobs"]} == set(jobs)
 
     op_page = api.get("/operations/jobs", headers=owner, params={"state": "UNMATCHED", "limit": 2}).json()
-    assert len(op_page["jobs"]) == 2 and op_page["next_before_id"] is not None
+    cursor = op_page["next_before_id"]
+    assert len(op_page["jobs"]) == 2 and cursor == op_page["jobs"][-1]["id"]
+    older = api.get("/operations/jobs", headers=owner, params={
+        "state": "UNMATCHED", "limit": 2, "before_id": cursor,
+    }).json()
+    assert older["next_before_id"] is None
+    assert [j["id"] for j in op_page["jobs"] + older["jobs"]] == list(reversed(jobs))
+    assert api.get("/operations/jobs", headers=owner, params={"before_id": str(uuid4())}).status_code == 404
+    assert api.get("/operations/jobs", headers=owner, params={"seller": "a:fourth"}).json()["jobs"] == []
     assert api.get("/operations/jobs", headers=owner, params={"q": "%"}).json()["jobs"] == []
 
     stmt = api.get("/operations/statement", headers=owner).json()
@@ -350,6 +392,41 @@ def test_suspension_closes_input_and_refunds_delivery_and_review_once(api):
     wallet = api.get("/workspace", headers=buyer).json()
     assert (wallet["credits"], wallet["held"]) == (100, 0)
     assert api.get("/operations/reconciliation", headers=owner).json()["ok"]
+
+
+def test_routing_and_operations_count_only_evaluated_seller_outcomes(api):
+    from backend.routing import history
+
+    owner, buyer, seller, operator = setup(api)
+    for decision in ("accept", "reject", "expire"):
+        jid, aid = assigned_job(api, buyer, seller, verification="review")
+        assert deliver_demo(api, seller, jid, aid).is_success
+        if decision == "expire":
+            with connect() as db:
+                db.execute("UPDATE jobs SET review_until=now(),next_action=now() WHERE id=%s", (jid,))
+            worker.run_worker(max_iterations=1)
+        else:
+            assert api.put(f"/jobs/{jid}/review", headers=owner,
+                           json={"decision": decision, "reason": "Compared source"}).is_success
+
+    def check_samples():
+        with connect() as db:
+            job = db.execute("SELECT * FROM jobs WHERE id=%s", (jid,)).fetchone()
+            assert history(db, job) == {"a:fourth": (1, 2)}
+        overview = api.get("/operations", headers=owner).json()
+        stats = next(a for a in overview["agents"] if a["account"] == "a:fourth")
+        assert (stats["settled"], stats["paid"], stats["refunds"]) == (2, 1, 1)
+        assert overview["reconciliation"]["ok"]
+
+    check_samples()
+    held, _ = assigned_job(api, buyer, seller)
+    for suspended in (True, False):
+        assert api.put("/operator/workspaces/a/suspension", headers=operator,
+                       json={"suspended": suspended, "reason": "Incident"}).is_success
+        check_samples()
+    receipt = api.get(f"/jobs/{held}/receipt", headers=seller).json()
+    assert receipt["state"] == "REFUNDED" and len(receipt["transfers"]) == 2
+    assert api.get("/workspace", headers=buyer).json()["credits"] == 93
 
 
 def test_overdue_review_count_clears_after_refund(api):
@@ -443,6 +520,17 @@ def test_cli_audits_operator_creation_and_rotation_without_credentials(api):
         assert row["actor"].startswith("cli:uid:") and row["correlation_id"]
         assert row["action"] == action and row["target"] == "platform:operator"
         assert row["after_state"]["role"] == "operator"
+        assert row["after_state"]["hours"] == (24 if flags else 168)
+        with connect() as db:
+            if not flags:
+                db.execute("""UPDATE principals SET revoked=true, heartbeat=now(), paused=true
+                           WHERE account='platform:operator'""")
+            else:
+                result = db.execute("""SELECT NOT revoked AND heartbeat IS NULL AND paused
+                    AND expires_at BETWEEN now()+interval '23 hours 59 minutes'
+                    AND now()+interval '24 hours' AS valid
+                    FROM principals WHERE account='platform:operator'""").fetchone()
+                assert result["valid"]
         assert token not in str(row) and digest(token) not in str(row)
 
 
@@ -579,6 +667,8 @@ def test_probe_targets_one_seller_replays_and_reconciles(api, correct):
         job = db.execute("SELECT * FROM jobs WHERE id=%s", (jid,)).fetchone()
         assert history(db, job) == {}
         assert db.execute("SELECT count(*) AS n FROM audit_events WHERE action='developer.probe'").fetchone()["n"] == 1
+    agents = api.get("/operations", headers=owner).json()["agents"]
+    assert next(a for a in agents if a["account"] == "a:fourth")["settled"] == 0
     ordinary = send(api, buyer).json()["task"]["id"]
     assert api.get(f"/developer/probes/{ordinary}", headers=owner).status_code == 404
 
@@ -587,7 +677,8 @@ def test_packaged_api_discovery_and_replay_use_mounted_paths(api):
     from fastapi import FastAPI
 
     owner, _, _, _ = setup(api)
-    packaged = FastAPI()
+    from backend.gateway import gateway_lifespan
+    packaged = FastAPI(lifespan=gateway_lifespan)
     packaged.mount("/api", app)
     with TestClient(packaged) as client:
         info = client.get("/api/.well-known/marketplace.json").json()
@@ -702,16 +793,17 @@ def test_trial_disables_legacy_tokens_plain_http_and_manual_review(api, monkeypa
 
 
 def test_gateway_failures_are_versioned_and_redacted(api, monkeypatch):
-    from backend import gateway
+    from psycopg_pool import PoolTimeout
 
     for exception, status, code in [
+        (PoolTimeout, 503, "database_unavailable"),
         (psycopg.OperationalError, 503, "database_unavailable"),
         (RuntimeError, 500, "internal_error"),
     ]:
-        def fail():
-            raise exception("private connection string")
+        def fail(error=exception):
+            raise error("private connection string")
 
-        monkeypatch.setattr(gateway, "connect", fail)
+        monkeypatch.setattr(api.app_state["gateway_pool"], "connection", fail)
         response = api.get("/ready")
         assert response.status_code == status and response.json()["code"] == code
         assert response.headers["Exchange-Version"] == "1"
@@ -825,6 +917,7 @@ def test_busy_seller_heartbeat_is_independent_of_offer_eligibility(api):
         assert seller_health(db, "a") == {"eligible": 1, "live": 1, "free": 0}
         db.execute("UPDATE principals SET heartbeat=NULL WHERE account='a:fourth'")
         assert seller_health(db, "a")["live"] == 0
+        assert seller_health(db, "a", excluded=["a:fourth"])["eligible"] == 0
         db.execute("UPDATE principals SET paused=true WHERE account='a:fourth'")
         assert seller_health(db, "a")["eligible"] == 0
 
@@ -873,7 +966,6 @@ def test_new_gateway_json_success_responses_have_schemas():
         "PUT /operations/objectives 200",
         "GET /operations/reconciliation 200",
         "GET /operations/statement 200",
-        "GET /ready 200",
         "POST /registry/{account}/{action} 200",
         "GET /seller/workspace 200",
         "GET /workspace 200",
@@ -915,3 +1007,189 @@ def test_operator_contract_describes_dashboard_and_controls():
         "OperatorReconciliation": "ok workspaces",
     }.items():
         assert set(fields.split()) <= set(models[model]["required"])
+
+
+def test_ready_requires_even_older_migration_records(api):
+    with connect() as db:
+        name = db.execute("SELECT min(name) AS name FROM migrations").fetchone()["name"]
+        db.execute("DELETE FROM migrations WHERE name=%s", (name,))
+    try:
+        assert api.get("/ready").status_code == 503
+    finally:
+        with connect() as db:
+            db.execute("INSERT INTO migrations VALUES (%s)", (name,))
+    assert api.get("/ready").is_success
+
+
+def wait_for_workspace_waiter(db, holder):
+    import time
+
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if db.execute("""SELECT 1 FROM pg_locks WHERE locktype='advisory'
+                          AND NOT granted AND %s=ANY(pg_blocking_pids(pid))""", (holder,)).fetchone():
+            return
+        time.sleep(0.01)
+    pytest.fail("No blocked workspace lock request")
+
+
+def test_counter_waits_for_suspension_before_locking_job(api):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, buyer, seller, _ = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    with ThreadPoolExecutor() as pool:
+        with connect() as operator:
+            operator.execute("SELECT pg_advisory_xact_lock(1, hashtext('a'))")
+            reply = pool.submit(respond, api, seller, "a:fourth", jid, "decision", accept=True)
+            wait_for_workspace_waiter(operator, operator.info.backend_pid)
+            operator.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE NOWAIT", (jid,))
+        assert reply.result().is_success
+
+
+def test_suspension_waits_for_counter_before_locking_job(api, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    from threading import Event
+
+    _, buyer, seller, operator = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    locked, release = Queue(), Event()
+    original = controls.lock_workspace_shared
+
+    def pause(db, workspace):
+        original(db, workspace)
+        locked.put(db.info.backend_pid)
+        assert release.wait(6)
+
+    monkeypatch.setattr(controls, "lock_workspace_shared", pause)
+    with ThreadPoolExecutor() as pool:
+        reply = pool.submit(respond, api, seller, "a:fourth", jid, "decision", accept=True)
+        try:
+            holder = locked.get(timeout=3)
+            suspension = pool.submit(api.put, "/operator/workspaces/a/suspension", headers=operator,
+                                     json={"suspended": True, "reason": "Maintenance"})
+            with connect() as observer:
+                wait_for_workspace_waiter(observer, holder)
+                observer.execute("SELECT id FROM jobs WHERE id=%s FOR UPDATE NOWAIT", (jid,))
+        finally:
+            release.set()
+        assert reply.result().is_success and suspension.result().is_success
+
+
+def test_gateway_pool_reuses_connections_after_denied_request(api):
+    pool = api.app_state["gateway_pool"]
+    assert api.get("/ready").is_success
+    assert api.get("/workspace").status_code == 401
+    assert api.get("/ready").is_success
+    assert pool.get_stats()["connections_num"] == 1
+    assert pool.get_stats()["pool_available"] == 1
+
+
+@pytest.mark.parametrize(
+    "offset_ms,acknowledged,expected",
+    [(-1, False, None), (0, False, 0), (1, False, 0), (-1, True, 1)],
+)
+def test_suspension_only_removes_unanswered_awards_closed_before_ack_due(
+    api, offset_ms, acknowledged, expected
+):
+    owner, buyer, seller, operator = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
+    if acknowledged:
+        aid = api.get(f"/jobs/{jid}/receipt", headers=seller).json()["assignment_id"]
+        assert respond(api, seller, "a:fourth", jid, "ack", assignment_id=aid).is_success
+
+    for suspended in (True, False):
+        assert api.put("/operator/workspaces/a/suspension", headers=operator,
+                       json={"suspended": suspended, "reason": "Maintenance"}).is_success
+        if suspended:
+            # Anchor both timestamps to the same clock to test exact equality.
+            with connect() as db:
+                db.execute("""UPDATE prompts SET sent_at=now()-interval '5 seconds',
+                    replied_at=CASE WHEN replied_at IS NOT NULL THEN now()-interval '4 seconds' END
+                    WHERE job_id=%s AND kind='award'""", (jid,))
+                db.execute("""UPDATE transfers SET at=now()-interval '3 seconds'
+                    + %s * interval '1 millisecond' WHERE job_id=%s AND phase='SETTLE'""",
+                           (offset_ms, jid))
+        report = api.get("/operations", headers=owner).json()
+        groups = report["reliability"]["groups"]
+        assert [(g["metric"], g["total"], g["within"]) for g in groups] == (
+            [] if expected is None else [("ack", 1, expected)]
+        )
+        assert len(report["reliability"]["violations"]) == int(expected == 0)
+        assert report["reconciliation"]["ok"]
+        assert [t["phase"] for t in report["transfers"]] == ["SETTLE", "RESERVE"]
+        assert report["activity"]["held"] == 0
+
+
+def test_registry_cli_rotates_only_existing_named_role(api, capsys, monkeypatch):
+    from backend import registry
+    from fastapi import HTTPException
+
+    args = ["team", "--role", "auditor", "--name", "reviews"]
+    registry.main(args)
+    first = capsys.readouterr().out.strip()
+    monkeypatch.setenv("MIGRATE_ON_STARTUP", "0")
+    with pytest.raises(SystemExit) as error:
+        registry.main(["team", "--name", "reviews", "--rotate"])
+    assert error.value.code == 2
+    denied = capsys.readouterr()
+    assert not denied.out and "Unknown principal" in denied.err
+    with pytest.raises(HTTPException) as duplicate:
+        registry.main(args)
+    assert duplicate.value.status_code == 409
+    with pytest.raises(ValueError, match="Invalid workspace"):
+        registry.main(["bad workspace"])
+    with connect() as db:
+        db.execute("UPDATE principals SET revoked=true, paused=true WHERE account='team:reviews'")
+    registry.main([*args, "--rotate"])
+    second = capsys.readouterr().out.strip()
+    assert first and second and first != second
+    with connect() as db:
+        row = registry.principal(db, "team:reviews", "auditor")
+        assert row["token_hash"] == registry.digest(second)
+        actions = db.execute("""SELECT action,before_state,after_state FROM audit_events
+            WHERE target='team:reviews' ORDER BY id""").fetchall()
+        assert [event["action"] for event in actions] == ["principal.register", "principal.rotate"]
+        assert actions[1]["before_state"] == dict(role="auditor", revoked=True, paused=True)
+        assert actions[1]["after_state"] == dict(role="auditor", revoked=False, paused=True, hours=24)
+
+
+def test_discrepancy_after_offer_blocks_award_without_moving_credits(api):
+    owner, buyer, seller, _ = setup(api)
+    jid = send(api, buyer).json()["task"]["id"]
+    assert respond(api, seller, "a:fourth", jid, "offer", credits=8, eta=2).is_success
+    with connect() as db:
+        db.execute("UPDATE accounts SET credits=99 WHERE id='a:buyer'")
+    assert respond(api, seller, "a:fourth", jid, "decision", accept=True).is_success
+    report = api.get("/operations", headers=owner).json()
+    assert report["jobs"][0]["state"] == "UNFUNDED" and not report["transfers"]
+    assert not report["reconciliation"]["ok"]
+    audit = api.get("/operations/audit", headers=owner).json()["events"][0]
+    assert audit["action"] == "reconciliation.blocked" and audit["target"] == "a:buyer"
+
+
+def test_gateway_rejects_missing_directory_or_broken_answer_mount(api, tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from backend import policies
+
+    key = tmp_path / "answers.json"
+    (tmp_path / "invoices.json").write_bytes((policies.FIXTURES / "invoices.json").read_bytes())
+    original = (policies.FIXTURES / "answers.json").read_bytes()
+    monkeypatch.setattr(policies, "FIXTURES", tmp_path)
+    with pytest.raises(HTTPException, match="Synthetic verification key unavailable"):
+        with TestClient(app):
+            pytest.fail("Gateway started without a key")
+    assert api.get("/ready").status_code == 503
+    key.mkdir()
+    assert api.get("/ready").status_code == 503
+    key.rmdir()
+    for content in ("{", "{}", "null", '{"demo-01": {}}'):
+        key.write_text(content)
+        assert api.get("/ready").status_code == 503
+    key.write_bytes(original)
+    assert api.get("/ready").json() == {"ready": True}

@@ -174,3 +174,57 @@ Cognito handles interactive sign-in and authenticator enrollment. The gateway bi
 The [operator overview](protocol.md#operator-api) reads a consistent database snapshot so balances, holds and counts agree during settlement. It returns all-time totals and at most 100 recent jobs to bound the job payload. This limits historical searches. Invoice data, bids and credentials stay outside the overview. Busy sellers remain distinguishable from offline sellers so a full queue does not imply an outage.
 
 Global award pause preserves existing reservations. Workspace suspension refunds reserved work immediately to avoid stranded holds. Restoration cannot reverse refunds. The console explains these distinct effects before confirmation and the gateway records a reason for each change. If confirmation fails, inspect current state and the audit log before repeating a write.
+
+### Workspace settlement concurrency and credential lifecycle
+
+Counter acceptance enters the shared workspace gate before locking the job, matching the order used by suspension. The award check retains its gate for other callers. Job locks still precede account locks. This prevents a lock-order inversion without relying on which job states suspension selects.
+
+Registry CLI and API rotations use the same 24-hour policy to avoid divergent authority after replacement. Explicit rotation reauthorizes the principal while preserving pauses. Local preview renewal remains a separate seven-day operation that refuses revoked credentials.
+
+### Gateway connections
+
+Each gateway process creates a Psycopg pool on startup and closes it on shutdown. Request dependencies borrow one checked connection per transaction and commit or roll back before reuse. Allow up to ten connections per process with a two-second checkout timeout. Plan database capacity separately for direct connections from workers, uploads, managed login and maintenance. These keep their existing transaction boundaries. Mounted ASGI deployments must run `gateway_lifespan` on the parent app.
+
+### Seller outcomes and Operations visibility (#95–#97)
+
+Routing and the Agents panel use one rule for eligible samples. An explicit rejection evaluates a delivery and counts as a refund. Review expiry and operator suspension do not establish seller performance. Probes are diagnostics. Exclude all three from both measures. The panel covers the last 24 hours across layouts. Routing uses prior buyer and skill history with optional layout filtering and retains the existing scoring formula. This changes future selections and recomputed metrics without rewriting recorded scores, settlement events or balances. Every refund remains in the ledger.
+
+Keep existing auditor access to workspace performance, transfers and negotiation history so auditors can verify outcomes. Reserve private review material and decisions for owners. The [role table](protocol.md#workspace-monitoring-extensions) corrects the earlier owner-only description. No endpoint, wire format or access grant changes.
+
+### Preview and release checks (#91–#94)
+
+Use the same fixture layout for lab installs and local release packages so the gateway can load verifier data without including it in seller distributions. The homepage simulation derives values from the invoice in the browser. Its example illustrates settlement rules and cannot demonstrate verifier isolation.
+
+The trial monitors named services and reuses the rollout credential check to avoid alerts for deliberately stopped reference sellers. The check reads existing credentials without provisioning or renewing them.
+
+An optional progress request must never delay delivery beyond its reporting budget. The Node reference client races a 500 ms timer against the response and aborts outstanding work on timeout. Agent CI uses Node 22 to match the reference container. The regression test times stalled progress separately from interpreter startup and reports sanitized failure diagnostics.
+
+## 7. Reporting and quality checks for PR #90
+
+The dashboard keeps the newest 50 audit events until a reader expands history. Once expanded, a visible refresh follows at most three server pages. Beyond that limit, show the newest contiguous window and offer its cursor for manual paging. This bounds poll traffic without presenting a gap as continuous history ([#98](https://github.com/tbiraj8/a2aexchange/issues/98)). The audit component owns this state independently of other operations requests.
+
+An operator can end an assignment before the seller has had the allotted time to respond. Exclude that unanswered sample from acknowledgement reliability using the settlement time and suspension reason ([#99](https://github.com/tbiraj8/a2aexchange/issues/99)). Keep completed observations and misses already due. Settlement, refunds and accounting rules remain unchanged.
+
+Operator routes share the gateway authentication dependencies in a separate module to keep authorization consistent. The public API is unchanged. The worker tracks job retries separately from upload cleanup so a failing item can back off independently. Idle waits end at the earliest pending job retry, cleanup or polling deadline.
+
+The [locked environments](../CONTRIBUTING.md#locked-python-environments) keep release jobs independent of development tools and make transitive updates reviewable. Static checks run on every revision. The complexity baseline at `096f151` allows incremental refactoring of existing protocol, lifecycle and study functions while blocking new violations. The worker loop was split up and needs no exception.
+
+## 8. Shared rules for verification, accounting and dashboards
+
+Intake and reservation share the UTC spending calculation and the reconciliation audit record. Intake checks whether capacity remains and commits a blocked attempt before returning an error. Reservation checks the actual price against remaining capacity and keeps the audit record in the worker transaction. Those decisions stay with each caller to preserve lock order and rollback behavior.
+
+Canonical verification builds one result per field. Vendor suffix conflicts, invoice ID normalization and integer checks keep their own rules. Both audit views use the same event projection and cursor logic. Workspace routes derive scope from the authorized principal. The platform route checks operator access before accepting an optional workspace filter. Dashboard reads that require a consistent snapshot start it before looking up the principal.
+
+Dashboard actions share busy, error and sign-out handling to keep access failures consistent. CI, deployment and budget workflows share the locked Python setup action so a change to hash verification applies to every caller. Docker builds remain self-contained.
+
+## 9. Managed administrator sessions
+
+Owners and operators need to monitor the exchange for longer than a single MFA window. The gateway therefore issues an opaque local session with a sliding 30-minute activity deadline and a fixed eight-hour limit from verified Cognito authentication. This replaces the five-minute administrative session limit. The [trial policy](../infra/workspace/COGNITO.md#browser-session-policy) leaves buyer and machine credentials unchanged.
+
+Renewal requires the browser cookie, matching bearer and workspace origin. Monitoring requests never renew access. The gateway rechecks local grants on every request and restricts administrative writes to the first five minutes after MFA. This decision keeps long-lived access read-only after the freshness window. A new sign-in rotates the session and requires explicit resubmission. No provider refresh token or pending action is stored. Disabling a Cognito user alone does not immediately revoke the local session, so incident response must also revoke the exchange grant.
+
+## 10. Gateway connections and verification inputs
+
+Browser authentication and document uploads share the gateway pool so slow clients cannot open an independent set of connections. Release the connection while receiving and parsing the document, then recheck credentials before saving. Count valid session requests against the same principal limit as API calls, including denied stale writes. Recognized sessions keep their own accounting on renewal failure. Unknown cookies map to 4,096 buckets by hashed client address to bound storage without a single global limit. Clients behind the same proxy or with a hash collision can share that limit. Logout has independent limits so API traffic cannot exhaust sign-out capacity. The reverse proxy limits traffic per source before requests reach the pool.
+
+The operator keeps the matching synthetic key file separate from the release archive. The gateway validates it at startup and checks for drift on readiness probes to avoid taking work with a missing or mismatched key. A timeout has no submission, so workers can refund expired reservations without opening a key file. Only the simulator needs recorded responses. The manifest covers both archive and key to detect mismatched releases. Credential rotation also records the locked role, pause and revocation state before and after the change so operators can distinguish reactivation from routine replacement.

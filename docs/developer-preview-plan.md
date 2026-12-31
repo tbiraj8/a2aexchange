@@ -44,7 +44,7 @@ Both runs paid Python 7 credits, refunded the next 7-credit reservation in full,
 
 Publish one versioned application image for the dashboard, gateway and worker. Pin all release images by digest, including PostgreSQL and seller runtimes. Bundle the compiled dashboard and a Compose file that runs with `docker compose up -d`.
 
-The package copies only the required runtime fixtures from `tests/fixtures/` and excludes the test suite. Use separate seller images with no answer keys, database credentials or owner secrets. Test the packaged images with no source mounts.
+The package image includes synthetic invoice inputs. The operator archive provides separate read-only mounts for verifier keys and recorded results and excludes the test suite. Use separate seller images with no answer keys, database credentials or owner secrets. Test the packaged images with no source mounts.
 
 **Exit check** — Install without a source checkout, host Node.js or Python. Repeat the payment, refund and restart checks. Upgrade a database copy, restore a backup and reconcile. Run the gateway smoke test and 100-job benchmark against the release candidate.
 

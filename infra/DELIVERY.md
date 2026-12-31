@@ -9,8 +9,7 @@ Keep PR protection on `main`. A direct push could also deploy if protection were
 ## Pull request checks
 
 [Marketplace checks](../.github/workflows/ci.yml) runs once per pull request
-revision targeting `main`. A new revision cancels the previous run. The jobs
-follow changed paths, so one branch can carry changes across components.
+revision targeting `main`. A new revision cancels the previous run. Every run requires [static analysis](../CONTRIBUTING.md#static-analysis) to succeed, including documentation changes. Component jobs follow changed paths. The frontend job also checks formatting and TypeScript. The [shared Python setup action](../.github/actions/setup-python/action.yml) installs the selected lock, checks the direct pins offline and runs `pip check` for each Python environment in CI, deployment and budget workflows. Deployment and budget jobs use the separate `infra/aws.lock` to install the AWS SDK with verified hashes.
 
 The [path selector](../.github/ci_paths.py) determines which checks run. To inspect the selection locally, pipe the changed paths into it from the repository root.
 
@@ -45,7 +44,7 @@ review. DNS, certificate and bucket policy edits require the owner process in
 
 ## Publishing the public pages
 
-The release uploads the demo, quickstart, protocol, about, security, how-it-works, benchmarks, developers, developer-portal and api-reference pages as extensionless HTML objects before index.html. Publish /openapi.json as application/json. Verify the [pilot endpoint and privacy notice](pilot/README.md) and repeat owner bootstrap for the new exact S3 object permissions before automated publication. Verify every page after deployment.
+The release uploads the demo, quickstart, protocol, about, security, how-it-works, benchmarks, developers, developer-portal and api-reference pages as extensionless HTML objects before index.html. Publish /openapi.json as application/json. Keep the hashed SVG in page markup. Serve the 32px ICO fallback at /favicon.ico with image/x-icon and a 60-second cache for raw JSON views. Before automated publication, the owner must update the delivery stack to grant writes to that exact object. Include it in invalidations and verify both routes. On rollback restore the prior version or remove the newly added object if still current. Verify the [pilot endpoint and privacy notice](pilot/README.md) and repeat owner bootstrap for the new exact S3 object permissions before automated publication. Verify every page after deployment.
 
 ## Production environment
 

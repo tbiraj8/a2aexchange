@@ -1,3 +1,4 @@
+import { adminRequest } from "./adminRequest";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Copy, Download, KeyRound, Plus, Terminal, Wallet } from "lucide-react";
 import Conformance from "./Conformance";
@@ -24,13 +25,13 @@ const skill = "invoice.extract.v1";
 const maxInt = 2147483647;
 
 async function request(token: string, path: string, body?: object) {
-  const response = await fetch("/api/" + path, {
+  const response = await adminRequest("/api/" + path, {
     method: body ? "POST" : "GET",
     cache: "no-store",
     redirect: "error",
     headers: {
       Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body && JSON.stringify(body),
   });

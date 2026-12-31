@@ -8,7 +8,8 @@ from psycopg.types.json import Jsonb
 
 from backend.routing import history, rank_offers
 from backend.registry import award_permission, discover
-from backend.market import SELLERS, clock, close, event, ranked, reserve, settle
+from backend.market import SELLERS, clock, close, event, reserve, settle
+from backend.policies import ranked
 
 NAMES = {sid: name for sid, name, *_ in SELLERS}
 

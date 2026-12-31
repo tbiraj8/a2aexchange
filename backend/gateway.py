@@ -1,40 +1,66 @@
 """Local A2A HTTP+JSON subset and private exchange messages."""
 
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
-import re
 from datetime import datetime, timezone
-from secrets import compare_digest, token_urlsafe
 from typing import Annotated, Any, Literal, get_args
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Response, Request, Query
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from starlette.concurrency import run_in_threadpool
 
 from backend import api_models as wire, contract, controls, developer, documents, invitations, operations
-from backend import admin_auth, cognito
+from backend import admin_auth, cognito, operator_routes, policies
+from backend.gateway_auth import correlation_id, get_db, identity
 from backend.activity import STAGE_SQL, activity
-from backend.registry import NAME, SKILL, digest, discover, principal, provision
+from backend.registry import (
+    NAME, ROTATION_HOURS, SKILL, digest, discover, principal, provision, rotate_credential,
+)
 from backend.exchange import NAMES, handle
 from backend.market import close, event, settle
 from backend.tasks import TASKS
 from backend.routing import Strategy, Weights, DEFAULT_WEIGHTS, LAYOUT_PATTERN
-from backend.main import ROOT, JobRequest, PositiveInt32, connect, contains_nul, create_job, lifespan
-
-OPERATOR_ACCESS = (
-    "Operator only. Managed trials require the browser bearer token and its matching session cookie. "
-    "Other trials require an operator bearer key and X-Exchange-MFA. "
+from backend.main import (
+    MIGRATIONS, ROOT, JobRequest, PositiveInt32, contains_nul, create_job, lifespan,
 )
 
+
+def check_answer_key():
+    try:
+        key = json.loads((policies.FIXTURES / "answers.json").read_text())
+        invoices = json.loads((policies.FIXTURES / "invoices.json").read_text())
+        if (not isinstance(invoices, dict) or not isinstance(key, dict) or not key or key.keys() != invoices.keys()
+                or not all(check["ok"] for fields in key.values() for check in policies.verify_invariant(fields))
+                or key != policies.answers()):
+            raise ValueError
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Synthetic verification key unavailable") from exc
+
+
+@asynccontextmanager
+async def gateway_lifespan(app):
+    check_answer_key()
+    async with lifespan(app):
+        with ConnectionPool(
+            os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row},
+            min_size=0, max_size=10, timeout=2, open=False,
+            check=ConnectionPool.check_connection,
+        ) as pool:
+            yield {"gateway_pool": pool}
+
+
 app = FastAPI(
-    title="A2A Exchange gateway", version="1.0.0-beta.1", lifespan=lifespan,
+    title="A2A Exchange gateway", version="1.0.0-beta.1", lifespan=gateway_lifespan,
     description="Exchange-Version: 1 is optional and defaults to 1. Buyer calls also require A2A-Version: 1.0.",
     responses={status: {"model": contract.ErrorBody, "description": code}
                for status, code in contract.STATUS_CODES.items()},
@@ -43,8 +69,6 @@ contract.install(app)
 app.include_router(cognito.router)
 
 
-def correlation_id(request: Request) -> str:
-    return getattr(request.state, "correlation_id", str(uuid4()))
 MEDIA = "application/a2a+json"
 MAX_RESULT_BYTES = 4096
 MAX_RESULT_KEYS = 16
@@ -72,44 +96,6 @@ def validate_result_bounds(value: Any, depth: int = 1, key_count: list[int] | No
         for item in value:
             if isinstance(item, (dict, list)):
                 validate_result_bounds(item, depth + 1, key_count)
-
-
-def get_db():
-    with connect() as db:
-        yield db
-
-
-def identity(
-    request: Request,
-    auth: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
-    db=Depends(get_db),
-):
-    if auth:
-        if cognito.enabled() and auth.credentials.startswith("browser."):
-            return cognito.authenticate(db, request, auth.credentials)
-        row = db.execute(
-            """SELECT account, role FROM principals WHERE token_hash=%s
-            AND NOT revoked AND expires_at>clock_timestamp()""",
-            (digest(auth.credentials),),
-        ).fetchone()
-        if row:
-            controls.enforce_rate_limit(db, row["account"])
-            if contract.trial() and row["role"] in ("owner", "operator"):
-                if cognito.enabled():
-                    raise HTTPException(403, "Use managed sign-in")
-                admin_auth.require_mfa(row["account"], request.headers.get("X-Exchange-MFA"))
-            return row["account"]
-    if contract.trial():
-        raise HTTPException(401, "Workspace credential required")
-    tokens = {name: os.getenv("TOKEN_" + name.upper(), "") for name in ["buyer", *NAMES]}
-    configured = [v for v in tokens.values() if v]
-    if len(set(configured)) != len(configured):
-        raise HTTPException(503, "Duplicate agent credentials")
-    for name, token in tokens.items():
-        if auth and token and compare_digest(token.encode(), auth.credentials.encode()):
-            controls.enforce_rate_limit(db, name)
-            return name
-    raise HTTPException(401, "Agent credential required")
 
 
 def buyer(
@@ -313,7 +299,7 @@ def upload_credentials(
     a2a_version: Annotated[str | None, Header()] = None,
 ):
     # End authentication before consuming the body, even for a slow client.
-    with connect() as db:
+    with request.state.gateway_pool.connection() as db:
         account = identity(request, auth, db)
         if account == "buyer":
             raise HTTPException(403, "Workspace buyer required")
@@ -321,9 +307,9 @@ def upload_credentials(
     return account, digest(auth.credentials)
 
 
-def save_upload(credentials, data, mime):
+def save_upload(request, credentials, data, mime):
     text = documents.extract_text(data, mime)
-    with connect() as db:
+    with request.state.gateway_pool.connection() as db:
         # Reauthorize after parsing so a revoked or rotated key cannot insert.
         account, token_hash = credentials
         return documents.store(db, account, token_hash, text)
@@ -348,7 +334,7 @@ async def upload(request: Request, credentials=Depends(upload_credentials)):
         if len(data) + len(chunk) > documents.MAX_UPLOAD:
             raise HTTPException(413, "Upload exceeds 2 MiB")
         data.extend(chunk)
-    return await run_in_threadpool(save_upload, credentials, data, mime)
+    return await run_in_threadpool(save_upload, request, credentials, data, mime)
 
 
 @app.delete("/documents/{key}")
@@ -408,7 +394,7 @@ def send(body: Annotated[Send, Body(media_type=MEDIA)], agent=Depends(buyer), db
 
 
 @app.post("/tasks/{job_id}/cancel", response_model=wire.Task, response_model_exclude_unset=True)
-def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
+def cancel(job_id: UUID, request: Request, agent=Depends(buyer), db=Depends(get_db)):
     job = db.execute(
         """SELECT * FROM jobs WHERE id=%s AND transport='inbox'
         AND buyer_account=%s FOR UPDATE""",
@@ -419,6 +405,12 @@ def cancel(job_id: UUID, agent=Depends(buyer), db=Depends(get_db)):
     if job["state"] == "OPEN":
         reason = "Canceled before reservation"
         close(db, job_id, "CANCELED", reason, job["bids"])
+        controls.record_audit(
+            db, actor=agent, workspace=agent.split(":", 1)[0] if ":" in agent else None,
+            action="task.cancel", target=str(job_id), reason=reason,
+            before={"state": "OPEN"}, after={"state": "CANCELED"},
+            correlation_id=correlation_id(request),
+        )
         job.update(state="CANCELED", reason=reason)
     elif job["state"] != "CANCELED":
         raise HTTPException(409, "Job is no longer open")
@@ -517,6 +509,10 @@ def respond(
     agent=Depends(identity),
     db=Depends(get_db),
 ):
+    # Suspension takes the exclusive workspace gate before locking held jobs.
+    # A counter acceptance must enter that same gate before its job lock.
+    if isinstance(body, Decision) and body.accept and ":" in agent:
+        controls.lock_workspace_shared(db, agent.split(":", 1)[0])
     job = db.execute(
         "SELECT * FROM jobs WHERE id=%s AND transport='inbox' FOR UPDATE", (job_id,)
     ).fetchone()
@@ -666,27 +662,6 @@ class ReasonBody(Strict):
         return value
 
 
-class RequiredReason(Strict):
-    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
-
-    @field_validator("reason")
-    @classmethod
-    def no_nul_reason(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("Invalid reason")
-        return value
-
-
-class AwardsControl(RequiredReason):
-    paused: StrictBool
-    model_config = ConfigDict(json_schema_extra={"examples": [{"paused": True, "reason": "Incident drill"}]})
-
-
-class SuspensionControl(RequiredReason):
-    suspended: StrictBool
-    model_config = ConfigDict(json_schema_extra={"examples": [{"suspended": False, "reason": "Review complete"}]})
-
-
 @app.get("/developer/starters/{language}")
 def download_starter(language: Literal["python", "typescript"]):
     filename = {"python": "seller.py", "typescript": "seller.ts"}[language]
@@ -795,9 +770,10 @@ def claim_invite(request: Request,
     return invitations.claim(db, auth.credentials, correlation_id(request))
 
 
-@app.get("/ready")
+@app.get("/ready", response_model=wire.Readiness)
 def ready(db=Depends(get_db)):
-    """Verify database connectivity and required schema before accepting traffic."""
+    """Check the synthetic verification key, database schema and trial configuration."""
+    check_answer_key()
     if contract.trial():
         if cognito.enabled():
             cognito.configuration()
@@ -806,11 +782,15 @@ def ready(db=Depends(get_db)):
         else:
             admin_auth.configuration()
     if not db.execute(
-        """SELECT to_regclass('seller_invites') IS NOT NULL AND EXISTS (
+        """SELECT to_regclass('migrations') IS NOT NULL
+        AND to_regclass('seller_invites') IS NOT NULL AND EXISTS (
             SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('jobs')
             AND attname='layout_id' AND NOT attisdropped
         ) AS ready"""
     ).fetchone()["ready"]:
+        raise HTTPException(503, "Database migration required")
+    applied = {row["name"] for row in db.execute("SELECT name FROM migrations")}
+    if not MIGRATIONS or any(path.name not in applied for path in MIGRATIONS):
         raise HTTPException(503, "Database migration required")
     return {"ready": True}
 
@@ -876,12 +856,7 @@ def manage(
     reason = body.reason.strip() if body and body.reason else None
     before = {"role": target["role"], "revoked": target["revoked"], "paused": target["paused"]}
     if action == "rotate":
-        token = token_urlsafe(32)
-        db.execute(
-            """UPDATE principals SET token_hash=%s, revoked=false, heartbeat=NULL,
-            expires_at=clock_timestamp()+interval '24 hours' WHERE account=%s""",
-            (digest(token), account),
-        )
+        token = rotate_credential(db, owner["workspace"], account, target["role"])
         controls.record_audit(
             db,
             actor=agent,
@@ -889,7 +864,7 @@ def manage(
             action="principal.rotate",
             target=account,
             before=before,
-            after={**before, "revoked": False},
+            after={**before, "revoked": False, "hours": ROTATION_HOURS},
             reason=reason,
             correlation_id=correlation_id(request),
         )
@@ -984,9 +959,7 @@ def workspace_activity(agent=Depends(buyer), db=Depends(get_db)):
 
 @app.get("/workspace")
 def workspace(agent=Depends(buyer), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    grant = principal(db, agent, "buyer")
+    grant = operations.snapshot_principal(db, agent, "buyer")
     balance = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()
     totals = db.execute(
         """SELECT coalesce(sum(reserved),0) AS held,
@@ -1025,9 +998,7 @@ def workspace(agent=Depends(buyer), db=Depends(get_db)):
 
 @app.get("/seller/workspace")
 def seller_workspace(agent=Depends(identity), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    actor = principal(db, agent, "seller")
+    actor = operations.snapshot_principal(db, agent, "seller")
     credits = db.execute("SELECT credits FROM accounts WHERE id=%s", (agent,)).fetchone()[
         "credits"
     ]
@@ -1126,15 +1097,13 @@ def operations_audit(
     agent=Depends(identity),
     db=Depends(get_db),
 ):
-    return operations.list_audit(db, agent, limit=limit, before_id=before_id)
+    workspace = operations.audited_workspace(db, agent)
+    return operations.audit_page(db, workspace=workspace, limit=limit, before_id=before_id)
 
 
 @app.get("/operations/reconciliation")
 def operations_reconciliation(agent=Depends(identity), db=Depends(get_db)):
-    actor, _ = operations.reader(db, agent)
-    if actor["role"] not in ("owner", "auditor"):
-        raise HTTPException(403, "Owner or auditor required")
-    return controls.reconcile_workspace(db, actor["workspace"])
+    return controls.reconcile_workspace(db, operations.audited_workspace(db, agent))
 
 
 def _normalize_utc(value: datetime | None) -> datetime | None:
@@ -1244,183 +1213,7 @@ def objectives(
     return body
 
 
-@app.get(
-    "/operator/overview", response_model=wire.OperatorOverview, tags=["Operator"],
-    description=OPERATOR_ACCESS + "Read a consistent platform snapshot with all-time workspace totals, buyer and seller status and up to 100 recent jobs. Excludes invoice contents and bids.",
-)
-def operator_overview(request: Request, agent=Depends(identity), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    principal(db, agent, "operator")
-    global_state = controls.system_status(db)
-    reconciliation = controls.reconcile_all(db)
-    reconcile_by_ws = {r["workspace"]: r for r in reconciliation["workspaces"]}
-    workspaces = db.execute(
-        """SELECT p.workspace, p.account AS buyer_account, a.credits,
-                  COALESCE(wc.suspended, false) AS suspended, wc.reason AS suspended_reason,
-                  COALESCE(sum(j.reserved), 0) AS held,
-                  count(j.id) FILTER (WHERE j.state IN ('OPEN','RESERVED')) AS active_jobs,
-                  count(j.id) FILTER (WHERE j.state='PAID') AS paid,
-                  count(j.id) FILTER (WHERE j.state='REFUNDED') AS refunded,
-                  count(j.id) FILTER (WHERE j.state='UNMATCHED') AS unmatched,
-                  count(j.id) FILTER (WHERE j.state='UNFUNDED') AS unfunded,
-                  count(j.id) FILTER (WHERE j.state='CANCELED') AS canceled,
-                  count(j.id) FILTER (WHERE j.state='RESERVED'
-                      AND COALESCE(j.review_until, j.deadline_at)<=now()) AS overdue_jobs
-           FROM principals p
-           JOIN accounts a ON a.id=p.account
-           LEFT JOIN workspace_controls wc ON wc.workspace=p.workspace
-           LEFT JOIN jobs j ON j.buyer_account=p.account AND j.transport='inbox'
-           WHERE p.role='buyer'
-           GROUP BY p.workspace, p.account, a.credits, wc.suspended, wc.reason
-           ORDER BY p.workspace"""
-    ).fetchall()
-    for ws in workspaces:
-        rec = reconcile_by_ws.get(ws["workspace"], {"ok": True, "discrepancies": []})
-        ws["reconciled"] = rec["ok"]
-        ws["discrepancy_count"] = len(rec["discrepancies"])
-    activity_snapshot = operations.operator_activity(db)
-    if reconciliation["ok"]:
-        cognito.confirm_access(db, request)
-    return {
-        "controls": global_state,
-        "reconciled": reconciliation["ok"],
-        "workspaces": workspaces,
-        **activity_snapshot,
-    }
-
-
-@app.get(
-    "/operator/audit", response_model=wire.OperatorAudit, tags=["Operator"],
-    description=OPERATOR_ACCESS + "List audit events in descending ID order. Filter by workspace or omit the filter to include platform events. Pass next_before_id as before_id to continue.",
-)
-def operator_audit(
-    workspace: str | None = Query(default=None, pattern=NAME),
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    before_id: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
-    agent=Depends(identity),
-    db=Depends(get_db),
-):
-    principal(db, agent, "operator")
-    clauses = []
-    params: list[Any] = []
-    if workspace is not None:
-        clauses.append("workspace=%s")
-        params.append(workspace)
-    if before_id is not None:
-        clauses.append("id < %s")
-        params.append(before_id)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    params.append(limit)
-    rows = db.execute(
-        f"""SELECT id, at, actor, workspace, action, target, before_state, after_state,
-                   reason, correlation_id
-            FROM audit_events {where}
-            ORDER BY id DESC LIMIT %s""",
-        params,
-    ).fetchall()
-    return {
-        "events": rows,
-        "next_before_id": rows[-1]["id"] if len(rows) == limit else None,
-    }
-
-
-@app.get(
-    "/operator/reconciliation", response_model=wire.OperatorReconciliation, tags=["Operator"],
-    description=OPERATOR_ACCESS + "Check account balances and job transfers, including local-demo. Inspect ok and discrepancies even on HTTP 200. This check does not repair data.",
-)
-def operator_reconciliation(agent=Depends(identity), db=Depends(get_db)):
-    db.rollback()
-    db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    principal(db, agent, "operator")
-    return controls.reconcile_all(db)
-
-
-@app.put(
-    "/operator/awards", response_model=wire.AwardStatus, tags=["Operator"],
-    description=OPERATOR_ACCESS + "Pause or resume new awards across all workspaces. Existing reservations remain in place and refunds continue. The reason is audited.",
-)
-def operator_awards(
-    body: AwardsControl,
-    request: Request,
-    agent=Depends(identity),
-    db=Depends(get_db),
-):
-    principal(db, agent, "operator")
-    before = db.execute(
-        "SELECT awards_paused, paused_reason FROM system_controls WHERE id=1 FOR UPDATE"
-    ).fetchone()
-    db.execute(
-        """UPDATE system_controls
-           SET awards_paused=%s, paused_reason=%s, updated_by=%s, updated_at=clock_timestamp()
-           WHERE id=1""",
-        (body.paused, body.reason.strip(), agent),
-    )
-    controls.record_audit(
-        db,
-        actor=agent,
-        action="operator.awards_paused" if body.paused else "operator.awards_resumed",
-        target="system",
-        before=before,
-        after={"awards_paused": body.paused, "paused_reason": body.reason.strip()},
-        reason=body.reason.strip(),
-        correlation_id=correlation_id(request),
-    )
-    return controls.system_status(db)
-
-
-@app.put(
-    "/operator/workspaces/{workspace}/suspension", response_model=wire.SuspensionStatus, tags=["Operator"],
-    description=OPERATOR_ACCESS + "Suspend or restore one workspace. Suspension refunds all reserved jobs immediately. Restoration cannot reverse refunds. The reason is audited.",
-)
-def operator_suspend(
-    workspace: str,
-    body: SuspensionControl,
-    request: Request,
-    agent=Depends(identity),
-    db=Depends(get_db),
-):
-    principal(db, agent, "operator")
-    if not re.fullmatch(NAME, workspace):
-        raise HTTPException(422, "Invalid workspace")
-    if not db.execute(
-        "SELECT 1 FROM principals WHERE workspace=%s AND role<>'operator' LIMIT 1", (workspace,)
-    ).fetchone():
-        raise HTTPException(404, "Unknown workspace")
-    # Serialize even the first suspension, when there is no row to lock.
-    db.execute("SELECT pg_advisory_xact_lock(1, hashtext(%s))", (workspace,))
-    before = controls.workspace_status(db, workspace)
-    db.execute(
-        """INSERT INTO workspace_controls (workspace, suspended, reason, updated_by, updated_at)
-           VALUES (%s, %s, %s, %s, clock_timestamp())
-           ON CONFLICT (workspace) DO UPDATE
-           SET suspended=EXCLUDED.suspended, reason=EXCLUDED.reason,
-               updated_by=EXCLUDED.updated_by, updated_at=EXCLUDED.updated_at""",
-        (workspace, body.suspended, body.reason.strip(), agent),
-    )
-    if body.suspended:
-        # Closing the assignments also closes inbox, private input and delivery
-        # access. Lock all jobs before touching their accounts.
-        holds = db.execute(
-            """SELECT j.* FROM jobs j JOIN principals p ON p.account=j.buyer_account
-               WHERE p.workspace=%s AND j.state='RESERVED'
-               ORDER BY j.id FOR UPDATE OF j""",
-            (workspace,),
-        ).fetchall()
-        for job in holds:
-            settle(db, job, None, suspended=True)
-    controls.record_audit(
-        db,
-        actor=agent,
-        workspace=workspace,
-        action="operator.workspace_suspended" if body.suspended else "operator.workspace_restored",
-        target=workspace,
-        before={"suspended": before["suspended"], "reason": before["reason"]},
-        after={"suspended": body.suspended, "reason": body.reason.strip()},
-        reason=body.reason.strip(),
-        correlation_id=correlation_id(request),
-    )
-    return controls.workspace_status(db, workspace)
+app.include_router(operator_routes.router)
 
 
 class Processing(Strict):

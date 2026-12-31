@@ -9,7 +9,7 @@ import secrets
 
 from fastapi import HTTPException
 
-from backend.controls import awards_block_reason, reconcile_workspace, record_audit
+from backend.controls import awards_block_reason, check_buyer_reconciliation, daily_spend, record_audit
 
 SKILL = "invoice.extract.v1"
 NAME = r"^[A-Za-z][A-Za-z0-9_-]{0,39}$"
@@ -17,6 +17,20 @@ NAME = r"^[A-Za-z][A-Za-z0-9_-]{0,39}$"
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+ROTATION_HOURS = 24
+
+
+def rotate_credential(db, workspace, account, role):
+    token = secrets.token_urlsafe(32)
+    updated = db.execute(
+        """UPDATE principals SET token_hash=%s, revoked=false, heartbeat=NULL,
+        expires_at=clock_timestamp()+%s*interval '1 hour'
+        WHERE workspace=%s AND account=%s AND role=%s""",
+        (digest(token), ROTATION_HOURS, workspace, account, role),
+    )
+    return token if updated.rowcount else None
 
 
 def provision(db, workspace, name, role, per_job=10, daily=100, capacity=1, skill=SKILL, hours=24):
@@ -49,7 +63,7 @@ def principal(db, account, role=None):
     return row
 
 
-def seller_health(db, workspace):
+def seller_health(db, workspace, *, excluded=()):
     """Separate active seller heartbeats from offer eligibility and capacity."""
     return db.execute("""
         SELECT count(*) AS eligible,
@@ -58,7 +72,8 @@ def seller_health(db, workspace):
                    WHERE seller=p.account AND state='RESERVED')) AS free
           FROM principals p WHERE workspace=%s AND role='seller'
           AND NOT paused AND NOT revoked AND expires_at>clock_timestamp()
-    """, (workspace,)).fetchone()
+          AND account <> ALL(%s::text[])
+    """, (workspace, list(excluded))).fetchone()
 
 
 def discover(db, workspace, skill=SKILL):
@@ -99,51 +114,47 @@ def award_permission(db, job, seller, price):
     ).fetchone()
     if not grant or price > grant["per_job"]:
         return "Spending grant unavailable"
-    reconciliation = reconcile_workspace(db, grant["workspace"])
-    if not reconciliation["ok"]:
-        record_audit(
-            db,
-            actor="system",
-            workspace=grant["workspace"],
-            action="reconciliation.blocked",
-            target=buyer,
-            after={"discrepancy_count": len(reconciliation["discrepancies"])},
-            reason="Accounting discrepancy detected before reservation",
-        )
+    if not check_buyer_reconciliation(
+        db, grant["workspace"], buyer, reason="Accounting discrepancy detected before reservation"
+    ):
         return "Accounting discrepancy detected"
     if seller not in {row["id"] for row in discover(db, grant["workspace"], job["skill"])}:
         return "Seller unavailable"
-    spent = db.execute(
-        """SELECT COALESCE(sum(price),0) AS spent FROM jobs
-        WHERE buyer_account=%s AND state IN ('RESERVED','PAID')
-        AND reserved_at>=date_trunc('day',clock_timestamp(),'UTC')""",
-        (buyer,),
-    ).fetchone()["spent"]
+    spent = daily_spend(db, buyer)
     if spent + price > grant["daily"]:
         return "Daily spending cap reached"
     return None
 
 
-if __name__ == "__main__":
+def main(argv=None):
     from backend.main import connect, initialize
 
     parser = argparse.ArgumentParser(description="Provision one sandbox workspace principal")
     parser.add_argument("workspace")
     parser.add_argument("--role", choices=("owner", "operator", "auditor"), default="owner")
     parser.add_argument("--name")
-    parser.add_argument("--rotate", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--rotate", action="store_true",
+        help="Replace the key for 24 hours, clear revocation and heartbeat, and preserve pauses.",
+    )
+    args = parser.parse_args(argv)
     if os.getenv("MIGRATE_ON_STARTUP", "1") != "0":
         initialize()
     principal_name = args.name or args.role
     with connect() as db:
+        account = f"{args.workspace}:{principal_name}"
+        before = None
         if args.rotate:
-            owner = {"token": secrets.token_urlsafe(32)}
-            if not db.execute(
-                """UPDATE principals SET token_hash=%s,expires_at=clock_timestamp()+interval '7 days'
-                WHERE workspace=%s AND role=%s AND account=%s""",
-                (digest(owner["token"]), args.workspace, args.role, f"{args.workspace}:{principal_name}"),
-            ).rowcount:
+            before = db.execute(
+                """SELECT role, revoked, paused FROM principals
+                   WHERE workspace=%s AND account=%s AND role=%s FOR UPDATE""",
+                (args.workspace, account, args.role),
+            ).fetchone()
+            if not before:
+                parser.error("Unknown principal")
+            token = rotate_credential(db, args.workspace, account, args.role)
+            owner = {"token": token}
+            if token is None:
                 parser.error("Unknown principal")
         else:
             owner = provision(db, args.workspace, principal_name, args.role, hours=168)
@@ -152,8 +163,15 @@ if __name__ == "__main__":
             actor=f"cli:uid:{os.geteuid()}",
             workspace=args.workspace,
             action="principal.rotate" if args.rotate else "principal.register",
-            target=f"{args.workspace}:{principal_name}",
-            after={"role": args.role, "hours": 168},
+            target=account,
+            before=before,
+            after={**before, "revoked": False, "hours": ROTATION_HOURS} if before else {
+                "role": args.role, "hours": 168,
+            },
             correlation_id=str(uuid4()),
         )
     print(owner["token"])
+
+
+if __name__ == "__main__":
+    main()

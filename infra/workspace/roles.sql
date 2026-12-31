@@ -28,10 +28,10 @@ GRANT UPDATE (credits) ON accounts TO exchange_gateway, exchange_worker;
 -- PostgreSQL row locks require UPDATE on at least one column.
 GRANT UPDATE (heartbeat) ON principals TO exchange_worker;
 GRANT UPDATE (updated_at) ON system_controls TO exchange_worker;
-GRANT SELECT ON audit_events, seller_invites, rate_limits TO exchange_gateway;
+GRANT SELECT ON migrations, audit_events, seller_invites, rate_limits TO exchange_gateway;
 GRANT INSERT ON accounts, invoices, jobs, principals, seller_invites, rate_limits,
     workspace_controls TO exchange_gateway;
 GRANT UPDATE ON principals, seller_invites, rate_limits, system_controls,
     workspace_controls TO exchange_gateway;
-GRANT SELECT, INSERT, DELETE, UPDATE (confirmed_at) ON browser_sessions TO exchange_gateway;
+GRANT SELECT, INSERT, DELETE, UPDATE (confirmed_at, expires_at) ON browser_sessions TO exchange_gateway;
 COMMIT;

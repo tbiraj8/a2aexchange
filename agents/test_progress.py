@@ -21,6 +21,8 @@ class ProgressTests(unittest.TestCase):
         reports = []
         replies = []
         finished = Event()
+        times = {}
+        started = time.monotonic()
 
         def assignment(prompt_id, job):
             payload = dict(
@@ -60,9 +62,10 @@ class ProgressTests(unittest.TestCase):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path.endswith("/processing"):
                     job = body["assignment_id"]
+                    times[job] = time.monotonic() - started
                     reports.append(job)
                     if job == "slow":
-                        finished.wait(6)  # Never respond before the progress timeout.
+                        finished.wait(15)  # Never respond before the progress timeout.
                         return
                     self.respond({"busy": 503, "closed": 409, "missing": 404, "denied": 403}[job], {})
                 else:
@@ -74,16 +77,25 @@ class ProgressTests(unittest.TestCase):
             env = dict(PATH=os.environ["PATH"], AGENT_ID="test:North", TOKEN="test",
                        QUOTE="8", ETA="5", EXCHANGE_URL=f"http://127.0.0.1:{server.server_port}")
             with subprocess.Popen(command, cwd=Path(__file__).parent, env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as seller:
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as seller:
                 try:
                     server.timeout = 0.1
-                    deadline = time.monotonic() + 4
-                    while time.monotonic() < deadline and seller.poll() is None:
+                    # Give subprocess startup its own budget. Measure the stalled
+                    # report separately so a longer startup cannot mask a blocked inbox.
+                    while time.monotonic() - started < 10 and seller.poll() is None:
                         server.handle_request()
-                        if finished.is_set():
+                        if finished.is_set() or time.monotonic() - started > times.get("slow", 10) + 2:
                             break
                 finally:
                     finished.set()
-                    seller.terminate()
-        self.assertEqual(reports, ["busy", "closed", "missing", "slow", "denied"])
-        self.assertEqual(replies, [(1, "delivery"), (2, "offer"), (5, "delivery")])
+                    status = seller.poll()
+                    if status is None:
+                        seller.terminate()
+                    _, stderr = seller.communicate(timeout=3)
+        version = subprocess.check_output([command[0], "--version"], text=True).strip()
+        # The child receives only synthetic data. Omit its test token and local URL.
+        error = stderr.decode(errors="replace").replace(env["TOKEN"], "***").replace(env["EXCHANGE_URL"], "<gateway>")
+        diagnostic = f"{version}, exit before cleanup={status}, times={times}, stderr={error[-500:]}"
+        self.assertEqual(reports, ["busy", "closed", "missing", "slow", "denied"], diagnostic)
+        self.assertEqual(replies, [(1, "delivery"), (2, "offer"), (5, "delivery")], diagnostic)
+        self.assertLess(times["denied"] - times["slow"], 2, diagnostic)

@@ -10,7 +10,7 @@ import httpx
 
 from backend.extractors import Provider, Result, configure, extract
 from backend.routing import rank_offers
-from backend.policies import ANSWERS, FIXTURES, RESPONSES, SELLERS, negotiate, verify
+from backend.policies import answers, FIXTURES, responses, SELLERS, negotiate, verify
 
 
 # Synthetic offers, independent of actual provider billing and measured latency.
@@ -25,13 +25,13 @@ def offer(provider):
 def evaluate(key, provider, price, result, deadline):
     status = result.status
     if status == "delivered":
-        failures = [c["field"] for c in verify(ANSWERS[key], result.fields) if not c["ok"]]
+        failures = [c["field"] for c in verify(answers()[key], result.fields) if not c["ok"]]
         status = "correct" if not failures else "mismatch"
     if result.elapsed_ms >= deadline * 1000 and status != "timeout":
         status = "late"
     cost = None
     if provider.rates and result.tokens:
-        cost = sum(n * rate for n, rate in zip(result.tokens, provider.rates))
+        cost = sum(n * rate for n, rate in zip(result.tokens, provider.rates, strict=True))
     return dict(
         invoice=key,
         provider=provider.name,
@@ -83,7 +83,7 @@ async def compare(client, providers, limit, budget, deadline, live=False):
         winner = ranking[0] if ranking else None
         unmatched = dict(invoice=key, outcome="unmatched")
         selected = unmatched
-        for provider, bid in zip(providers, offers):
+        for provider, bid in zip(providers, offers, strict=True):
             accepted = negotiate([bid.copy()], budget, deadline)
             if not accepted:
                 rows[provider.name].append(unmatched)
@@ -91,7 +91,7 @@ async def compare(client, providers, limit, budget, deadline, live=False):
             if live:
                 result = await extract(client, provider, invoices[key], deadline)
             else:
-                result = Result("delivered", bid["eta"] * 1000, RESPONSES[key])
+                result = Result("delivered", bid["eta"] * 1000, responses()[key])
             row = evaluate(key, provider, accepted["counter"], result, deadline)
             rows[provider.name].append(row)
             if winner and winner["id"] == bid["id"]:
@@ -107,7 +107,7 @@ async def compare(client, providers, limit, budget, deadline, live=False):
         deadline_seconds=deadline,
         providers={
             p.name: dict(model=p.model, offer=b, rates_nanodollars=p.rates)
-            for p, b in zip(providers, offers)
+            for p, b in zip(providers, offers, strict=True)
         },
         calls=sum("elapsed_ms" in r for group in rows.values() for r in group) if live else 0,
         direct={name: summary(group) for name, group in rows.items()},

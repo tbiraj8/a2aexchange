@@ -1,17 +1,22 @@
-"""Workspace-only read models. Never serialize raw prompts, checks or principals."""
+"""Dashboard read models. Never serialize raw prompts, checks or principals."""
 
 from fastapi import HTTPException
 
 from backend.activity import STAGE_SQL, activity
 from backend.controls import reconcile_workspace, system_status, workspace_status
 from backend.registry import principal
+from backend.routing import SELLER_SAMPLE_SQL
 
 
-def reader(db, account):
+def snapshot_principal(db, account, role=None):
     # All dashboard panels must describe a single committed snapshot.
     db.rollback()
     db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-    actor = principal(db, account)
+    return principal(db, account, role)
+
+
+def reader(db, account):
+    actor = snapshot_principal(db, account)
     if actor["role"] not in ("buyer", "owner", "auditor"):
         raise HTTPException(403, "Buyer, owner or auditor required")
     buyer = db.execute(
@@ -27,13 +32,13 @@ def reader(db, account):
 
 def performance(db, workspace, buyer):
     return db.execute(
-        """WITH samples AS (
+        f"""WITH samples AS (
             SELECT j.seller, j.state, j.reason,
                    ceil(extract(epoch FROM coalesce(d.replied_at,t.at)-j.reserved_at)*1000) AS ms
             FROM jobs j JOIN transfers t ON t.job_id=j.id AND t.phase='SETTLE'
             LEFT JOIN prompts d ON d.job_id=j.id AND d.kind='input' AND d.recipient=j.seller
             WHERE j.buyer_account=%s AND t.at >= now()-interval '24 hours'
-              AND j.reason NOT IN ('Review expired','Review rejected')
+              AND {SELLER_SAMPLE_SQL}
         ), scores AS (
             SELECT seller, count(*) AS settled, count(*) FILTER (WHERE state='PAID') AS paid,
                    count(*) FILTER (WHERE state='REFUNDED') AS refunds,
@@ -61,6 +66,7 @@ def reliability(db, buyer):
     rows = db.execute(
         """WITH samples AS (
           SELECT j.id,j.seller,j.target_pct,x.metric,x.started,x.finished,x.limit_ms,
+                 j.reason,t.at AS settled_at,
                  x.started+x.limit_ms*interval '1 millisecond' AS due
           FROM jobs j JOIN prompts a ON a.job_id=j.id AND a.kind='award'
           LEFT JOIN transfers t ON j.id=t.job_id AND t.phase='SETTLE'
@@ -74,6 +80,10 @@ def reliability(db, buyer):
         ), measured AS (
           SELECT *,coalesce(finished<=due,false) AS met FROM samples
           WHERE due<=now() AND due>=now()-interval '24 hours'
+            -- A suspension closes outstanding prompts. Keep replies and already-due misses.
+            AND NOT (metric='ack' AND finished IS NULL
+                     AND reason IS NOT DISTINCT FROM 'Workspace suspended by operator'
+                     AND settled_at < due)
         ), ranked AS (
           SELECT *,count(*) OVER (PARTITION BY metric,limit_ms,target_pct) AS total,
                  count(*) FILTER (WHERE met) OVER (PARTITION BY metric,limit_ms,target_pct) AS within,
@@ -220,20 +230,29 @@ def list_jobs(db, account, *, limit=50, before_id=None, state=None, seller=None,
     }
 
 
-def list_audit(db, account, *, limit=50, before_id=None):
+def audited_workspace(db, account):
     actor, _ = reader(db, account)
     if actor["role"] not in ("owner", "auditor"):
         raise HTTPException(403, "Owner or auditor required")
-    clauses = ["workspace=%s"]
-    params = [actor["workspace"]]
+    return actor["workspace"]
+
+
+def audit_page(db, *, workspace, limit, before_id):
+    """Read the authorized scope. Only platform operators may request all workspaces."""
+    clauses = []
+    params = []
+    if workspace is not None:
+        clauses.append("workspace=%s")
+        params.append(workspace)
     if before_id is not None:
         clauses.append("id < %s")
         params.append(before_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     params.append(limit)
     rows = db.execute(
         f"""SELECT id, at, actor, workspace, action, target, before_state, after_state,
                    reason, correlation_id
-            FROM audit_events WHERE {' AND '.join(clauses)}
+            FROM audit_events {where}
             ORDER BY id DESC LIMIT %s""",
         params,
     ).fetchall()

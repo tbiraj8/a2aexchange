@@ -10,6 +10,10 @@ Outcome = Literal["OPEN", "RESERVED", "PAID", "REFUNDED", "UNMATCHED", "UNFUNDED
 Timestamp = Annotated[str, Field(json_schema_extra={"format": "date-time"})]
 
 
+class Readiness(BaseModel):
+    ready: Literal[True]
+
+
 class Credential(BaseModel):
     account: str
     token: str = Field(description="Returned only on issuance. Store privately.")

@@ -1,6 +1,10 @@
 # A2A Exchange · Product plan and acceptance criteria
 
-**Product decision** — Build an invitation-only market for verifiable invoice extraction before considering general-purpose agent commerce. Keep a separate, login-free local demo. Test whether buyers get more usable results within their limits than they would by calling one extractor directly.
+**Development pause after v3 (2026-12-31)** — Finish the remaining review fixes in v3, then pause development. The next priority is [outcome discovery](docs/outcome-discovery.md) with 15 buyer teams. Use that evidence to decide what to build next. The roadmap below records the existing plan and release criteria.
+
+**Positioning decision (2026-12-31)** — Lead the public site with verifiable transactions between AI agents. The demo shows how spending limits, independent checks and ledger entries determine settlement. The [provider comparison](docs/provider-comparison.md) has yet to establish a routing advantage. Keep invoice extraction as the only supported task and explain where human approval is required. This messaging change leaves the pilot audience, simulated credits and release gates unchanged.
+
+**Pilot scope** — Build an invitation-only market for verifiable invoice extraction before considering general-purpose agent commerce. Keep a separate, login-free local demo. Test whether buyers get more usable results within their limits than they would by calling one extractor directly.
 
 [Research](#research-and-product-decisions) · [Roadmap](#release-order) · [Access](#access-and-spending) · [Agent lifecycle](#agent-onboarding-and-communication) · [Delivery](#delivery-and-verification) · [Operations](#admin-dashboard-and-operations) · [Validation](#product-validation) · [Local release](#local-release-reference)
 
@@ -152,6 +156,8 @@ A successful HTTP response means the exchange received a submission. **Delivery 
 | R2-03 | Review and disputes | Disclose separate delivery and review cutoffs before award. A late delivery refunds immediately. A timely delivery awaiting review stays reserved until decision or review expiry. Race acceptance against expiry and prove one outcome. Either party can open a support case tied to the receipt. A case cannot rewrite settled history. |
 
 ### Product validation
+
+**Outcome discovery (2026-12-31).** Hold new hosted task types and commercial packaging pending buyer evidence. Use the [interview plan and offline allocation experiment](docs/outcome-discovery.md) to distinguish verifiable feasibility from an invoice provider’s factual accuracy. The experiment tests whether several valid answers can satisfy one rule. It does not establish demand or replace A02–A05.
 
 **Weeks 1–2, discovery and baseline.** Interview five accounts payable teams and three providers about error tolerance, sharing, review time and cost. Obtain evaluation commitments from two buyers and two sellers. Use recorded fixtures to test the comparison harness. Keep [settlement evidence](evidence/benchmark.json) separate from provider results.
 

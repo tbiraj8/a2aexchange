@@ -6,7 +6,7 @@ The rollout targets the existing operator-restricted `app.a2aexchange.net` works
 
 ## Create
 
-Run from the repository root with the dependencies in `infra/requirements.txt`, the AWS CLI and an authorized temporary AWS session. Verify the account before running the commands. The deployment identity needs CloudFormation stack lifecycle access and permission to manage the template's Cognito resources. Configuration reads the pool, MFA settings, client and invited users, then uses the existing Lightsail SSH helper. No AWS credentials are sent to the application.
+Run from the repository root with the dependencies in [the infrastructure lock](../../CONTRIBUTING.md#locked-python-environments), the AWS CLI and an authorized temporary AWS session. Verify the account before running the commands. The deployment identity needs CloudFormation stack lifecycle access and permission to manage the template's Cognito resources. Configuration reads the pool, MFA settings, client and invited users, then uses the existing Lightsail SSH helper. No AWS credentials are sent to the application.
 
 **The --invite option sends invitation emails.** Only use approved, distinct recipient addresses. The script prompts privately, creates a stack named `a2aexchange-identity`, prints its ARN and waits. The ARN identifies this exact stack throughout its lifecycle. Keep it with the private deployment inventory.
 
@@ -57,9 +57,26 @@ sh infra/workspace/ssh.sh 'cd exchange && sudo docker compose exec -T gateway py
 
 The gateway starts an [authorization code flow with PKCE](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html) and requests fresh login. It checks the browser-bound state, exchanges the code server-side, and validates the RS256 signature, issuer, app client, token type, nonce, expiry, subject and recent authentication time. MFA is enforced by the dedicated pool. Recheck the pool settings after configuration changes. The configured subject binds the human to one existing exchange principal. Email and browser-selected roles never grant access.
 
-The gateway discards provider tokens after verification. It stores a hash of an opaque session cookie and requires a separate request token for protected API calls. Sessions last at most five minutes from authentication. Renewal requires a new sign-in. Logout deletes the database session and clears the managed login session through [Cognito logout](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html). Session rows are excluded from scheduled exports.
+The gateway discards provider tokens after verification. It stores a hash of an opaque session cookie and requires a separate request token for protected API calls. Logout deletes the database session and clears the managed login session through [Cognito logout](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html). Session rows are excluded from scheduled exports.
 
-Agent clients retain scoped keys. With Cognito enabled, owner and operator keys cannot authenticate API requests. Existing trial grants initially last seven days. Follow the existing credential renewal process for preview accounts. For the platform operator, use the registry rotation command on the host and discard the unused key with stdout redirected to /dev/null. Do not renew revoked accounts. Key rotation, local revocation and grant expiry invalidate browser access. A Cognito-only disable or pool deletion can leave existing sessions valid for up to five minutes. For immediate removal also revoke the exchange principal or invalidate its sessions.
+Agent clients retain scoped keys. With Cognito enabled, owner and operator keys cannot authenticate API requests. Existing trial grants initially last seven days. Follow the existing credential renewal process for preview accounts. For the platform operator, use the registry rotation command on the host and discard the unused key with stdout redirected to /dev/null. Do not renew revoked accounts. Key rotation, local revocation and grant expiry invalidate browser access. Disabling only the Cognito user or deleting the pool can leave active dashboard access in place for up to eight hours. For immediate removal also revoke the exchange principal or invalidate its sessions.
+
+## Browser session policy
+
+| Role | Maximum from authentication | Idle timeout | Administrative writes |
+| --- | --- | --- | --- |
+| Owner and operator | 8 hours | 30 minutes | MFA sign-in less than 5 minutes old |
+| Buyer | 5 minutes or earlier ID token expiry | No renewal | No administrative access |
+
+Cognito ID token expiry is checked at sign-in. Admin monitoring uses a separate server session so it can continue after that token expires. PostgreSQL evaluates MFA freshness, idle and maximum deadlines. The dashboard follows shortened and extended deadlines and warns two minutes before expiry. Clicks, key presses and scrolling in a visible tab renew the idle deadline at most once every 15 seconds. Background refreshes and simply leaving the tab open do not renew it. Activity in one tab also updates the shared browser session. The original authentication time and exchange grant expiry limit every renewal.
+
+After five minutes, monitoring continues. When the gateway reports `reauth_required`, the dashboard offers **Sign in again with MFA** before editing. Older poll responses, including authorization errors, cannot supersede a newer applied session. A protected change prompts you to sign in again with Cognito and your authenticator. Cancel to keep monitoring. If you continue, review the current state and resubmit the change after login. Unsaved input is discarded and no request is replayed. The five-minute rollout verification window is independent of the session length.
+
+### Upgrade and rollback
+
+Apply migration `015_session_activity.sql` and the matching `roles.sql` through the workspace rollout before serving the new gateway and dashboard. Only the gateway needs the extra column update privilege on `browser_sessions.expires_at`. The original authentication time is read-only after insertion. Existing sessions expire on their old schedule and require another sign-in for writes or renewal. Cognito token lifetimes and pool settings stay unchanged.
+
+Check both admin dashboards in separate profiles. After five minutes verify that reading still works and a change requests fresh authentication. Leave a profile idle and check that it signs out after 30 minutes. For rollback, stop gateway traffic, clear the ephemeral `browser_sessions` rows before starting the old build, and reapply the matching grants. This prevents the old gateway from accepting longer sessions without checking MFA freshness. The nullable migration column can remain in place.
 
 ## Remove
 

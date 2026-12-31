@@ -1,5 +1,7 @@
+import SessionWarning from "./SessionWarning";
+import Brand from "./Brand";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import Operator from "./Operator";
 import Operations from "./Operations";
 
@@ -7,6 +9,7 @@ export type Session = {
   role: "owner" | "buyer" | "operator";
   account: string;
   expires: number;
+  reauth_required: boolean;
   token: string;
 };
 
@@ -18,38 +21,79 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
       : "",
   );
 
+  const token = session?.token;
+  const admin = session?.role === "operator" || session?.role === "owner";
+  function expire() {
+    setSession(null);
+    setError("Your session ended. Sign in again to continue.");
+  }
+
   useEffect(() => {
     if (!session) return;
-    const expire = () => {
-      setSession(null);
-      setError("Your session ended. Sign in again to continue.");
-    };
     const timer = window.setTimeout(
       expire,
       Math.max(0, session.expires * 1000 - Date.now()),
     );
-    const check = async () => {
+    return () => window.clearTimeout(timer);
+  }, [session]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    let issued = 0,
+      applied = 0;
+    let lastRenewal = 0;
+    async function check(renew = false) {
+      const sequence = ++issued;
       try {
         const response = await fetch("/api/auth/session", {
           cache: "no-store",
+          method: renew ? "POST" : "GET",
+          headers: renew ? { Authorization: "Bearer " + token } : {},
         });
-        if (
-          response.ok &&
-          (await response.json()).session?.token !== session.token
-        )
-          expire();
+        if (!active || sequence < applied) return;
+        if (response.status === 401 || response.status === 403) return expire();
+        if (!response.ok) return;
+        const next: Session | null = (await response.json()).session;
+        if (!active || sequence < applied) return;
+        applied = sequence;
+        if (!next || next.token !== token) return expire();
+        // A slower poll may have started before an activity update.
+        setSession((current) =>
+          current?.token === token &&
+          (next.expires !== current.expires ||
+            next.reauth_required !== current.reauth_required)
+            ? next
+            : current,
+        );
       } catch {
         // Keep the local expiry timer running during a network interruption.
       }
-    };
-    const interval = window.setInterval(check, 15000);
-    window.addEventListener("pageshow", check);
+    }
+    function activity(event: Event) {
+      if (
+        !event.isTrusted ||
+        document.hidden ||
+        Date.now() - lastRenewal < 15000
+      )
+        return;
+      lastRenewal = Date.now();
+      void check(true);
+    }
+    const events = ["pointerdown", "keydown", "wheel", "touchmove"];
+    const poll = () => void check();
+    const interval = window.setInterval(poll, 15000);
+    window.addEventListener("pageshow", poll);
+    if (admin)
+      for (const name of events)
+        window.addEventListener(name, activity, { passive: true });
     return () => {
-      window.clearTimeout(timer);
+      active = false;
       window.clearInterval(interval);
-      window.removeEventListener("pageshow", check);
+      window.removeEventListener("pageshow", poll);
+      for (const name of events) window.removeEventListener(name, activity);
     };
-  }, [session]);
+  }, [token, admin]);
 
   async function logout() {
     try {
@@ -68,12 +112,7 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
   return (
     <main className="wrap gateway">
       <div className="bar">
-        <div className="brand">
-          <i>
-            <ArrowLeftRight />
-          </i>
-          A2A Exchange
-        </div>
+        <Brand />
         {session ? (
           <button onClick={logout}>Sign out</button>
         ) : (
@@ -83,6 +122,10 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
       {session ? (
         <>
           {error && <p role="alert">{error}</p>}
+          <SessionWarning
+            expires={session.expires}
+            reauthRequired={session.reauth_required}
+          />
           <Operations
             owner={session.role === "owner"}
             token={session.token}
@@ -104,7 +147,11 @@ export default function ManagedLogin({ initial }: { initial: Session | null }) {
           >
             Sign in with Cognito <ArrowRight />
           </button>
-          <p className="note">Sessions last up to five minutes.</p>
+          <p className="note">
+            Admin sessions last up to eight hours and end after 30 minutes of
+            inactivity. Changes require a fresh MFA sign-in. Buyer sessions last
+            up to five minutes.
+          </p>
           <details>
             <summary>Need help signing in?</summary>
             <p>

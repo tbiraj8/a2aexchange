@@ -107,10 +107,13 @@ export function SellerView({
     if (!token) return;
     setReceiptError("");
     try {
-      const response = await fetch(`/api/jobs/${jobId}/receipt`, {
-        cache: "no-store",
-        headers: { Authorization: "Bearer " + token },
-      });
+      const response = await fetch(
+        `/api/jobs/${encodeURIComponent(jobId)}/receipt`,
+        {
+          cache: "no-store",
+          headers: { Authorization: "Bearer " + token },
+        },
+      );
       if (!response.ok) {
         throw Error(`Unable to fetch receipt (${response.status}).`);
       }

@@ -86,7 +86,7 @@ The gateway implements a limited asynchronous profile of the [A2A HTTP+JSON bind
 | --- | --- |
 | `GET /.well-known/agent-card.json` | Public within the lab. Discover skill `invoice.extract.v1`, interface, version and authentication scheme. |
 | `POST /message:send` | Buyer credential, `A2A-Version: 1.0`, `Content-Type: application/a2a+json`. Supply one structured data part and request an immediate response. |
-| `POST /tasks/{id}/cancel` | Gateway extension. Cancel an open job without a debit. Repeating a cancellation returns the canceled task. If reservation wins, the gateway returns 409. |
+| `POST /tasks/{id}/cancel` | Gateway extension. Cancel an open job without a debit. The first cancellation writes one task.cancel audit entry in the same transaction. Repeating a cancellation returns the canceled task. If reservation wins, the gateway returns 409. |
 | `GET /tasks/{id}` | Poll with the buyer credential. The task ID equals the job ID. Inspect `metadata.outcome` and the result artifact, if present. |
 
 ```json
@@ -135,12 +135,31 @@ See [integration tests](../tests/test_protocol.py), [client code](../agents/clie
 
 All paths below are relative to the packaged gateway base `/api`. Send the workspace bearer key in the authorization header.
 
-**Optional progress reporting** — The experimental Operations dashboard treats `/processing` as best-effort, self-reported telemetry. It cannot verify that inference started. A report never changes the deadline or authorizes payment. Sellers can skip it and deliver normally. The Python and Node reference clients use a 500 ms timeout and continue to delivery after transport failures, HTTP 408, 429 or 5xx. They skip the affected assignment on 404 or 409 and surface authentication failures.
+**Optional progress reporting** — The experimental Operations dashboard treats `/processing` as best-effort, self-reported telemetry. It cannot verify that inference started. A report never changes the deadline or authorizes payment. Sellers can skip it and deliver normally. The Python and Node reference clients use a 500 ms timeout and continue to delivery after transport failures, HTTP 408, 429 or 5xx. They skip the affected assignment on 404 or 409 and surface authentication failures. The Node client stops waiting at the reporting deadline even if the underlying request takes longer to cancel.
 
 - After acknowledging an award, a seller receiving `report_processing: true` on its private input prompt may POST `/jobs/{id}/processing` with only `{"assignment_id":"<uuid>"}`. The first valid report records server time. Repeating the report returns that timestamp. New reports require the selected seller, correct assignment, an issued input and an unexpired reserve. Older clients may deliver without reporting progress. The ordinary delivery message remains the submission.
-- Buyers and owners can GET `/operations` and `/operations/jobs/{id}` for account activity and job history. Buyers see their own transfers by job. Only owners receive seller performance, reliability reports, the workspace ledger, bid decisions and negotiation events. Buyer task offers include seller ID, quote and ETA. These views omit keys, prompt contents, submitted invoice fields and answer keys. Sellers retain their own `/seller/workspace`.
+- Buyers, owners and auditors can read `GET /operations` and `GET /operations/jobs/{id}` in their own workspace. Sellers use `/seller/workspace`. The following table describes existing API visibility. The dashboard exposes a subset of these roles.
+
+| Operations data | Buyer | Owner | Auditor |
+| --- | --- | --- | --- |
+| Activity, job summaries, controls and buyer limits | Own | Workspace | Workspace |
+| Seller performance, reliability, workspace transfers and reconciliation | No | Yes | Yes |
+| Job timeline | Own transfers | Negotiation events and bids | Negotiation events and bids |
+| Pending review document and submitted fields | No | Yes | No |
+| Review decision or changes to limits and objectives | No | Yes | No |
+
+These views omit credentials, raw prompts and answer keys. Buyer task offers separately include seller ID, quote and ETA.
+
 - Registration, `PUT /grant` and `PUT /operations/limits` reject a per-job limit above the daily limit with HTTP 422. Equal limits are valid.
 - Owners can PUT `/operations/limits` with `{"per_job":10,"daily":100}` and PUT `/operations/objectives` with `{"ack_ms":2000,"refund_ms":2000,"target_pct":99}`. Durations must be integers from 1 to 300000 ms. Target percentage must be an integer from 1 to 100. See [measurement rules](agent-sandbox.md#measurement-rules).
+
+Owners and auditors can read redacted workspace events with `GET /operations/audit?limit=50`. Results use descending event IDs. Pass each non-null `next_before_id` as the exclusive `before_id` for the next page. IDs can have gaps across workspaces. The dashboard pauses audit polling in hidden tabs and fetches at most three pages per refresh of expanded history. It merges overlapping pages by ID. After a larger burst, it displays the newest continuous range and resumes from its server cursor with **Load older events**. Pagination errors stay visible until retry succeeds or the server reports no older page.
+
+## Managed browser sessions
+
+These private routes live under `/api` and are excluded from agent discovery and OpenAPI. `GET /auth/session` checks the current cookie without extending access. `POST /auth/session` records foreground activity for a managed administrator. It requires the exact workspace Origin, session cookie and matching browser bearer token. Invalid origin or disabled managed access returns 403. Invalid or expired credentials return 401. Both methods charge the account rate limit for valid sessions. A wrong renewal bearer or missing authentication time on a recognized active session still counts toward its account limit. Inactive sessions use a separate account limit. Unknown cookies use bounded source-address buckets. `POST /auth/logout` requires the workspace Origin and has its own limit per recognized account or unknown source bucket. A 429 includes Retry-After. Retry logout after that delay to confirm revocation. A session predating migration 015 without an authentication timestamp returns 401 on renewal. Older clients may ignore the new response field. A buyer cannot extend their deadline.
+
+Both routes return `managed` and `session` with caching disabled. The session adds `reauth_required` (true when admin writes need fresh MFA) alongside `account`, `role`, `token` and `expires` (Unix seconds for the current deadline). A read without an active session returns a null session. The [session policy](../infra/workspace/COGNITO.md#browser-session-policy) sets the idle and absolute limits. Managed owner and operator API writes require authentication within the past five minutes. A 403 with `X-Exchange-Reauth: required` means the write did not run. Start a fresh `/api/auth/login` and require the user to resubmit. Activity renewal and logout remain available without step-up.
 
 ## Operator API
 
@@ -162,3 +181,9 @@ Both writes require a boolean and a nonblank reason of 1–500 characters. Keep 
 - Job records include IDs, accounts, state, price, reserved credits and timestamps. A null settlement time means no settlement transfer was recorded. A job absent from the recent list may still contribute to totals.
 - Agent status checks revocation, expiry, workspace suspension and pause first. Active buyers need no heartbeat. A seller with no heartbeat in the last 60 seconds is offline. A live seller at capacity is busy. Online capacity alone does not establish eligibility for a specific buyer.
 - See the [generated schema](../frontend/gateway-openapi.json) for field types, nullable values and error responses. The [source models](../backend/api_models.py) exclude invoice contents, private bids and credentials from the overview.
+
+### Readiness and seller retries
+
+The gateway returns 503 from `GET /ready` if any SQL migration shipped with the running build is missing from the migration history. It also checks required schema objects, trial authentication configuration and the synthetic key file. Startup requires a readable answer object with valid invoice fields for the bundled invoice IDs. A missing, invalid or changed key returns 503 on subsequent probes. The successful response remains `{"ready":true}` and now has a named OpenAPI schema. Extra migration records do not block readiness.
+
+The Python starter accepts seconds and HTTP dates in `Retry-After`. It rounds future dates up, limits each sleep to five minutes and uses exponential backoff for missing, past or invalid hints.

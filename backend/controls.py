@@ -98,9 +98,13 @@ def workspace_status(db, workspace):
     return row
 
 
+def lock_workspace_shared(db, workspace):
+    db.execute("SELECT pg_advisory_xact_lock_shared(1, hashtext(%s))", (workspace,))
+
+
 def awards_block_reason(db, workspace):
     # Hold both gates through commit. A workspace may have no controls row yet.
-    db.execute("SELECT pg_advisory_xact_lock_shared(1, hashtext(%s))", (workspace,))
+    lock_workspace_shared(db, workspace)
     global_state = db.execute(
         "SELECT awards_paused FROM system_controls WHERE id=1 FOR SHARE"
     ).fetchone()
@@ -298,6 +302,32 @@ def reconcile_workspace(db, workspace):
     }
     buyers = [row["account"] for row in principals if row["role"] == "buyer"]
     return _check_accounts_and_jobs(db, workspace, expected_accounts, buyers)
+
+
+def check_buyer_reconciliation(db, workspace, buyer, *, reason):
+    """Record a blocked attempt in the caller's transaction."""
+    report = reconcile_workspace(db, workspace)
+    if report["ok"]:
+        return True
+    record_audit(
+        db,
+        actor="system",
+        workspace=workspace,
+        action="reconciliation.blocked",
+        target=buyer,
+        after={"discrepancy_count": len(report["discrepancies"])},
+        reason=reason,
+    )
+    return False
+
+
+def daily_spend(db, buyer):
+    return db.execute(
+        """SELECT COALESCE(sum(price),0) AS spent FROM jobs
+           WHERE buyer_account=%s AND state IN ('RESERVED','PAID')
+           AND reserved_at>=date_trunc('day',clock_timestamp(),'UTC')""",
+        (buyer,),
+    ).fetchone()["spent"]
 
 
 def reconcile_all(db):

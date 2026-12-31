@@ -144,6 +144,7 @@ Resources:
                   - !Sub 'arn:aws:s3:::${SiteBucket}/developer-portal'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/api-reference'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/openapi.json'
+                  - !Sub 'arn:aws:s3:::${SiteBucket}/favicon.ico'
                   - !Sub 'arn:aws:s3:::${SiteBucket}/assets/*'
               - Effect: Allow
                 Action: [cloudfront:GetDistribution, cloudfront:GetDistributionConfig,

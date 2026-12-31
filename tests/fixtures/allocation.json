@@ -1,0 +1,20 @@
+{
+  "payments": [
+    {"id": "p1", "account": "A", "cents": 700},
+    {"id": "p2", "account": "A", "cents": 700},
+    {"id": "p3", "account": "B", "cents": 700}
+  ],
+  "invoices": [
+    {"id": "i1", "account": "A", "cents": 299},
+    {"id": "i2", "account": "A", "cents": 401},
+    {"id": "i3", "account": "A", "cents": 700},
+    {"id": "i4", "account": "B", "cents": 700}
+  ],
+  "proposals": {
+    "first": {"p1": ["i1", "i2"], "p2": ["i3"], "p3": ["i4"]},
+    "alternative": {"p1": ["i3"], "p2": ["i2", "i1"], "p3": ["i4"]},
+    "double_count": {"p1": ["i3"], "p2": ["i3"], "p3": ["i4"]},
+    "wrong_account": {"p1": ["i4"], "p2": ["i3"], "p3": ["i1", "i2"]},
+    "wrong_subtotal": {"p1": ["i1"], "p2": ["i2", "i3"], "p3": ["i4"]}
+  }
+}

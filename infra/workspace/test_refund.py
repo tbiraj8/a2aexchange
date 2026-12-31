@@ -49,7 +49,7 @@ if __name__ == "__main__":
                 WHERE id=%s AND state='RESERVED'""", (job,)).rowcount == 1
         if sys.argv[1] == "overdue":
             sys.exit(0)
-        for attempt in range(50):
+        for _ in range(50):
             with connect() as db:
                 state = db.execute("SELECT state FROM jobs WHERE id=%s", (job,)).fetchone()["state"]
             if state == "REFUNDED":

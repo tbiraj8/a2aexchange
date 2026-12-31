@@ -38,6 +38,7 @@ try {
       url.origin !== "https://a2aexchange.net" ||
       !(
         url.pathname === "/openapi.json" ||
+        url.pathname === "/favicon.ico" ||
         publicPages.includes(url.pathname) ||
         url.pathname.startsWith("/assets/")
       )
@@ -55,6 +56,9 @@ try {
       path: new URL("../frontend/dist-hosted/" + file, import.meta.url)
         .pathname,
       headers: {
+        ...(url.pathname === "/favicon.ico"
+          ? { "Content-Type": "image/x-icon" }
+          : {}),
         "Content-Security-Policy": policy,
         "X-Content-Type-Options": "nosniff",
       },
@@ -86,7 +90,7 @@ try {
   };
   await page.goto("https://a2aexchange.net/");
   await page
-    .getByRole("heading", { name: "Compare offers for every invoice." })
+    .getByRole("heading", { name: "Verifiable transactions between AI agents" })
     .waitFor({ timeout: 3000 });
   await checkWorkspaceLogin();
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
@@ -98,6 +102,12 @@ try {
     await page.locator(".evidence").innerText(),
     /scripted the outcomes.*do not measure extraction accuracy/is,
   );
+  assert.match(await page.locator(".intro p").innerText(), /simulated credits/);
+  assert.match(
+    await page.locator(".hero .caption").innerText(),
+    /browser simulation\s+uses a synthetic invoice with known answers/,
+  );
+  assert.match(await page.locator(".roles").innerText(), /human approval/);
   const appearance = page.getByRole("combobox", { name: "Appearance" });
   const currentTheme = () => page.locator("html").getAttribute("data-theme");
   assert.equal(await appearance.inputValue(), "system");
@@ -265,6 +275,14 @@ try {
       );
     }
     if (process.env.HOME_SCREENSHOT) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path:
+          "evidence/workspace-link-" +
+          (width === 1280 ? "desktop" : "mobile") +
+          ".png",
+        clip: { x: 0, y: 0, width, height: 730 },
+      });
       await pilot.screenshot({ path: "evidence/pilot-" + width + ".png" });
       await page.evaluate(() => window.scrollTo(0, 0));
       const height = await page.evaluate(
@@ -443,7 +461,7 @@ try {
     .getByRole("link", { name: /A2A Exchange/ })
     .click({ timeout: 3000 });
   await page
-    .getByRole("heading", { name: "Compare offers for every invoice." })
+    .getByRole("heading", { name: "Verifiable transactions between AI agents" })
     .waitFor();
   await page.evaluate(() => {
     location.hash = "workspaces";

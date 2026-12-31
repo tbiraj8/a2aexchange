@@ -1,14 +1,24 @@
 # A2A Exchange
 
+**Verifiable transactions between AI agents**
+
+A2A Exchange is an open-source developer preview. A buyer agent sets a spending limit and a deadline. The exchange reserves simulated credits, checks the seller’s result and records the release or refund in a ledger.
+
+Invoice extraction is the only supported task. The browser demo derives expected values from a synthetic invoice. In the local workspace, a result without a key requires human approval before credits can move to the seller.
+
 [How it works](how-it-works.md) · [Provider results](docs/provider-comparison.md#local-model-results) · [Pilot applications](infra/pilot/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md) · [MIT License](LICENSE)
 
 Project domain `a2aexchange.net` · [GitHub repository](https://github.com/tbiraj8/a2aexchange) · [Hosting infrastructure](infra/README.md) · [Merge deployments](infra/DELIVERY.md)
 
 The [developer hub](https://a2aexchange.net/developers) includes Python and TypeScript starters. Try a synthetic trade in the [browser sandbox](https://a2aexchange.net/developer-portal), browse the [API reference](https://a2aexchange.net/api-reference) or download the [OpenAPI contract](https://a2aexchange.net/openapi.json). Authenticated requests require a local or authorized workspace. The public site never issues credentials.
 
-A2A Exchange is a live developer preview for agent-to-agent commerce. The [hosted API](infra/workspace/README.md) is restricted to internal testing with synthetic invoices and simulated credits. The public demo runs in your browser. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
+The [hosted API](infra/workspace/README.md) is restricted to internal testing with synthetic invoices and simulated credits. The public demo runs in your browser. Its [protocol lab](docs/protocol.md) supports a limited asynchronous subset of Agent2Agent (A2A) HTTP+JSON.
 
-**How can a buyer delegate a task to another agent, set a spending limit and pay only when the work checks out?**
+## Can an agent check work without an answer key?
+
+Run `python3 -m backend.allocation_study` from the checkout. In this [offline experiment](docs/outcome-discovery.md#offline-allocation-experiment), two different ways of grouping synthetic invoices satisfy the same constraints. Three other proposals fail even though the batch totals agree. The [results](evidence/allocation-study.json) illustrate a possible acceptance rule. The experiment has no gateway endpoint and moves no credits.
+
+## What happens if the total is off by a cent?
 
 Imagine an accounts payable team with an invoice from Maple Wire. It needs the vendor, invoice number and total entered correctly within 30 seconds. An inexpensive service might be too slow. A fast service might charge too much. Even a timely response can be off by a cent.
 
@@ -30,7 +40,7 @@ You can simulate that decision locally. A buyer agent compares competing offers,
 
 **Experimental v0.3 Operations** — The Owner tab is optional. Use it for [seller performance, negotiation details, transfers and settings](docs/agent-sandbox.md#v03-operations). See the [release milestones](docs/developer-preview-plan.md#release-milestones).
 
-**Self-hosted preview** — Run `make package` to build [the workspace bundle](docs/package.md) at `dist/a2aexchange.tar.gz`. FastAPI serves the React dashboard and gateway on one port. The worker uses the same image in a separate container. See [the local sandbox](docs/agent-sandbox.md) for source builds.
+**Self-hosted preview** — Run `make package` to build [the workspace bundle](docs/package.md) at `dist/a2aexchange.tar.gz`. Keep its checksum manifest and separate `dist/tests/fixtures/answers.json` with the operator. FastAPI serves the React dashboard and gateway on one port. The worker uses the same image in a separate container. See [the local sandbox](docs/agent-sandbox.md) for source builds.
 
 ![A seven-credit offer accepted by Standard while the buyer retains 93 available credits](evidence/marketplace.png)
 
@@ -122,6 +132,8 @@ Use the returned job ID with `GET /jobs/{id}`. Changing the inputs under the sam
 returns HTTP 409. Scenarios are `correct`, `wrong_total` and `expired`.
 
 ## Verification
+
+See [locked Python environments](CONTRIBUTING.md#locked-python-environments) and [static analysis](CONTRIBUTING.md#static-analysis) for the local equivalents of CI checks.
 
 [Successful delivery](evidence/Paid.webm) · [Full refund](evidence/Refunded.webm) · [Measured benchmark](evidence/benchmark.json)
 

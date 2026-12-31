@@ -181,3 +181,53 @@ class WorkerResilienceTests(unittest.TestCase):
             self.assertRaises(psycopg.OperationalError),
         ):
             documents.purge_due(_BrokenSelectDB())
+
+    def test_individual_retries_expire_and_reset_after_success(self):
+        schedule = worker._Retries(initial=1, maximum=3, retention=10)
+        self.assertEqual(schedule.fail("a", 0), 1)
+        self.assertEqual(schedule.pending(0), {"a": 1})
+        self.assertEqual(schedule.pending(1), {})
+        self.assertEqual(schedule.fail("a", 1), 2)
+        self.assertEqual(schedule.fail("a", 3), 3)
+        self.assertEqual(schedule.fail("b", 4), 1)
+        self.assertEqual(schedule.pending(5), {"a": 6})
+        schedule.clear("a")
+        self.assertEqual(schedule.fail("a", 6), 1)
+        self.assertEqual(schedule.pending(17), {})
+        self.assertEqual(schedule.fail("b", 17), 1)
+
+    def test_startup_retries_then_reconnects_and_resumes_processing(self):
+        delays = []
+        with (
+            patch.dict(worker.os.environ, MIGRATE_ON_STARTUP="1"),
+            patch.object(worker, "initialize", side_effect=[psycopg.OperationalError(), None]),
+            patch.object(worker, "connect", side_effect=[_FakeDB(), _FakeDB()]) as connect,
+            patch.object(worker, "purge_due", side_effect=[psycopg.OperationalError(), 0]),
+            patch.object(worker, "advance", side_effect=[RuntimeError(), False]) as advance,
+            patch.object(worker.threading.Event, "wait", side_effect=delays.append),
+        ):
+            worker.run_worker(poll_interval=0.1, max_iterations=4)
+        self.assertEqual(connect.call_count, 2)
+        self.assertEqual(advance.call_count, 2)
+        self.assertEqual(delays[:3], [0.1, 0.1, 0.5])
+
+    def test_cleanup_failure_defers_purge_but_broken_connection_propagates(self):
+        db = _FakeDB()
+        schedule = worker._Retries(1, 60, 600)
+        with patch.object(worker, "purge_due", side_effect=RuntimeError("cleanup")):
+            self.assertEqual(worker._purge(db, schedule, 10, 0.2), 70)
+            db.broken = True
+            with self.assertRaisesRegex(RuntimeError, "cleanup"):
+                worker._purge(db, schedule, 10, 0.2)
+
+    def test_job_disconnect_does_not_penalize_job(self):
+        schedule = worker._Retries(1, 60, 600)
+
+        def disconnect(db, *, claimed, exclude_ids):
+            claimed.append("a")
+            raise psycopg.OperationalError()
+
+        with patch.object(worker, "advance", side_effect=disconnect):
+            with self.assertRaises(psycopg.OperationalError):
+                worker._advance_job(_FakeDB(), schedule, {})
+        self.assertEqual(schedule.pending(0), {})

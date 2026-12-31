@@ -247,6 +247,14 @@ try {
   await page.getByRole("heading", { name: "Active assignments" }).waitFor();
   await tab("Agents");
   await page.getByText("100.0%").waitFor();
+  await page
+    .getByText(/Owner rejections and delivery timeouts count as refunds/)
+    .waitFor();
+  if (process.env.AGENTS_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.AGENTS_SCREENSHOT,
+      fullPage: true,
+    });
   await page.getByRole("button", { name: "Pause North" }).click();
   await page.getByRole("button", { name: "Resume North" }).click();
   await page.getByRole("button", { name: "Pause North" }).waitFor();
@@ -461,6 +469,54 @@ try {
     .getByText(history[149].id.slice(0, 8))
     .waitFor();
   assert.equal(await page.locator(".job-list button").count(), 151);
+  // Simulate a burst larger than the most recent audit page.
+  let newest = 100;
+  let failOlder = true;
+  await page.route("**/api/operations/audit?*", async (route) => {
+    const before = new URL(route.request().url()).searchParams.get("before_id");
+    if (before && failOlder) {
+      failOlder = false;
+      return route.fulfill({
+        status: 503,
+        json: { detail: "Older events unavailable" },
+      });
+    }
+    const top = before ? Number(before) - 1 : newest;
+    const events = Array.from({ length: Math.min(top, 50) }, (_, i) => ({
+      id: top - i,
+      actor: "trial:owner",
+      action: "audit-event-" + (top - i),
+      at: "2026-12-31T00:00:00Z",
+    }));
+    await route.fulfill({
+      json: { events, next_before_id: top > 50 ? top - 49 : null },
+    });
+  });
+  await tab("Audit");
+  const more = page.getByRole("button", { name: "Load older events" });
+  const refresh = page.waitForResponse(
+    (r) => !failOlder && r.url().endsWith("operations/audit?limit=50"),
+  );
+  await more.click();
+  await refresh;
+  await page.getByText("Older events unavailable").waitFor();
+  if (process.env.AUDIT_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.AUDIT_SCREENSHOT,
+      fullPage: true,
+    });
+  newest = 50;
+  await more.waitFor({ state: "hidden" });
+  assert.equal(await page.getByText("Older events unavailable").count(), 0);
+  newest = 100;
+  await more.click();
+  await page.getByText("audit-event-1", { exact: true }).waitFor();
+  newest = 151;
+  await page.getByText("audit-event-101", { exact: true }).waitFor();
+  assert.deepEqual(
+    await page.getByText(/^audit-event-/).allTextContents(),
+    Array.from({ length: 151 }, (_, i) => "audit-event-" + (151 - i)),
+  );
   console.log(
     "Best Value settled once after restart. Custom review held and refunded 7 credits.",
   );

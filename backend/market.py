@@ -3,7 +3,7 @@ from datetime import timedelta
 from psycopg.types.json import Jsonb
 
 from backend.tasks import TASKS
-from backend.policies import ANSWERS, RESPONSES, SELLERS, negotiate, ranked, verify
+from backend.policies import answers, responses, SELLERS, negotiate, verify
 
 
 def event(db, jid, message):
@@ -132,11 +132,14 @@ def settle(db, job, simulated, actual=None, *, decision=None, reviewer=None, rea
     else:
         key = job["invoice_id"]
         if job["transport"] == "local":
-            actual = RESPONSES[key].copy()
+            actual = responses()[key].copy()
             if job["scenario"] == "wrong_total":
                 actual["total_cents"] += 1
-        if job["buyer_account"] == "buyer":
-            checks = verify(ANSWERS[key], actual)
+        if actual is None and job["transport"] == "inbox":
+            # Expiry has no submission to verify. Workers never need answer keys.
+            checks = []
+        elif job["buyer_account"] == "buyer":
+            checks = verify(answers()[key], actual)
         else:
             checks = TASKS[job["skill"]].check(key, actual, job["verification"])
         now = clock(db, simulated)

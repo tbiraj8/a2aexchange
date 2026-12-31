@@ -26,12 +26,18 @@ class Weights(BaseModel):
         return self
 
 
+# Both queries alias jobs as j. Explicit rejections count as evaluated results.
+SELLER_SAMPLE_SQL = """j.state IN ('PAID','REFUNDED') AND j.probe_seller IS NULL
+    AND j.reason IS DISTINCT FROM 'Review expired'
+    AND j.reason IS DISTINCT FROM 'Workspace suspended by operator'"""
+
+
 def history(db, job):
     rows = db.execute(
-        """SELECT seller, count(*) AS samples, count(*) FILTER (WHERE state='PAID') AS paid
-           FROM jobs WHERE buyer_account=%s AND skill=%s AND state IN ('PAID','REFUNDED')
+        f"""SELECT seller, count(*) AS samples, count(*) FILTER (WHERE state='PAID') AS paid
+           FROM jobs j WHERE buyer_account=%s AND skill=%s AND {SELLER_SAMPLE_SQL}
            AND (%s::text IS NULL OR layout_id=%s)
-           AND probe_seller IS NULL AND reason IS DISTINCT FROM 'Review expired' GROUP BY seller""",
+           GROUP BY seller""",
         (job["buyer_account"], job["skill"], job.get("layout_id"), job.get("layout_id")),
     )
     return {r["seller"]: (r["paid"], r["samples"]) for r in rows}

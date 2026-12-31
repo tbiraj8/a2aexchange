@@ -163,6 +163,7 @@ def upload(s3, cf, cdn, distribution, folder):
         ".css": "text/css",
         ".woff2": "font/woff2",
         ".svg": "image/svg+xml",
+        ".ico": "image/x-icon",
         ".html": "text/html",
         ".json": "application/json",
     }
@@ -171,13 +172,13 @@ def upload(s3, cf, cdn, distribution, folder):
         raise ValueError("Empty build")
     pages = ["demo", "quickstart", "protocol", "about", "security", "how-it-works", "benchmarks",
              "developers", "developer-portal", "api-reference"]
-    routes = ["/", "/index.html", "/openapi.json", *("/" + page for page in pages)]
-    for path in assets + [folder / "openapi.json"] + [folder / f"{page}.html" for page in pages] + [folder / "index.html"]:
+    routes = ["/", "/index.html", "/openapi.json", "/favicon.ico", *("/" + page for page in pages)]
+    for path in assets + [folder / "openapi.json", folder / "favicon.ico"] + [folder / f"{page}.html" for page in pages] + [folder / "index.html"]:
         if path.is_symlink() or not path.is_file():
             raise ValueError("Invalid site asset")
         cache = (
             "public,max-age=60"
-            if path.suffix in (".html", ".json")
+            if path.suffix in (".html", ".json", ".ico")
             else "public,max-age=31536000,immutable"
         )
         s3.put_object(

@@ -1,6 +1,6 @@
+import Brand from "./Brand";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowLeftRight } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./gateway.css";
@@ -47,12 +47,7 @@ function LocalGateway() {
   return (
     <main className="wrap gateway">
       <div className="bar">
-        <div className="brand">
-          <i>
-            <ArrowLeftRight />
-          </i>
-          A2A Exchange
-        </div>
+        <Brand />
         {token ? (
           <button onClick={() => connect("")}>Disconnect</button>
         ) : (

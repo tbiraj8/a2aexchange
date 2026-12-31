@@ -82,7 +82,7 @@ def answer(prompt):
         return live_delivery(prompt)
     match = re.fullmatch(
         r"([^\n]{1,200})\nInvoice ([^\n]{1,120})\nTotal due USD ([0-9]{1,12}\.[0-9]{2})",
-        data["document"].strip(),
+        data["document"].strip().replace("\r\n", "\n"),
     )
     if not match:
         return delivery(data["assignment_id"], {})
