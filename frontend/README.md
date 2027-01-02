@@ -16,6 +16,8 @@ The [package build](../Dockerfile) selects gateway mode. [Gateway](src/Gateway.t
 
 ## Managed workspace
 
+The hosted homepage prototype links the buyer and three sellers in a diagram. Choose **Correct**, **1¢ off** or **Late** there or in the invoice example. Both views show the same simulated settlement and switching scenarios never submits a job. **Try a transaction** jumps to the detailed invoice. **Run locally** lets you copy `make preview` for a checkout with Docker Compose and Make. See the [desktop](../evidence/home-1280.png) and [mobile](../evidence/home-390.png) layouts.
+
 The hosted header and browser demo link to [the private workspace](https://app.a2aexchange.net/). The sign-in button stays outside the collapsed menu on small screens. The homepage footer also links to the workspace. See [desktop](../evidence/workspace-link-desktop.png) and [mobile](../evidence/workspace-link-mobile.png) examples. These links navigate to the managed login page. They do not grant network access or pass credentials. The workspace still requires an approved network and an invitation.
 
 [ManagedLogin](src/ManagedLogin.tsx) offers Cognito sign-in and [account help](../evidence/cognito-help.png). A browser profile shares its managed session across tabs. Use separate profiles for simultaneous roles. Owners and buyers use Operations. The [operator console](src/Operator.tsx) uses the [operator API](../docs/protocol.md#operator-api).

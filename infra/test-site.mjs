@@ -90,13 +90,13 @@ try {
   };
   await page.goto("https://a2aexchange.net/");
   await page
-    .getByRole("heading", { name: "Verifiable transactions between AI agents" })
+    .getByRole("heading", { name: "The transaction layer for AI agents" })
     .waitFor({ timeout: 3000 });
   await checkWorkspaceLogin();
   assert.equal(await page.getByRole("button", { name: "Post job" }).count(), 0);
   assert.match(
     await page.locator(".hero .intro").innerText(),
-    /live developer preview.*hosted API access is restricted/i,
+    /self-hosted developer preview.*hosted API access is restricted/is,
   );
   assert.match(
     await page.locator(".evidence").innerText(),
@@ -108,6 +108,18 @@ try {
     /browser simulation\s+uses a synthetic invoice with known answers/,
   );
   assert.match(await page.locator(".roles").innerText(), /human approval/);
+  assert.equal(await page.locator(".command code").innerText(), "make preview");
+  await page.getByRole("button", { name: "1¢ off" }).click();
+  assert.equal(
+    await page.locator("#receipt").innerText(),
+    "7 credits refunded",
+  );
+  assert.ok(await page.getByLabel("1¢ off").isChecked());
+  await page.getByLabel("Correct").check();
+  assert.equal(
+    await page.locator("#receipt").innerText(),
+    "7 credits paid to Standard",
+  );
   const appearance = page.getByRole("combobox", { name: "Appearance" });
   const currentTheme = () => page.locator("html").getAttribute("data-theme");
   assert.equal(await appearance.inputValue(), "system");
@@ -461,7 +473,7 @@ try {
     .getByRole("link", { name: /A2A Exchange/ })
     .click({ timeout: 3000 });
   await page
-    .getByRole("heading", { name: "Verifiable transactions between AI agents" })
+    .getByRole("heading", { name: "The transaction layer for AI agents" })
     .waitFor();
   await page.evaluate(() => {
     location.hash = "workspaces";

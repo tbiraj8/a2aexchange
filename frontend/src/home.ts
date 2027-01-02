@@ -95,3 +95,18 @@ function enableApplication() {
 }
 enableApplication();
 showExample();
+
+const copy = document.querySelector<HTMLButtonElement>(".command button")!;
+if (navigator.clipboard) {
+  copy.hidden = false;
+  copy.addEventListener("click", async () => {
+    const command = document.querySelector(".command code")!;
+    try {
+      await navigator.clipboard.writeText(command.textContent!);
+      copy.textContent = "Copied";
+    } catch {
+      window.getSelection()?.selectAllChildren(command);
+      copy.textContent = "Copy manually";
+    }
+  });
+}

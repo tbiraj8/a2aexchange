@@ -36,6 +36,8 @@ export function showExample() {
   const showcase = document.querySelector<HTMLElement>(".showcase")!;
   const offers = document.querySelector<HTMLTableSectionElement>("#offers")!;
   const outcome = document.querySelector<HTMLElement>("#outcome")!;
+  const flow = document.querySelector<HTMLElement>(".flow")!;
+  const scenarios = flow.querySelectorAll<HTMLButtonElement>("[data-result]");
   // Run each comparison once so toggling between scenarios never spends more credits.
   for (const control of showcase.querySelectorAll<HTMLInputElement>("input")) {
     const { job } = runExample({
@@ -50,6 +52,16 @@ export function showExample() {
         const row = offers.insertRow();
         const won = bid.id === job.seller;
         row.classList.toggle("winner", won);
+        const node = document.createElement("div");
+        node.classList.toggle("chosen", won);
+        const quote = document.createElement("small");
+        quote.textContent = bid.quote + " cr · " + bid.eta + "s";
+        node.append(bid.name, quote);
+        flow.querySelector("#sellers")!.append(node);
+        if (won) {
+          flow.querySelector("#agreement")!.textContent =
+            `${bid.name} accepted a counteroffer of ${job.price} credits.`;
+        }
         const reason = won
           ? "Accepted " + job.price + " cr"
           : bid.eta > job.deadline_seconds
@@ -66,12 +78,24 @@ export function showExample() {
     }
     function render() {
       const { title, detail } = describeTrade(job);
+      flow.querySelector("#receipt")!.textContent = title;
+      for (const button of scenarios) {
+        button.setAttribute(
+          "aria-pressed",
+          String(button.dataset.result === control.value),
+        );
+      }
       outcome.querySelector("strong")!.textContent = title;
       outcome.querySelector("p")!.textContent = detail;
       outcome.classList.toggle("refund", job.state === "REFUNDED");
     }
+    const scenario = flow.querySelector<HTMLButtonElement>(
+      `[data-result="${control.value}"]`,
+    )!;
+    scenario.addEventListener("click", () => control.click());
     if (control.checked) render();
     control.addEventListener("change", render);
   }
+  flow.hidden = false;
   showcase.hidden = false;
 }
